@@ -1946,7 +1946,7 @@ function startTransfer(
 }
 
 const handlers: Record<string, Handler> = {
-  app_info: () => ({ name: 'termru-desktop', version: '0.2.0-mock' }),
+  app_info: () => ({ name: 'termru-desktop', version: '0.3.0-mock' }),
 
   // Hosts
   host_list: () => {

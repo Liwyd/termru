@@ -70,7 +70,7 @@ beforeEach(() => {
   notices.reset();
   shortcuts.cancel();
   prefs.prefs = defaultPrefs();
-  answers.set('app_info', { name: 'termru-desktop', version: '0.2.0' });
+  answers.set('app_info', { name: 'termru-desktop', version: '0.3.0' });
   target = newTarget();
 });
 
@@ -459,7 +459,7 @@ describe('notices', () => {
 describe('about', () => {
   it('shows the version the app reports', async () => {
     await mountPage();
-    await vi.waitFor(() => expect(text()).toContain('Version 0.2.0'));
+    await vi.waitFor(() => expect(text()).toContain('Version 0.3.0'));
     expect(text()).toContain('termru-desktop');
     expect(callsOf('app_info')).toHaveLength(1);
   });

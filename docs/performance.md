@@ -11,6 +11,12 @@ build is faster. The frontend numbers are from a debug webview build.
 The absolute values matter less than the shape: what a user notices is the
 latency of an interaction, not a throughput number.
 
+**Which numbers are current.** Each section says when it was measured. The
+store, hosts-table and cloud-server numbers date from the 0.2.0 work
+(2026-10) and were not repeated for 0.3.0; the SSH session number was taken
+before the Phase 2 engine split (see that section). Nothing here was
+measured on Windows, macOS or a real webview.
+
 ## The local store
 
 `cargo test -p termru-store --test performance -- --nocapture`
@@ -98,6 +104,9 @@ DevTools protocol and reads `Performance.getMetrics`.
 
 ## The SSH session
 
+Measured before the Phase 2 engine changes of 0.3.0 (reader and writer split,
+output coalescing, the larger input queue); **not re-measured**.
+
 `cargo test -p termru-ssh --test sshd large_output_flood -- --nocapture`
 
 | Operation | Time |
@@ -130,6 +139,27 @@ be invisible (healthcheck gating, 10 s grace) and to stay small enough to
 run next to the database. 7 MiB of RSS and a quarter of a second to ready
 are both comfortable.
 
+## The IPC path (output and input)
+
+There is **no benchmark** for the path between the engine and the webview, so
+there are no measured numbers, only the limits the code enforces
+([ADR 0012](architecture/0012-ipc-transport.md)):
+
+| Limit | Value | Where |
+|---|---|---|
+| Output merged into one update | up to 64 KiB | `COALESCE_LIMIT` in `state/sessions.rs` |
+| Wait for more output after a first chunk of 1 KiB or more | up to 8 ms | `COALESCE_WINDOW`, `COALESCE_MIN_WAIT` |
+| A smaller first chunk (a keystroke echo) | sent at once | `coalesce` |
+| Replay buffer for a view that attaches later | 512 KiB | `REPLAY_LIMIT` |
+| One `session_write` | up to 64 KiB, one in flight per session | `terminal/write-queue.ts` |
+| Pause before a rejected write is retried | 20 ms, doubling to 250 ms | same |
+| Terminal size sent to the backend | once it has settled for 150 ms | `terminal/resize.ts` |
+| SFTP progress updates | about 10 per second | `PROGRESS_INTERVAL` |
+
+A measurement of the round trip (keystroke to echo) and of the output rate
+into xterm needs a visible window; it is on the walkthrough list in
+[TODO.md](../TODO.md).
+
 ## What was not measured
 
 * **The desktop app's start-up and idle memory.** The build machine has no
@@ -140,4 +170,8 @@ are both comfortable.
 * **The sync round trip with many records.** The end-to-end test measures
   the path, not its latency at scale; a measurement with 10,000 records on
   both sides is still open.
+* **SFTP throughput** (a large file, a slow link, many small files) and the
+  **local terminal's** output rate. Both stream, and neither has a benchmark.
+* **The Obsidian hosts list** (52 px rows). The scrolling numbers above were
+  taken with 70 px rows and not repeated.
 * **Windows and macOS.** Everything above was measured on Linux only.

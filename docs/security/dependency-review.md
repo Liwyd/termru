@@ -111,7 +111,7 @@ the `deny.toml` allow-list):
 | `shell-words` | 1.1.1 | MIT / Apache-2.0 | splitting a command line |
 | `shared_library` | 0.1.9 | Apache-2.0 / MIT | Windows only (loading `conpty.dll`); not compiled on Linux or macOS |
 | `winreg` | 0.10.1 | MIT | Windows only (registry lookups of the default shell); a second `winreg` next to 0.56.0 |
-| `termru-pty` | 0.2.0 | Apache-2.0 | our crate |
+| `termru-pty` | 0.3.0 | Apache-2.0 | our crate |
 
 `cargo deny check`: advisories, bans, licences and sources pass; the new
 duplicate-version warnings are `nix` and `winreg`.

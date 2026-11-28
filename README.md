@@ -4,21 +4,25 @@ A cross-platform SSH terminal workspace: connection manager, multiplexed
 terminals, workspaces — desktop app (Tauri) with an optional self-hosted
 sync server.
 
-**Status: early development.** The SSH engine, the local store, the desktop
-UI and the optional cloud sync API are implemented and tested; packaging and
-release automation are not finished yet. See [TODO.md](TODO.md) for the
-authoritative plan and the open items.
+**Status: 0.3.0, pre-1.0.** The SSH engine, SFTP, the local terminal, the
+local store, the desktop UI, the optional cloud sync API and the release
+pipeline are implemented and covered by automated tests on Linux. The
+Windows installer is built but untested, there is no macOS package at all
+(the macOS code paths are written but were never built), and the window has
+not yet had a hands-on walkthrough on a real desktop (the build machine has no window
+manager). See [TODO.md](TODO.md) for what is done and open, and
+[docs/limitations.md](docs/limitations.md) for what to expect.
 
 ## Install
 
 ```bash
 # Debian / Ubuntu
-curl -fLO https://github.com/Liwyd/termru/releases/download/v0.1.1/Termru_0.1.1_amd64.deb
-sudo apt install ./Termru_0.1.1_amd64.deb
+curl -fLO https://github.com/Liwyd/termru/releases/download/v0.3.0/Termru_0.3.0_amd64.deb
+sudo apt install ./Termru_0.3.0_amd64.deb
 
 # Fedora
-curl -fLO https://github.com/Liwyd/termru/releases/download/v0.1.1/Termru-0.1.1-1.x86_64.rpm
-sudo dnf install ./Termru-0.1.1-1.x86_64.rpm
+curl -fLO https://github.com/Liwyd/termru/releases/download/v0.3.0/Termru-0.3.0-1.x86_64.rpm
+sudo dnf install ./Termru-0.3.0-1.x86_64.rpm
 ```
 
 Windows, the AppImage and the details are in
@@ -28,8 +32,9 @@ Windows, the AppImage and the details are in
 ## Stack
 
 * **Desktop shell**: Tauri 2 (Rust) — see [ADR 0001](docs/architecture/0001-desktop-stack.md)
-* **SSH**: [russh](https://crates.io/crates/russh) (pure Rust), no system OpenSSH dependency
-* **UI**: Svelte 5 + Vite 8 + TypeScript 5 + `@xterm/xterm` 6
+* **SSH and SFTP**: [russh](https://crates.io/crates/russh) and `russh-sftp` (pure Rust), no system OpenSSH dependency
+* **Local shells**: `portable-pty` behind the `termru-pty` crate — see [ADR 0013](docs/architecture/0013-local-terminal.md)
+* **UI**: Svelte 5 + Vite 8 + TypeScript 5 + `@xterm/xterm` 6, Geist and Geist Mono bundled (no remote fonts)
 * **Local storage**: SQLite (WAL) with versioned migrations
 * **Cloud sync** (optional): PostgreSQL + a self-hosted Axum API — see
   [ADR 0003](docs/architecture/0003-persistence-split.md) and
@@ -37,12 +42,33 @@ Windows, the AppImage and the details are in
 
 ## Features
 
-* Host profiles with password, private key or SSH-agent authentication,
-  groups, tags, favorites and recents.
-* A tabbed terminal workspace with split panes, multiple windows, a command
-  palette, global search and remappable keybindings.
-* Host-key trust on first use, with a hard warning when a key changes.
-* Optional sync of the configuration (never of secrets) across your devices.
+* **Hosts**: password, private key (with passphrase and certificates),
+  SSH-agent and keyboard-interactive (one-time codes) authentication in an
+  order the server drives; folders, tags, favorites and recents; identities,
+  with ed25519 key generation.
+* **Jump hosts and port forwards**: ordered bastion chains with a host-key
+  check per hop, local, remote and dynamic (SOCKS5) forwards with a live
+  status, environment variables, a startup command and (off by default)
+  agent forwarding.
+* **Import from `~/.ssh/config`** (`Host`, `HostName`, `User`, `Port`,
+  `IdentityFile`, `ProxyJump`, `Include`); your `~/.ssh/known_hosts` is
+  trusted read-only.
+* **A tabbed terminal workspace**: split panes, several windows (a tab can move
+  to another without dropping its session), find, links, a paste guard, a
+  command palette that reaches every host, page and action, and remappable
+  keybindings.
+* **Files (SFTP)**: browse, upload, download, rename and delete on the
+  session's own connection, with progress, cancel and a question before
+  anything is replaced (files only for now: no folder transfer or resume).
+* **Local terminal**: a shell on this computer in a tab or a pane, with the
+  same panes, find and layout.
+* **Host-key trust on first use**, with a hard warning when a key changes.
+* **Optional sync** of the configuration (never of secrets) across your
+  devices, with explicit conflicts; a startup command, agent forwarding,
+  environment or exposed forward that arrives through sync is **approved on
+  each device** before it acts.
+* **Themes**: dark by default, light, or follow the system, with matching
+  terminal palettes; font, size, line height and cursor in Preferences.
 
 ## Development
 
@@ -84,7 +110,8 @@ apps/desktop/          Tauri app (frontend + src-tauri)
 apps/cloud-server/     Self-hosted sync API (Axum + PostgreSQL)
 crates/termru-core/    Domain models, validation, sync payload types
 crates/termru-store/   SQLite persistence
-crates/termru-ssh/     SSH engine (russh): sessions, known-hosts, reconnect
+crates/termru-ssh/     SSH engine (russh): sessions, auth, jump hosts, forwards, SFTP, known-hosts, reconnect
+crates/termru-pty/     Local pseudo-terminal sessions (portable-pty)
 docs/architecture/     ADRs (accepted decisions) and the overview
 docs/cloud/            Cloud deployment and operations
 docs/security/         Threat model and dependency review
@@ -117,6 +144,7 @@ model and the known residual risks are documented in
 * [Architecture decisions](docs/architecture/README.md)
 * [Cloud deployment and operations](docs/cloud/deployment.md)
 * [Known limitations](docs/limitations.md)
+* [Accessibility notes and keyboard checklist](docs/accessibility.md)
 * [Performance measurements](docs/performance.md)
 
 ## Contributing

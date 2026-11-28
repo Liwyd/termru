@@ -84,7 +84,7 @@ function expectShellStill(): void {
 beforeEach(() => {
   resetTauriMock();
   stubBrowserApis();
-  answers.set('app_info', { name: 'termru-desktop', version: '0.2.0' });
+  answers.set('app_info', { name: 'termru-desktop', version: '0.3.0' });
   answers.set('identity_bindings', []);
   prefs.prefs = defaultPrefs();
   hosts.hosts = [APP];

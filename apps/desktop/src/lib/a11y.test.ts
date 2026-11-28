@@ -191,7 +191,7 @@ async function start(
   answers.set('prefs_get', storedPrefs());
   answers.set('sync_status', options.sync ?? status({ signed_in: false, last_sync_at: null }));
   answers.set('sync_conflicts', options.conflicts ?? []);
-  answers.set('app_info', { name: 'termru-desktop', version: '0.2.0' });
+  answers.set('app_info', { name: 'termru-desktop', version: '0.3.0' });
   app = mount(App, { target });
   await vi.waitFor(() => expect(hosts.loaded).toBe(true));
   await vi.waitFor(() => expect(sync.loading).toBe(false));

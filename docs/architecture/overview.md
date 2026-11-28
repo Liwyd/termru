@@ -11,9 +11,9 @@ pieces are split the way they are.
 │                                                                              │
 │  webview (Svelte 5)            Rust core                                     │
 │  ┌────────────────────┐        ┌──────────────────────────────────────────┐   │
-│  │ sidebar, tabs,     │  IPC   │ SessionManager  ── owns every SSH session  │   │
+│  │ sidebar, tabs,     │  IPC   │ SessionManager  ── owns every session      │   │
 │  │ palette, settings  │◄──────►│   ├─ one task per session                │   │
-│  │ xterm.js view      │        │   └─ events fan out to every view        │   │
+│  │ xterm.js view      │        │   └─ SSH or local; fans out to views     │   │
 │  └────────────────────┘        │                                          │   │
 │                                │ Store (SQLite)   SyncEngine   Secrets    │   │
 │                                │ hosts, groups,   queue, cursor  keyring  │   │
@@ -55,7 +55,8 @@ Three things are true at once and they are the reason for the structure:
 |---|---|---|
 | `termru-core` | The domain models (host, identity, group, tag, preferences), their validation, and the wire types of the sync protocol | Both sides of the wire (the app and the server) depend on it, so the protocol can not drift |
 | `termru-store` | SQLite: the schema, the versioned migrations, the repositories, the sync queue, the backup | The persistence rules (dirty flags, tombstones, conflict semantics) are the subtle part of the product; they deserve their own tests |
-| `termru-ssh` | The SSH engine: the connection state machine, the authentication, the known-hosts store, the PTY, the reconnect policy | It is the part with the most edge cases (a half-open connection looks like a healthy one), so it is isolated from the UI |
+| `termru-ssh` | The SSH engine: the connection state machine, the authentication chain, jump hosts, port forwards, SFTP on the session's connection, the known-hosts store, the reconnect policy | It is the part with the most edge cases (a half-open connection looks like a healthy one), so it is isolated from the UI |
+| `termru-pty` | A shell on this computer behind the shape of an SSH session: spawn, input, resize, exit, close, on three plain threads ([ADR 0013](0013-local-terminal.md)) | The pseudo-terminal API blocks and is platform-specific; the crate is tested against real shells without Tauri |
 | `termru-desktop` (app) | The Tauri commands, the session manager, the sync engine, the frontend | The boundary between "the engine" and "the product" stays visible |
 | `termru-cloud-server` (app) | The HTTP API, the accounts, the devices, the revision counter | The server is optional; the app must build and work without it |
 
@@ -83,7 +84,7 @@ is harmless.
 
 | Boundary | What crosses it | What never crosses it |
 |---|---|---|
-| webview ↔ Rust | IPC commands with validated arguments | The webview has no access to the file system, the network or the shell (the capability file grants `core:default`, the window basics, the key file picker and `opener:allow-open-url` for http, https and mailto addresses) |
+| webview ↔ Rust | IPC commands with validated arguments, and one channel of updates per view ([ADR 0012](0012-ipc-transport.md)) | The webview has no access to the file system, the network or the shell (the capability file grants `core:default`, the window basics, the key file picker, the save dialog for a download and `opener:allow-open-url` for http, https and mailto addresses) |
 | app ↔ SSH server | The SSH protocol, a key or a password; per host and only when it asks for them: jump hosts, port forwards, environment variables, a startup command and (off by default, never to a jump host) the agent (ADR 0010) | Anything the host did not ask for: a listener is on loopback unless the host says otherwise, and a secret is never sent as an environment value by Termru |
 | app ↔ cloud | The sync protocol: hosts, groups, tags, preferences | Secrets, private keys, the log files, the workspace geometry of other devices |
 | app ↔ OS | The credential store (secrets), the data directory (the database, the logs) | The database never holds a secret |
@@ -113,6 +114,22 @@ The short version of the reasoning behind each ADR:
   dropping the connection and without two windows claiming the same shell.
 * **[0007 Licensing](0007-licensing.md)** — Apache-2.0 for the code, a
   permissive dependency policy, no copyleft in the dependency tree.
+* **[0008 Authentication](0008-authentication.md)** — the server says which
+  methods it allows, so the client walks an ordered chain and asks the user
+  only when a method needs an answer.
+* **[0009 Notices](0009-notify-facade.md)** — every notice has a keyed,
+  reviewed sentence; free text from a server or a host never becomes a title.
+* **[0010 Data model v2](0010-data-model-v2.md)** — new host fields are
+  additive with defaults, and a synced field that acts on connect is approved
+  on each device.
+* **[0011 Terminal registry](0011-terminal-registry.md)** — the terminal
+  (the scrollback) outlives the component that shows it; a remount never
+  starts or ends a session.
+* **[0012 IPC transport](0012-ipc-transport.md)** — coalesced output on a
+  channel with replay, ordered input through one synchronous command and a
+  frontend queue.
+* **[0013 Local terminal](0013-local-terminal.md)** — a shell is a session of
+  another origin, so everything above the transport is shared.
 
 ## The invariants the tests protect
 

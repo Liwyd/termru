@@ -16,6 +16,9 @@ exact paths.
 | [0008](0008-authentication.md) | Authentication: ordered chain driven by the server, questions routed to the UI | Accepted |
 | [0009](0009-notify-facade.md) | Notices: one facade with its own copy, dedup and a bounded queue | Accepted |
 | [0010](0010-data-model-v2.md) | Data model v2: jump hosts, port forwards, environment, startup command, agent forwarding, authentication order | Accepted |
+| [0011](0011-terminal-registry.md) | Terminal registry: terminals live outside the component tree, a remount never starts a session | Accepted |
+| [0012](0012-ipc-transport.md) | IPC transport: coalesced output channel with replay, ordered synchronous input | Accepted |
+| [0013](0013-local-terminal.md) | Local terminal: `termru-pty` and a second session origin | Accepted |
 
 [The architecture overview](overview.md) ties the decisions together: the
 shape of the system, the crates, the data flow of a change and the

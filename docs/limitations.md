@@ -4,39 +4,81 @@ What Termru does **not** do yet, and what a user has to live with. The
 security-relevant part of this list is also tracked in the
 [threat model](security/threat-model.md).
 
+## Testing and platforms
+
+* **Nothing was driven in a real window.** The build machine has no window
+  manager, so the Tauri window was never shown, clicked through or
+  screenshotted. The pages were checked in headless Chrome (against the dev
+  mock backend, with the DOM renderer) and in jsdom, which cannot judge the
+  WebGL terminal, `@container` queries, `color-mix()`, sticky positioning in
+  a scroller, window-close guards, system drag and drop or the native
+  dialogs. The hands-on checklist is in [TODO.md](../TODO.md).
+* **Only Linux was built and tested.** The release pipeline builds the
+  `.deb`, the `.rpm`, the AppImage (Linux) and the NSIS installer (Windows);
+  "built on" is not "tested on". There is **no macOS build at all** (no
+  runner, no bundle target), so every macOS path is unbuilt. Specific to
+  Windows and macOS and never run: the OpenSSH named-pipe agent and Pageant
+  (authentication, and the agent-forwarding proxy, which is the named pipe
+  only), port forwards, the local terminal (ConPTY and the default shell on
+  Windows, `-l` login shells on macOS), WebView2 and WKWebView rendering.
+* **The packages were never installed on a real desktop.** The pipeline
+  installs the `.deb` and the `.rpm` on the runner and queries the package
+  manager, but the application was never launched by a user.
+* **No screen reader was used** (Orca, NVDA, VoiceOver), terminal output is
+  not announced, and Windows forced colours and 200 % zoom are untried; see
+  [accessibility.md](accessibility.md) (Known gaps).
+* **The cloud server was never exercised against a container runtime
+  locally** (no Docker daemon on the build machine); the image and the compose
+  file are built and smoke-tested in CI. Its tests for host payloads need
+  PostgreSQL and were compiled but not run on the build machine.
+* **Measurements are from one 2-core Linux machine** and, for scrolling, from
+  a software-rendered headless Chrome; see [performance.md](performance.md).
+
 ## Product
 
-* **The interactive UI was never driven by a human on the build machine.**
-  The machine has no window manager, so the window could not be shown,
-  clicked through or screenshotted. Everything automated is green; the
-  visual pass is still open. A checklist for it is in the TODO.
-* **Only Linux was built and tested.** The Windows and macOS packages are
-  built by the release pipeline, but "built on" is not "tested on".
 * **The second window can only show a moved tab.** There is no per-window
   tab bar: a window that was opened to take over a session has exactly that
   session, and no tabs of its own.
 * **Restored tabs are placeholders.** After a restart the layout comes back
   (the tabs, the order and the pane tree), but the sessions do not: the
-  user reconnects. A remote shell can not be restored, and Termru never
-  claims otherwise.
+  user reconnects (a local pane opens a fresh shell). A remote shell can not
+  be restored, and Termru never claims otherwise.
 * **No snippets.** The domain has no snippet model, so the search can not
   cover one and the palette can not insert one.
-* **No context menus and no drag & drop of a host onto a tab.** The tabs can
-  be reordered by dragging, and a host is opened with a click or from the
-  palette.
+* **No drag and drop of a host onto a tab.** The tabs can be reordered by
+  dragging, and a host is opened with a click, Enter or the palette.
 * **The terminal follows the theme of the app.** A host can not have a
-  terminal theme of its own.
+  terminal theme of its own; Preferences offer System, Light and Dark.
 * **The sync covers the configuration, not the sessions.** The open
   terminals, the window geometry and the layout are device-local.
-
-## Environment
-
-* **The cloud server was never exercised against a container runtime
-  locally** (no Docker daemon on the build machine). The image and the
-  compose file are built and smoke-tested in CI.
-* **The packages were never installed on a real desktop.** The pipeline
-  installs the `.deb` and the `.rpm` on the runner and queries the package
-  manager, but the application was never launched by a user.
+* **The pane header shows the title the remote shell sets** (OSC 0/2); the
+  shell's working directory is not known to the app (OSC 7 is not read).
+* **The Hosts inspector has no Files action and no host-key row.** Open the
+  files from the session (toolbar, More menu, palette). No command reads
+  `known_hosts` for one host, so the fingerprint the engine would check is not
+  shown before connecting.
+* **A failed port forward cannot be retried alone.** The backend only
+  reconnects the whole session (`session_retry`).
+* **Sync shows this device only.** The server can list and revoke the account's
+  other devices; the app has no command for it yet.
+* **Moving hosts to a folder is a searchable list ("Choose hosts")**, not a
+  multi-select; the jump-host picker is a native select that lists every host.
+* **Generated keys are ed25519 only.** RSA and ECDSA generation, importing a
+  key into the app's folder and deleting a generated key's file with its
+  identity are not offered (deleting the identity leaves the file).
+* **A font that is not installed falls back silently**; Termru cannot detect it.
+* **A notice shows in the window that raised it** and there is no notification
+  centre or history.
+* **A narrow window drops the inspectors.** Under 820 px of room the Hosts
+  inspector is hidden (every action stays in the row menu), and below 900 px
+  the panes of a split stack, so a third or fourth pane is short.
+* **A password typed in the editor or the connect dialog crosses IPC as a plain
+  string** and is not zeroized on the webview side; the backend wraps it in a
+  secret type as it arrives and never logs it.
+* **The app cannot go back.** The local database is migrated at start (schema
+  3); a database a newer Termru has opened is refused by an older one
+  (`schema from the future`). Back up the data directory before an upgrade you
+  may undo.
 
 ## Security
 
@@ -85,8 +127,7 @@ See [ADR 0010](architecture/0010-data-model-v2.md) and ADR 0002.
 * **Agent forwarding is a risk by nature.** The server's administrators can use
   the agent while the session lives. It is off by default and only requested
   on the target, never on a jump host. On Windows only the OpenSSH agent's
-  named pipe is proxied (Pageant can authenticate but not be forwarded), and
-  that path was never run.
+  named pipe is proxied (Pageant can authenticate but not be forwarded).
 * **The startup command is typed input, not `exec`.** It reaches an
   interactive shell like keystrokes: a shell whose startup files read from the
   terminal (a prompt in `.profile`) may consume it, and it runs again after
@@ -177,13 +218,6 @@ See [ADR 0010](architecture/0010-data-model-v2.md) and ADR 0002.
   a shell that ignores the hang-up is killed after 0.75 s (`SIGKILL`), and a
   killed shell cannot pass anything on, so a job it left in the background may
   outlive it, as after closing any terminal window.
-* **Windows and macOS are not tested.** The local terminal uses ConPTY on
-  Windows (the default shell: `ComSpec`, else PowerShell) and starts a login
-  shell on macOS (`-l`); neither is exercised by the automated tests, which run
-  on Linux. Treat both as unverified until someone has used them.
-* **Restoring starts new shells.** The saved layout remembers that a pane was a
-  local terminal; at the next start a fresh shell opens in each (the old
-  processes are gone with the app, and so is their scrollback).
 * **A shell can set any window title** (it is shown with control characters
   removed and cut at 120 characters, like an SSH session's title).
 
@@ -195,19 +229,10 @@ See [ADR 0008](architecture/0008-authentication.md).
   keys (`sk-*`), SSH host certificates and the server-initiated password change
   (`SSH_MSG_USERAUTH_PASSWD_CHANGEREQ`). A server that needs one of them is not
   reachable.
-* **The Windows agent code was never run.** The OpenSSH agent's named pipe
-  (`\\.\pipe\openssh-ssh-agent`) and Pageant are supported by the engine, but
-  the machine the code was written on is Linux: the Windows branch compiles
-  there only conditionally and has no test. Treat agent authentication on
-  Windows as unverified until it was tried on a Windows host.
 * **At most 5 agent keys are offered** to a server (`MaxAuthTries` is 6 by
   default and every rejected key counts). An agent with more keys needs the
-  right key among the first five; there is no per-host key choice yet (the host
-  data model has a single authentication method, the chain is derived from it).
-* **The method order is not configurable.** The chain is derived from the
-  host's method (password → keyboard-interactive, key → keyboard-interactive,
-  agent → keyboard-interactive); a user-defined order needs a synced field of
-  its own.
+  right key among the first five; there is no per-host choice of agent key yet.
+  The method order is per host (`auth_order`, "Automatic" by default).
 * **A keyboard-interactive server's questions are shown as text it chose.** The
   dialog renders them as plain text (never markup), but what they say is the
   server's word.

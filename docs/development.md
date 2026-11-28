@@ -29,8 +29,11 @@ crates/termru-core/     Domain models, validation, the sync wire types.
                         No I/O, no platform dependencies — shared by the
                         desktop app and the cloud server.
 crates/termru-store/    SQLite persistence: schema, migrations, repositories.
-crates/termru-ssh/      The SSH engine (russh): sessions, known-hosts,
-                        reconnect policy.
+crates/termru-ssh/      The SSH engine (russh): sessions, authentication,
+                        jump hosts, forwards, SFTP, known-hosts, reconnect
+                        policy.
+crates/termru-pty/      Local pseudo-terminal sessions (portable-pty): a shell
+                        on this computer behind the shape of an SSH session.
 apps/desktop/           The Tauri app: the Svelte frontend and the Rust
                         backend (src-tauri).
 apps/cloud-server/      The self-hosted sync API (Axum + PostgreSQL).
@@ -38,7 +41,8 @@ docs/                   Architecture decisions, security, operations.
 ```
 
 The dependency direction is strictly downwards: `termru-core` knows nothing,
-`termru-store` and `termru-ssh` know `termru-core`, the apps know all three.
+`termru-store` and `termru-ssh` know `termru-core`, `termru-pty` knows none
+of them, the apps know all four.
 The cloud server must never depend on the desktop app and vice versa — the
 protocol lives in `termru-core` so that both sides agree on it by
 construction.
@@ -76,6 +80,7 @@ is no second copy of a script.
 | `cargo test -p termru-store` | nothing | — |
 | `cargo test -p termru-ssh` | nothing | — |
 | `cargo test -p termru-ssh --test sshd` | OpenSSH tooling | prints `SKIPPED:` and passes |
+| `cargo test -p termru-pty` | Unix (the integration tests are `cfg(unix)`; they use `/bin/sh`, `cat`, `stty`) | the integration tests are not compiled on Windows |
 | `cargo test -p termru-cloud-server` | `TERMRU_TEST_DATABASE_URL` | prints `SKIPPED:` and passes |
 | `cargo test -p termru-desktop` | nothing | — |
 | `cargo test -p termru-desktop --test sync_e2e` | `TERMRU_TEST_DATABASE_URL` **and** `TERMRU_CLOUD_SERVER_BIN` | prints `SKIPPED:` and passes |
