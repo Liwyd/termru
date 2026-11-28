@@ -788,10 +788,10 @@
     onclose={() => (restoreOpen = false)}
   >
     {#snippet actions()}
-      <button type="button" class="quiet" data-autofocus onclick={() => (restoreOpen = false)}>
+      <button type="button" class="primary" data-autofocus onclick={() => (restoreOpen = false)}>
         Cancel
       </button>
-      <button type="button" class="danger-fill" onclick={() => void restore()}>
+      <button type="button" class="danger-outline" onclick={() => void restore()}>
         Restore defaults
       </button>
     {/snippet}
@@ -823,6 +823,9 @@
   }
 
   .scroll {
+    /* The containing block of its own absolutely positioned descendants (see
+       `#app` in app.css): they scroll with the page and cannot grow the document. */
+    position: relative;
     min-width: 0;
     min-height: 0;
     overflow: auto;

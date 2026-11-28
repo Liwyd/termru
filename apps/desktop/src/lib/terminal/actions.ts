@@ -26,7 +26,7 @@ export type TerminalActionId =
   | 'copy-link';
 
 /** The shortcut text of copy, paste and find on this platform. */
-function chord(pc: string, mac: string): string {
+export function chord(pc: string, mac: string): string {
   return isMac() ? mac : pc;
 }
 

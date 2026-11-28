@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { matchBinding } from '../keybindings';
-  import { connectFlow } from '../stores/connect.svelte';
   import { prefs } from '../stores/prefs.svelte';
   import { sessions } from '../stores/sessions.svelte';
   import { terminalUi } from '../stores/terminal-ui.svelte';
@@ -164,42 +163,26 @@
 <div class="terminal-wrap">
   <div class="terminal" bind:this={container}></div>
 
+  <!-- Connecting has nothing to show yet: the overlay covers the empty screen. A
+       session that has output and lost its connection keeps that output readable:
+       what happened and Reconnect are in the pane's footer, and a retry in
+       progress is a small chip, never a cover. -->
   {#if pane.status.state === 'connecting' || pane.status.state === 'authenticating'}
     <div class="overlay" role="status">
       <span class="spinner" aria-hidden="true"></span>
       <span>Connecting to {pane.host?.address ?? 'the host'}…</span>
     </div>
   {:else if pane.status.state === 'reconnecting'}
-    <div class="overlay" role="status">
+    <div class="chip" role="status">
       <span class="spinner" aria-hidden="true"></span>
       <span>
         Reconnecting (attempt {pane.status.attempt}) in {Math.round(pane.status.delay_ms / 1000)}s…
       </span>
     </div>
   {:else if pane.awaitingReconnect}
-    <div class="overlay" role="status">
+    <div class="chip" role="status">
       <span class="spinner" aria-hidden="true"></span>
       <span>Connection lost. Retrying…</span>
-    </div>
-  {:else if pane.dead}
-    <div class="overlay dead" role="alert">
-      <p class="dead-title">
-        {#if pane.restored}
-          Not connected
-        {:else if pane.exitCode !== null}
-          Process exited with code {pane.exitCode}
-        {:else}
-          Connection closed
-        {/if}
-      </p>
-      {#if pane.restored}
-        <p class="dead-detail muted">Reconnect to {pane.host?.name ?? 'the host'} to continue.</p>
-      {:else if pane.errorMessage}
-        <p class="dead-detail">{pane.errorMessage}</p>
-      {/if}
-      <button type="button" class="sx-press" onclick={() => void connectFlow.reconnect(pane)}>
-        Reconnect
-      </button>
     </div>
   {/if}
 </div>
@@ -236,26 +219,24 @@
     line-height: var(--termru-text-body-lh);
   }
 
-  .overlay.dead {
+  /* A retry in progress: a raised chip at the foot of the screen. The output
+     above it is not dimmed. */
+  .chip {
+    position: absolute;
+    left: 50%;
+    bottom: var(--termru-space-12);
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--termru-space-8);
+    max-width: calc(100% - 2 * var(--termru-space-16));
+    padding: var(--termru-space-6) var(--termru-space-12);
+    border-radius: var(--termru-radius-row);
+    background: var(--termru-raised-2);
+    box-shadow: var(--termru-shadow-float);
     color: var(--termru-text);
-  }
-
-  .dead-title {
-    margin: 0;
-    font-weight: var(--termru-text-control-weight);
-  }
-
-  .dead-detail {
-    margin: 0;
-    color: var(--termru-err-text);
-    max-width: 40rem;
-    text-align: center;
     font-size: var(--termru-text-secondary-size);
     line-height: var(--termru-text-secondary-lh);
-  }
-
-  .dead-detail.muted {
-    color: var(--termru-text-2);
   }
 
   .spinner {

@@ -9,6 +9,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionsPage from '../pages/SessionsPage.svelte';
+import SplitView from './SplitView.svelte';
 import { acceleratorFor, compactChord } from '../keybindings';
 import { hosts } from '../stores/hosts.svelte';
 import { defaultPrefs, prefs } from '../stores/prefs.svelte';
@@ -819,10 +820,10 @@ describe('pane header and footer', () => {
 
     sessions.applyStatus(pane, { state: 'failed', category: 'auth', message: 'denied' });
     flushSync();
-    expect(footerOf(pane)).toContain('Connection failed · input off');
+    expect(footerOf(pane)).toContain('Failed · denied');
   });
 
-  it('shows the forwards of the host in the footer, the first one and how many more', () => {
+  it('keeps the forward summary out of the pane footer: the toolbar chip is the one place', () => {
     const forwards = [
       {
         kind: 'local' as const,
@@ -837,7 +838,10 @@ describe('pane header and footer', () => {
     const { pane } = openTab('atlas-prod');
     pane.host = host('atlas-prod', { forwards });
     mountPage();
-    expect(footerOf(pane)).toBe('Ready · UTF-8 L 127.0.0.1:5432 → db:5432 +1');
+    expect(footerOf(pane)).toBe('Ready · UTF-8');
+    expect(document.querySelector(`[data-pane-id="${pane.id}"] footer`)?.textContent).not.toContain(
+      '5432',
+    );
   });
 
   it('offers Reconnect in the footer of a session that is over, and only then', () => {
@@ -850,7 +854,74 @@ describe('pane header and footer', () => {
     sessions.applyStatus(pane, { state: 'failed', category: 'network', message: 'down' });
     flushSync();
     expect(again()?.textContent?.trim()).toBe('Reconnect');
-    expect(footerOf(pane)).toContain('Connection failed');
+    expect(footerOf(pane)).toContain('Failed · down');
+  });
+
+  it('has exactly one Reconnect in a pane that is over, and leaves its output uncovered', () => {
+    const { pane } = openTab('atlas-prod');
+    mountPage();
+    sessions.applyStatus(pane, { state: 'closed', reason: 'gave up after 5 attempts' });
+    flushSync();
+    const section = document.querySelector(`[data-pane-id="${pane.id}"]`) as HTMLElement;
+    const buttons = Array.from(section.querySelectorAll('button')).filter(
+      (button) => button.textContent?.trim() === 'Reconnect',
+    );
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest('footer')).not.toBeNull();
+    // Nothing is laid over the last output: no overlay, no dimming layer.
+    expect(section.querySelector('.overlay')).toBeNull();
+    expect(section.querySelector('[role="alert"]')).toBeNull();
+    // The footer says what happened and why, in the words of the state.
+    expect(footerOf(pane)).toContain('Disconnected · gave up after 5 attempts');
+    expect(section.querySelector('footer')?.classList.contains('closed')).toBe(true);
+    // A failed pane too.
+    sessions.applyStatus(pane, { state: 'failed', category: 'network', message: 'timed out' });
+    flushSync();
+    expect(
+      Array.from(section.querySelectorAll('button')).filter(
+        (button) => button.textContent?.trim() === 'Reconnect',
+      ),
+    ).toHaveLength(1);
+    expect(section.querySelector('footer')?.classList.contains('failed')).toBe(true);
+    expect(footerOf(pane)).toContain('Failed · timed out');
+  });
+
+  it('keeps the output readable while a lost connection is retried: a chip, not a cover', () => {
+    const { pane } = openTab('atlas-prod');
+    mountPage();
+    sessions.applyStatus(pane, {
+      state: 'reconnecting',
+      attempt: 2,
+      delay_ms: 3000,
+      last_error: 'reset',
+    });
+    flushSync();
+    const section = document.querySelector(`[data-pane-id="${pane.id}"]`) as HTMLElement;
+    expect(section.querySelector('.overlay')).toBeNull();
+    expect(section.querySelector('.chip')?.textContent).toContain('Reconnecting (attempt 2) in 3s');
+  });
+
+  it('shows a degraded session in its tab and in the sidebar with a colour and a word', () => {
+    const { tab, pane } = openTab('web-1');
+    mountPage();
+    sessions.splitActive('columns');
+    flushSync();
+    const other = tab.panes.find((entry) => entry.id !== pane.id) as Pane;
+    other.host = host('web-1');
+    sessions.applyStatus(other, { state: 'ready' });
+    // The healthy pane has the focus: the tab still tells about the other one.
+    sessions.focusPane(pane);
+    sessions.applyStatus(other, { state: 'closed', reason: 'gave up after 5 attempts' });
+    flushSync();
+    const label = document.querySelector('li.tab .label') as HTMLElement;
+    expect(label.querySelector('.dot')?.classList.contains('closed')).toBe(true);
+    expect(label.querySelector('.state')?.classList.contains('quiet')).toBe(false);
+    expect(label.querySelector('.state')?.textContent).toBe('Disconnected');
+
+    sessions.applyStatus(other, { state: 'failed', category: 'network', message: 'down' });
+    flushSync();
+    expect(label.querySelector('.dot')?.classList.contains('failed')).toBe(true);
+    expect(label.querySelector('.state')?.textContent).toBe('Failed');
   });
 
   it('shows the pane picker for an empty pane', () => {
@@ -929,7 +1000,7 @@ describe('the tab strip and the tools share one row', () => {
     sessions.applyStatus(pane, { state: 'failed', category: 'network', message: 'down' });
     flushSync();
     expect(label().querySelector('.state')?.classList.contains('quiet')).toBe(false);
-    expect(label().textContent).toContain('Error');
+    expect(label().textContent).toContain('Failed');
   });
 
   it('has neither a split hint banner nor a bar at the foot', () => {
@@ -1001,6 +1072,11 @@ describe('the toolbar', () => {
       'Copy SSH command',
       'Close session',
     ]);
+    // The shortcuts are shown like the context menu shows them.
+    const hint = (label: string) => item(label).querySelector('.hint')?.textContent ?? '';
+    expect(hint('Find in terminal')).toBe('Ctrl+Shift+F');
+    expect(hint('Close session')).toBe('Ctrl+Shift+W');
+    expect(hint('Reconnect')).toBe('');
     // Connected: nothing to reconnect.
     expect(item('Reconnect').getAttribute('aria-disabled')).toBe('true');
     expect(item('Reconnect').title).toBe('The session is connected');
@@ -1100,5 +1176,53 @@ describe('the page without sessions', () => {
     expect(document.querySelector('[role="toolbar"]')).toBeNull();
     click(findButton(document.body, 'Open Hosts'));
     expect(route.route).toBe('hosts');
+  });
+});
+
+describe('panes in a narrow window', () => {
+  it('stacks a split one above the other instead of side by side, and back', () => {
+    const { tab } = openTab('web-1');
+    sessions.splitActive('columns');
+    flushSync();
+    const stage = newTarget();
+    const view = mount(SplitView, {
+      target: stage,
+      props: { node: tab.root, tab, stacked: false },
+    });
+    flushSync();
+    const split = () => stage.querySelector('.split') as HTMLElement;
+    expect(split().classList.contains('columns')).toBe(true);
+    expect(stage.querySelector('[role="separator"]')?.getAttribute('aria-orientation')).toBe(
+      'vertical',
+    );
+    unmount(view);
+
+    const narrow = mount(SplitView, {
+      target: stage,
+      props: { node: tab.root, tab, stacked: true },
+    });
+    flushSync();
+    expect(split().classList.contains('rows')).toBe(true);
+    expect(split().classList.contains('columns')).toBe(false);
+    // The divider now moves up and down.
+    expect(stage.querySelector('[role="separator"]')?.getAttribute('aria-orientation')).toBe(
+      'horizontal',
+    );
+    // Both panes are still there, each with the full width.
+    expect(stage.querySelectorAll('section.pane')).toHaveLength(2);
+    // The tree is untouched: widening the window puts the panes side by side again.
+    expect(tab.root.kind === 'split' && tab.root.direction).toBe('columns');
+    unmount(narrow);
+  });
+
+  it('a row split stays a row split when stacked, and nested columns stack too', () => {
+    const { tab } = openTab('web-1');
+    sessions.splitActive('rows');
+    flushSync();
+    const stage = newTarget();
+    const view = mount(SplitView, { target: stage, props: { node: tab.root, tab, stacked: true } });
+    flushSync();
+    expect(stage.querySelector('.split')?.classList.contains('rows')).toBe(true);
+    unmount(view);
   });
 });

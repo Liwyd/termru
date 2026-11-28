@@ -163,7 +163,7 @@ describe('opening the host editor', () => {
     await start();
     click(findButton(target, 'New host'));
     await vi.waitFor(() => expect(route.route).toBe('host-edit'));
-    expect(target.textContent).toContain('New connection');
+    expect(target.textContent).toContain('New host');
     // It does not bounce back to the hosts page.
     await tick();
     expect(route.route).toBe('host-edit');
@@ -179,7 +179,7 @@ describe('opening the host editor', () => {
     chord('N', { shiftKey: true });
     expect(route.route).toBe('host-edit');
     expect(route.editHost).toBeNull();
-    expect(target.textContent).toContain('New connection');
+    expect(target.textContent).toContain('New host');
   });
 
   it('opens a new host when #host-edit is reloaded without a draft', async () => {
@@ -188,13 +188,13 @@ describe('opening the host editor', () => {
     flushSync();
     await tick();
     expect(route.route).toBe('host-edit');
-    expect(target.textContent).toContain('New connection');
+    expect(target.textContent).toContain('New host');
   });
 
   it('"Edit" opens the host, and Save returns to the page the user came from', async () => {
     await start();
     click(findButton(target, 'Edit'));
-    await vi.waitFor(() => expect(target.textContent).toContain('Edit connection'));
+    await vi.waitFor(() => expect(target.textContent).toContain('Edit host'));
     answers.set('host_save', (args: unknown) => (args as { host: Host }).host);
     type(document.getElementById('host-name') as HTMLInputElement, 'renamed');
     click(findButton(target, 'Save host'));

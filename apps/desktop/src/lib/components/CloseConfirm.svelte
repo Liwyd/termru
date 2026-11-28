@@ -56,13 +56,17 @@
   {#snippet actions()}
     <button
       type="button"
-      class="quiet sx-press"
+      class="primary sx-press"
       data-autofocus
       onclick={() => sessions.cancelClose()}
     >
       Cancel
     </button>
-    <button type="button" class="danger-fill sx-press" onclick={() => void sessions.confirmClose()}>
+    <button
+      type="button"
+      class="danger-outline sx-press"
+      onclick={() => void sessions.confirmClose()}
+    >
       {copy.confirm}
     </button>
   {/snippet}

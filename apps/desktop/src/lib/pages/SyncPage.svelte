@@ -9,6 +9,8 @@
   import { network } from '../stores/network.svelte';
   import { afterFirstPaint } from '../settled.svelte';
   import { sync } from '../stores/sync.svelte';
+  import { notify } from '../notify.svelte';
+  import { copyText } from '../terminal/links';
   import type { ConflictView } from '../types';
   import { emailError, serverUrlError } from '../validation';
 
@@ -24,6 +26,18 @@
    * Sync now / sign in / sign out. It gives no list of the account's other
    * devices yet, so the Devices section shows this device and says so.
    */
+
+  const deviceId = $derived(sync.status?.settings.device_id ?? '');
+
+  /** `00000000…`: the start of a UUID is enough to tell devices apart; Copy takes all of it. */
+  function shortId(id: string): string {
+    return id.length > 9 ? `${id.slice(0, 8)}…` : id;
+  }
+
+  async function copyDeviceId(): Promise<void> {
+    if (!deviceId) return;
+    notify({ key: (await copyText(deviceId)) ? 'sync.device-id-copied' : 'clipboard.copy-failed' });
+  }
 
   /** The form that opens while the page is open moves in; one there at the start does not. */
   const page = afterFirstPaint();
@@ -348,7 +362,17 @@
                 {sync.status?.settings.device_name || 'This device'}
                 <span class="this">This device</span>
               </span>
-              <span class="mono device-id">{sync.status?.settings.device_id}</span>
+              <span class="id-line">
+                <span class="mono device-id" title={deviceId}>{shortId(deviceId)}</span>
+                <button
+                  type="button"
+                  class="quiet copy"
+                  aria-label="Copy the device ID"
+                  onclick={() => void copyDeviceId()}
+                >
+                  Copy
+                </button>
+              </span>
             </li>
           </ul>
           <p class="note">
@@ -392,11 +416,8 @@
           {#if !sync.signedIn}
             <p class="lead">Connect to a sync server</p>
             <p class="note">
-              Sign in to a Termru sync server to keep hosts, folders and preferences in step.
-              Passwords and keys are never uploaded.
-            </p>
-            <p class="note">
-              Sync is off. Hosts, folders, identities and preferences are saved on this device only.
+              Sync is off: hosts, folders, identities and preferences stay on this device until you
+              sign in.
             </p>
           {/if}
           <form class="form" onsubmit={signIn} oninput={() => (dirty = true)} novalidate>
@@ -497,6 +518,9 @@
 
 <style>
   .scroll {
+    /* The containing block of its own absolutely positioned descendants (see
+       `#app` in app.css): they scroll with the page and cannot grow the document. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: auto;
@@ -776,6 +800,20 @@
 
   .device-id {
     color: var(--termru-text-3);
+  }
+
+  .id-line {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--termru-space-8);
+    flex: none;
+  }
+
+  .copy {
+    min-height: 0;
+    height: 24px;
+    padding: 0 var(--termru-space-8);
+    font-size: var(--termru-text-secondary-size);
   }
 
   /* ---- account ---- */

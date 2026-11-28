@@ -205,3 +205,15 @@ export function pruneTree(node: TreeNode, keep: Set<string>): TreeNode | null {
   if (!second) return first;
   return { ...node, first, second };
 }
+
+/**
+ * Below this width (px) of the area the panes share, a split is stacked, one
+ * pane above the other, instead of side by side: two panes in 700 px are 37
+ * columns each, which no shell is usable in. A stacked pane keeps the full width.
+ */
+export const STACK_BELOW = 900;
+
+/** Whether the panes of a tab are stacked in an area this wide (0: not measured yet, never stacked). */
+export function shouldStack(areaWidth: number): boolean {
+  return areaWidth > 0 && areaWidth < STACK_BELOW;
+}

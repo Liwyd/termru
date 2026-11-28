@@ -4,11 +4,15 @@
  * the wording is in one place and testable without a DOM.
  */
 
-import type { Host, Identity, SessionStatus } from '../types';
+import type { Host, SessionStatus } from '../types';
 import type { Pane, Tab } from '../stores/sessions.svelte';
 
-/** How a status looks: it picks the colour and the glyph. */
-export type StatusTone = 'ready' | 'busy' | 'failed' | 'closed';
+/**
+ * How a status looks: it picks the colour and the glyph. `closed` is a session
+ * that dropped (amber, "Disconnected"); `idle` is one that was never connected
+ * in this window (restored from a saved layout: grey, "Not connected").
+ */
+export type StatusTone = 'ready' | 'busy' | 'failed' | 'closed' | 'idle';
 
 export function statusTone(status: SessionStatus): StatusTone {
   switch (status.state) {
@@ -25,6 +29,13 @@ export function statusTone(status: SessionStatus): StatusTone {
   }
 }
 
+/** The tone of a pane: a restored pane that was never connected is idle, not broken. */
+export function paneTone(pane: Pick<Pane, 'status' | 'restored' | 'host'>): StatusTone {
+  if (!pane.host) return 'idle';
+  const tone = statusTone(pane.status);
+  return tone === 'closed' && pane.restored ? 'idle' : tone;
+}
+
 /** The one-word status of a pane (colour is never the only signal). */
 export function statusLabel(pane: Pick<Pane, 'status' | 'restored' | 'host'>): string {
   if (!pane.host) return 'Empty';
@@ -39,10 +50,66 @@ export function statusLabel(pane: Pick<Pane, 'status' | 'restored' | 'host'>): s
     case 'reconnecting':
       return 'Reconnecting';
     case 'failed':
-      return 'Error';
+      return 'Failed';
     case 'closed':
       return pane.restored ? 'Not connected' : 'Disconnected';
   }
+}
+
+/**
+ * The reason a session is not connected, when the app knows one: what the
+ * backend said, or the exit code of the remote process. It is the line the
+ * footer of the pane shows after the state, so the last output stays whole.
+ */
+export function paneReason(
+  pane: Pick<Pane, 'status' | 'host' | 'restored' | 'errorMessage' | 'exitCode'>,
+): string | null {
+  if (!pane.host || pane.restored) return null;
+  const status = pane.status;
+  const text = (value: string | null | undefined): string | null => value?.trim() || null;
+  switch (status.state) {
+    case 'failed':
+      return text(status.message) ?? text(pane.errorMessage);
+    case 'closed':
+      if (pane.exitCode !== null && pane.exitCode !== undefined) {
+        return `Process exited with code ${pane.exitCode}`;
+      }
+      return text(pane.errorMessage) ?? text(status.reason);
+    case 'reconnecting':
+      return text(status.last_error);
+    default:
+      return null;
+  }
+}
+
+/** What a tab says about its sessions: the worst of its panes, as a tone and a word. */
+export interface TabHealth {
+  tone: StatusTone;
+  /** `Connected`, `Connecting`, `Reconnecting`, `Disconnected`, `Failed`, `Not connected`. */
+  word: string;
+  /** How many panes (with a host) are in this state, of how many there are. */
+  count: number;
+  of: number;
+}
+
+const SEVERITY: Record<StatusTone, number> = { ready: 0, busy: 1, idle: 2, closed: 3, failed: 4 };
+
+/**
+ * The state of a tab is the state of its worst pane, not of the one with the
+ * focus: a split whose other pane lost its connection is not a green tab. The
+ * tab strip and the sidebar's Live list both say it with this.
+ */
+export function tabHealth(tab: Pick<Tab, 'panes'>): TabHealth {
+  const panes = tab.panes.filter((pane) => pane.host !== null);
+  if (panes.length === 0) return { tone: 'idle', word: 'Empty', count: 0, of: 0 };
+  let worst = panes[0];
+  for (const pane of panes) {
+    if (SEVERITY[paneTone(pane)] > SEVERITY[paneTone(worst)]) worst = pane;
+  }
+  const tone = paneTone(worst);
+  const word = statusLabel(worst);
+  const count = panes.filter((pane) => statusLabel(pane) === word).length;
+  return { tone, word, count, of: panes.length };
 }
 
 /** The pane carries a connected session that takes input. */
@@ -58,10 +125,14 @@ export const ENCODING_LABEL = 'UTF-8';
  * a label.
  */
 export function inputLine(
-  pane: Pick<Pane, 'status' | 'host' | 'dead' | 'restored' | 'awaitingReconnect'>,
+  pane: Pick<
+    Pane,
+    'status' | 'host' | 'dead' | 'restored' | 'awaitingReconnect' | 'errorMessage' | 'exitCode'
+  >,
 ): string {
   if (!pane.host) return 'No session';
   if (isInputReady(pane)) return `Ready · ${ENCODING_LABEL}`;
+  const reason = paneReason(pane);
   const status = pane.status;
   switch (status.state) {
     case 'connecting':
@@ -71,10 +142,11 @@ export function inputLine(
     case 'reconnecting':
       return `Reconnecting · attempt ${status.attempt}`;
     case 'failed':
-      return 'Connection failed · input off';
+      return reason ? `Failed · ${reason}` : 'Failed · input off';
     case 'closed':
       if (pane.awaitingReconnect) return 'Connection lost · retrying';
-      return pane.restored ? 'Not connected · input off' : 'Disconnected · input off';
+      if (pane.restored) return 'Not connected · input off';
+      return reason ? `Disconnected · ${reason}` : 'Disconnected · input off';
     case 'ready':
       return 'Disconnected · input off';
   }
@@ -131,55 +203,4 @@ export function relativeAge(since: number, now: number): string {
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours} h ago`;
   return `${Math.round(hours / 24)} d ago`;
-}
-
-/** The label of how the host authenticates, for the status bar. */
-function authLine(host: Host, identities: Identity[]): string | null {
-  if (host.auth.type === 'agent') return 'SSH agent';
-  if (host.auth.type === 'password') return null;
-  const { identity_id: identityId } = host.auth;
-  const identity = identities.find((entry) => entry.id === identityId && !entry.deleted);
-  return identity ? `Identity: ${identity.name}` : null;
-}
-
-/**
- * The status bar line of the Sessions page (frames 2 and 3):
- *
- * - one pane: `atlas-prod · Connected 12 min ago · Identity: work-ed25519`
- * - split: `atlas-prod · 2 panes / 1 session · relay-edge connected in background`
- */
-export function sessionsContext(
-  tabs: readonly Tab[],
-  active: Tab | null,
-  now: number,
-  identities: Identity[],
-): string {
-  if (!active) return 'No open sessions';
-  const parts: string[] = [active.title];
-  const panes = active.panes;
-  if (panes.length > 1) {
-    const live = panes.filter((pane) => pane.sessionId !== null).length;
-    parts.push(`${panes.length} panes / ${live} session${live === 1 ? '' : 's'}`);
-  } else {
-    const pane = panes[0];
-    if (pane) {
-      if (pane.status.state === 'ready' && pane.connectedAt != null) {
-        parts.push(`Connected ${relativeAge(pane.connectedAt, now)}`);
-      } else {
-        parts.push(statusLabel(pane));
-      }
-      const auth = pane.host ? authLine(pane.host, identities) : null;
-      if (auth) parts.push(auth);
-    }
-  }
-  const background = tabs.filter(
-    (tab) => tab.id !== active.id && tab.panes.some((pane) => pane.status.state === 'ready'),
-  );
-  if (panes.length > 1 && background.length > 0) {
-    const names = background.map((tab) => tab.title);
-    const shown =
-      names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
-    parts.push(`${shown} connected in background`);
-  }
-  return parts.join(' · ');
 }

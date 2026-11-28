@@ -491,6 +491,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (the account form of Sync) rises 4 px and fades in; reduced motion keeps an
     80 ms fade.
 
+* **Obsidian redesign, review pass (visual review of parts 1 to 3).**
+  * **The shell no longer moves.** After a jump in the host editor's section index
+    (or Preferences', or the palette's "Preferences: …") the End or Page Down key
+    at the end of the page, or a wheel chained from the scroller, slid the whole
+    app up by 56 px or more (the brand, the page header and the back arrow
+    out of view, a black strip under the status bar). The cause was not the jump
+    (`scroll-section.ts` and `preventScroll` were right) but the document having
+    scrollable area of its own: an absolutely positioned element with no
+    positioned ancestor (a visually hidden label, a radio input of a field) is
+    placed against the window, escapes the page's scroller, and grew the document
+    to 1 825 px in a 900 px window. `#app` is now the positioned, clipped
+    containing block of such strays (`overflow: clip`), `html` and `body` do not
+    scroll, and the scrollers of the editor, Preferences and Sync are positioned
+    themselves, so a field reached with Tab still scrolls its own page. Only a
+    page's scroller moves.
+  * **A pane that is over keeps its output readable.** The overlay that dimmed the
+    scrollback to about 1.3:1 and the second Reconnect are gone: the pane footer
+    says what happened and why (`Disconnected · gave up after 5 attempts`,
+    `Failed · Connection timed out`, `Disconnected · Process exited with code 130`)
+    on an amber or red tint and carries the one **Reconnect**, in champagne. A
+    retry in progress is a small chip at the foot of the screen, not a cover. A
+    degraded session shows in its **tab** (amber dot and `Disconnected` or
+    `Reconnecting`, red dot and `Failed`) and in the sidebar's **Live** row (the
+    same dot and word; the rail's badge turns amber or red), for the *worst* pane
+    of a split, whichever pane has the focus. The word for a failure is `Failed`
+    (it was `Error`).
+  * **Questions where the risky answer was the primary one.** Cancel (or Keep
+    editing, or Not now) is now the champagne primary and has the focus; the risky
+    answer is **danger outline** (`button.danger-outline`: error colour, 1 px
+    edge, no fill), named by what it does, and one Tab away. Host key changed:
+    **Replace key and connect**. First connection to a host: **Trust and connect**,
+    still the primary (the normal path). Approving synced settings that act on
+    connect (a startup command, agent forwarding, environment, exposed forwards):
+    **Not now** is the primary and approving is outlined. The same for every
+    destructive confirm (delete a host, folder or identity, close a session, discard
+    changes, restore defaults). `danger-fill` is gone.
+  * **Forwards say one thing everywhere.** The Hosts inspector reads the same rows
+    as the session toolbar's chip: the forwards of the live session of that host
+    from the sessions store (`SessionInfo.forwards` is read once for a session the
+    Sessions page has not attached to yet: `sessions.refreshInfo`). Without a live
+    session every forward says `Not running`; it never says `Starting…` for good.
+    The destination keeps the whole width (the status wraps under it); a failed
+    forward is the loudest row (tinted, error colour, the word and the reason
+    shown). The chip names the noun: `4 forwards`, `1 of 4 forwards failed`,
+    `1 forward needs approval`. There is no Retry: the backend has no command that
+    restarts one forward (only `session_retry`, which reconnects the whole
+    session), so the row says to edit the forward and connect again. The footer of
+    a pane no longer repeats the forward summary.
+  * **Folders.** One way to move a host: **Choose hosts** (a searchable list and
+    "Move here"); the per-row Move menu and the "examples" list are gone. The
+    one-folder rule is one sentence, where the move is made. A host's session reads
+    as on the Hosts page (a green dot and `Live`, amber `Disconnected`, red
+    `Failed`), not as a champagne pill. The page keeps its own tree (the sidebar's
+    tree is navigation and shows Hosts; this one manages, shows All hosts and
+    Unfiled, and is all there is when the sidebar is the icon rail) and the two are
+    one selection: on the Folders page a folder of the sidebar selects it in place,
+    and the folder chosen on the page is the sidebar's current one.
+  * **Rows carry what needs a look.** On the Hosts list, with no new column or
+    badge: `ops@db:22 · via bastion` in the address line for a host reached
+    through jump hosts; `Live` (green), `Reconnecting` or `Disconnected` (amber) or
+    `Failed` (red) in the Last session column; and one quiet line under it for a
+    forward that failed in the live session (red) or synced settings this device
+    has not approved (amber, `Needs approval`; asked once per host version and
+    shared with the inspector). The column is wider for it.
+  * **Hosts, first look.** The running-sessions banner is gone (the Live list in
+    the sidebar says it; going back is a click there or in the palette). The empty
+    state is one quiet line that points at the header's New host and Import and at
+    the palette chord, not a second pair of buttons.
+  * **760 px.** Below 900 px of room the panes of a split are stacked, one above
+    the other, instead of two shells of 37 columns (the layout tree is untouched:
+    they go side by side again when the window grows; the divider and its keys
+    follow the direction). In the host editor the connection preview is one line
+    (label and the start of the command) that opens, not a block that pushes the
+    form down.
+  * **Polish.** The Approval / Review pair of the inspector shares one left edge
+    when it wraps; the search field of an empty pane keeps its whole focus ring;
+    the size of a pane's grid (`69 × 33`) shows while the pointer is on the pane,
+    while it has the focus and for a moment after a resize (it stays in the page
+    for a screen reader); tertiary text (11 px labels, counts, addresses) holds 5:1
+    on every surface in both themes (dark `--termru-text-3` `#86857f` to `#93928b`;
+    light `#686660` to `#605e58`, and light `--termru-text-2` `#5f5d57` to `#52504b`
+    so the three inks stay three steps); the palette's footer says `↵ Open` for a
+    live session (it said `Focus`); the light theme's primary button has a lit edge,
+    a deeper foot and a soft shadow in the same hue (`--termru-primary-fill`,
+    `--termru-primary-edge`; dark stays flat).
+  * **Copy.** "examples" and the duplicated folder-rule sentences are gone; Sync,
+    signed out, says once that sync is off; the device ID is its first eight
+    characters with Copy; the editor's Sign-in no longer says "Otherwise ask on
+    connect" twice (the one-time-code note appears once); the Sessions status bar
+    keeps the live count, the sync state and the hints and drops what the tabs and
+    the Live list say; the editor is "New host" / "Edit host"; the More menu shows
+    the shortcuts the context menu shows. The command palette's shortcut stays
+    Ctrl+Shift+P on Linux and Windows (Ctrl+K is the shell's kill-line) and ⌘K on
+    macOS.
+
 ## [0.2.0] — 2026-10-25
 
 The first release of the UI/UX redesign (Phase 19, R1–R3 of the plan in

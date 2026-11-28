@@ -7,6 +7,7 @@
   import SplitView from '../components/SplitView.svelte';
   import TabBar from '../components/TabBar.svelte';
   import { acceleratorFor, acceleratorLabel, compactChord } from '../keybindings';
+  import { shouldStack } from '../pane-tree';
   import { prefs } from '../stores/prefs.svelte';
   import { route } from '../stores/route.svelte';
   import { sessions } from '../stores/sessions.svelte';
@@ -28,6 +29,10 @@
    * themselves live in the registry.
    */
   const active = $derived(sessions.active);
+
+  /** The width of the area the panes share (measured); a narrow one stacks the split panes. */
+  let areaWidth = $state(0);
+  const stacked = $derived(shouldStack(areaWidth));
 
   // Leaving the page leaves no menu or find bar behind.
   $effect(() => () => terminalUi.resetTransient());
@@ -71,7 +76,7 @@
     {/if}
   </div>
 
-  <div class="content">
+  <div class="content" bind:clientWidth={areaWidth}>
     {#if sessions.tabs.length === 0}
       <div class="empty">
         <h1>No open sessions</h1>
@@ -93,7 +98,7 @@
     {:else}
       {#each sessions.tabs as tab (tab.id)}
         <div class="stage" class:hidden={tab.id !== sessions.activeId}>
-          <SplitView node={tab.root} {tab} />
+          <SplitView node={tab.root} {tab} {stacked} />
         </div>
       {/each}
     {/if}

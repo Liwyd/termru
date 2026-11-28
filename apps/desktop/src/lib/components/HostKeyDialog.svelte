@@ -149,17 +149,28 @@
   {/if}
 
   {#snippet actions()}
-    <!-- The safe answer takes the focus: an Enter by habit rejects. -->
-    <button type="button" class="quiet" data-autofocus onclick={() => answer(false)}>Cancel</button>
+    <!-- The safe answer takes the focus: an Enter by habit rejects. A first
+         connection is the normal path, so trusting it is the primary action; a
+         changed key is not, so Cancel is the primary there and the risky answer
+         is outlined in the error colour and named by what it does. -->
+    <button
+      type="button"
+      class:primary={changed}
+      class:quiet={!changed}
+      data-autofocus
+      onclick={() => answer(false)}
+    >
+      Cancel
+    </button>
     <button
       type="button"
       class="verify"
       class:primary={!changed}
-      class:danger-fill={changed}
+      class:danger-outline={changed}
       onclick={() => answer(true)}
     >
       <Icon name="arrow-up-right" size={16} />
-      Verify &amp; connect
+      {changed ? 'Replace key and connect' : 'Trust and connect'}
     </button>
   {/snippet}
 </SessionDialog>

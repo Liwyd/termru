@@ -109,7 +109,7 @@ export function buildPaletteEntries(deps: PaletteDeps): PaletteEntry[] {
       title: `Go to ${tab.title}`,
       group: 'Live',
       detail: `${tab.panes.length} ${tab.panes.length === 1 ? 'pane' : 'panes'} · ${live ? 'connected' : 'not connected'}`,
-      verb: 'Focus',
+      verb: 'Open',
       run: () => {
         sessions.setActive(tab.id);
         route.go('sessions');

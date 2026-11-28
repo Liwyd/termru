@@ -31,7 +31,8 @@ function blocks(): Map<string, Record<string, string>> {
       if (!name || rest.length === 0) continue;
       const key = name.trim();
       if (!key.startsWith('--')) continue;
-      declarations[key] = rest.join(':').trim();
+      // Whitespace is not a value: a long shadow may wrap, indented differently per block.
+      declarations[key] = rest.join(':').trim().replace(/\s+/g, ' ');
     }
     if (Object.keys(declarations).length > 0) out.set(selector, declarations);
   }
@@ -149,7 +150,9 @@ describe('design tokens', () => {
       '--termru-raised-2': '#dfdbd2',
       '--termru-terminal': '#fcfbf8',
       '--termru-text': '#17161a',
-      '--termru-text-2': '#5f5d57',
+      // A little darker than the approved #5f5d57, so the tertiary ink below it can
+      // hold 5:1 on a selected row and still read as one step further back.
+      '--termru-text-2': '#52504b',
       '--termru-accent': '#8a7142',
       '--termru-live': '#2f9a67',
       '--termru-warn': '#b9741f',
@@ -210,6 +213,32 @@ describe('design tokens', () => {
     }
   });
 
+  it('keeps the tertiary ink (11 px labels, counts, addresses) at 5:1 in every state', () => {
+    // The page, the sidebar and inspector, a selected or hovered row, and the
+    // terminal: the surfaces a 11 px label sits on.
+    for (const [label, scope] of [
+      ['dark', DARK],
+      ['light', LIGHT],
+    ] as const) {
+      for (const surface of [...SURFACES, '--termru-terminal']) {
+        const ratio = contrast(solid('--termru-text-3', scope), solid(surface, scope));
+        expect(
+          ratio,
+          `--termru-text-3 on ${surface} = ${ratio.toFixed(2)}:1 in ${label}`,
+        ).toBeGreaterThanOrEqual(5);
+      }
+      // Hierarchy: each step is a visible step further back, on every surface.
+      for (const surface of SURFACES) {
+        const bg = solid(surface, scope);
+        const [first, second, third] = ['--termru-text', '--termru-text-2', '--termru-text-3'].map(
+          (ink) => contrast(solid(ink, scope), bg),
+        );
+        expect(first, `text over text-2 on ${surface} in ${label}`).toBeGreaterThan(second + 1);
+        expect(second, `text-2 over text-3 on ${surface} in ${label}`).toBeGreaterThan(third + 0.5);
+      }
+    }
+  });
+
   it('keeps the ink on every soft fill, over every surface, at 4.5:1 or better', () => {
     for (const [label, scope] of [
       ['dark', DARK],
@@ -245,6 +274,35 @@ describe('design tokens', () => {
         ).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+
+  it('gives the light primary button depth in the same hue, with the ink readable on every stop', () => {
+    const hue = (hex: string): number => {
+      const [r, g, b] = rgb(hex).map((part) => part / 255);
+      const max = Math.max(r, g, b);
+      const delta = max - Math.min(r, g, b);
+      if (delta === 0) return 0;
+      const h =
+        max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+      return (h * 60 + 360) % 360;
+    };
+    for (const scope of [LIGHT, LIGHT_MEDIA]) {
+      const stops = [...(scope['--termru-primary-fill'] ?? '').matchAll(/#[0-9a-f]{6}/gi)].map(
+        (match) => match[0],
+      );
+      expect(scope['--termru-primary-fill']).toContain('linear-gradient');
+      expect(stops.length).toBeGreaterThanOrEqual(3);
+      for (const stop of stops) {
+        expect(Math.abs(hue(stop) - hue(solid('--termru-accent', scope)))).toBeLessThan(6);
+        expect(contrast(solid('--termru-accent-ink', scope), stop), stop).toBeGreaterThanOrEqual(
+          4.5,
+        );
+      }
+      expect(scope['--termru-primary-edge']).toContain('inset');
+    }
+    // Dark stays flat champagne.
+    expect(DARK['--termru-primary-fill']).toBe('var(--termru-accent)');
+    expect(DARK['--termru-primary-edge']).toBe('none');
   });
 
   it('makes the control edge visible and the hairline faint', () => {

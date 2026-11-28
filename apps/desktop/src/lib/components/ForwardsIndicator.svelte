@@ -10,8 +10,10 @@
 
   /**
    * What became of the port forwards of the session in this pane, in the
-   * toolbar: a champagne-soft chip, `2 forwards`, or `1 of 2 failed` /
-   * `1 needs approval` (in the colour of the trouble) when something is wrong.
+   * toolbar: a champagne-soft chip, `2 forwards`, or `1 of 2 forwards failed` /
+   * `1 forward needs approval` (in the colour of the trouble) when something is
+   * wrong. This chip is the one place the forwards of a session are summarised
+   * for the session; the Hosts inspector reads the same rows.
    * It opens a menu with one line per forward
    * (`L 127.0.0.1:8080 → db:5432 · listening`, or the reason it failed).
    * Fed by the `forward` updates of the session (and `SessionInfo.forwards`

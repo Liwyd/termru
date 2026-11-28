@@ -155,7 +155,7 @@ describe('the forwards chip', () => {
       forward: { state: 'failed', id: 2, kind: 'local', reason: 'address already in use' },
     });
     mountBar();
-    expect(chip()?.textContent).toContain('1 of 3 failed');
+    expect(chip()?.textContent).toContain('1 of 3 forwards failed');
     click(chip() as HTMLElement);
     await tick();
     const items = menuItems();
@@ -190,7 +190,7 @@ describe('the forwards chip', () => {
     });
     flushSync();
     expect(pane.forwards).toHaveLength(1);
-    expect(chip()?.textContent).toContain('1 of 3 failed');
+    expect(chip()?.textContent).toContain('1 of 3 forwards failed');
     sessions.applyStatus(pane, {
       state: 'reconnecting',
       attempt: 1,
@@ -238,7 +238,7 @@ describe('a session that runs without the synced settings', () => {
     sessions.applyUpdate(pane, { kind: 'forward', forward: LISTENING_0 });
     sessions.applyUpdate(pane, { kind: 'forward', forward: LISTENING_1 });
     mountBar();
-    expect(chip()?.textContent).toContain('1 needs approval');
+    expect(chip()?.textContent).toContain('1 forward needs approval');
     click(chip() as HTMLElement);
     await tick();
     const items = menuItems();

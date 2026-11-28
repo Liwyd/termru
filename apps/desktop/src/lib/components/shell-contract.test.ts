@@ -62,7 +62,7 @@ function pane(id: string, status: SessionStatus): Pane {
   return {
     id,
     sessionId: status.state === 'ready' ? `s-${id}` : null,
-    host: null,
+    host: host(`h-${id}`),
     title: id,
     status,
     secrets: {},
@@ -199,6 +199,43 @@ describe('Sidebar', () => {
     expect(sessions.activeId).toBe('t2');
     expect(route.route).toBe('sessions');
     expect(item('relay-edge, 1 pane, connecting').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shows a session that is not connected with a colour and a word, never a green dot', () => {
+    sessions.tabs = [
+      {
+        id: 't1',
+        title: 'atlas-prod',
+        panes: [pane('p1', { state: 'ready' }), pane('p2', { state: 'closed', reason: 'gave up' })],
+        activePaneId: 'p1',
+        root: { kind: 'leaf', pane: 'p1' },
+      },
+      {
+        id: 't2',
+        title: 'relay-edge',
+        panes: [pane('p3', { state: 'failed', category: 'network', message: 'down' })],
+        activePaneId: 'p3',
+        root: { kind: 'leaf', pane: 'p3' },
+      },
+      {
+        id: 't3',
+        title: 'edge-3',
+        panes: [pane('p4', { state: 'ready' })],
+        activePaneId: 'p4',
+        root: { kind: 'leaf', pane: 'p4' },
+      },
+    ];
+    flushSync();
+    const row = (title: string) =>
+      target.querySelector(`button[aria-label^="${title},"]`) as HTMLElement;
+    expect(row('atlas-prod').querySelector('.dot')?.classList.contains('closed')).toBe(true);
+    expect(row('atlas-prod').querySelector('.word')?.textContent).toBe('Disconnected');
+    expect(row('atlas-prod').getAttribute('aria-label')).toContain('disconnected, 1 of 2 panes');
+    expect(row('relay-edge').querySelector('.dot')?.classList.contains('failed')).toBe(true);
+    expect(row('relay-edge').querySelector('.word')?.textContent).toBe('Failed');
+    // A healthy session stays quiet: a green dot, no word.
+    expect(row('edge-3').querySelector('.word')).toBeNull();
+    expect(row('edge-3').querySelector('.dot')?.className).not.toMatch(/closed|failed|busy|idle/);
   });
 
   it('drives the hosts filter: Favorites, Recent, a folder, Unfiled', () => {
@@ -344,9 +381,43 @@ describe('StatusBar', () => {
     flushSync();
     expect(target.textContent).not.toContain('↑↓ select');
 
-    route.go('sessions');
+    // The editor keeps its honest line.
+    route.editHost = host('web');
+    route.route = 'host-edit';
     flushSync();
-    expect(target.textContent).toContain('No open sessions');
+    expect(target.textContent).toContain('Editing web');
+  });
+
+  it('on the Sessions page says only the count, the sync and the hints: the tabs say the rest', () => {
+    sessions.tabs = [
+      {
+        id: 't1',
+        title: 'atlas-prod',
+        panes: [pane('p1', { state: 'ready' }), pane('p2', { state: 'ready' })],
+        activePaneId: 'p1',
+        root: { kind: 'leaf', pane: 'p1' },
+      },
+      {
+        id: 't2',
+        title: 'relay-edge',
+        panes: [pane('p3', { state: 'ready' })],
+        activePaneId: 'p3',
+        root: { kind: 'leaf', pane: 'p3' },
+      },
+    ];
+    sessions.activeId = 't1';
+    route.route = 'sessions';
+    flushSync();
+    const text = target.textContent ?? '';
+    expect(text).toContain('2 live');
+    expect(text).toContain('Local workspace');
+    expect(text).toContain('command');
+    // Nothing the tab strip and the sidebar already say.
+    expect(text).not.toContain('atlas-prod');
+    expect(text).not.toContain('2 panes');
+    expect(text).not.toContain('connected in background');
+    expect(text).not.toContain('Connected');
+    expect(target.querySelector('.context')).toBeNull();
   });
 });
 

@@ -34,7 +34,7 @@
 
 <SessionDialog {open} {title} description={body} onclose={cancel}>
   {#snippet actions()}
-    <button type="button" class="quiet sx-press" data-autofocus onclick={cancel}>Cancel</button>
-    <button type="button" class="danger-fill sx-press" onclick={confirm}>{confirmLabel}</button>
+    <button type="button" class="primary sx-press" data-autofocus onclick={cancel}>Cancel</button>
+    <button type="button" class="danger-outline sx-press" onclick={confirm}>{confirmLabel}</button>
   {/snippet}
 </SessionDialog>

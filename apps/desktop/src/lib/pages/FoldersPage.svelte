@@ -7,7 +7,7 @@
   import PageHeader from '../components/PageHeader.svelte';
   import SessionDialog from '../components/SessionDialog.svelte';
   import SplitBody from '../components/SplitBody.svelte';
-  import StatusBadge from '../components/StatusBadge.svelte';
+  import SessionWord from '../components/SessionWord.svelte';
   import {
     buildFolderTree,
     canMoveUnder,
@@ -19,12 +19,12 @@
     subtreeIds,
     treeIndent,
   } from '../folders';
+  import { rowSession, sessionSignals } from '../host-signals';
   import { errorMessage, hosts } from '../stores/hosts.svelte';
   import { intents } from '../stores/intents.svelte';
   import { sessions } from '../stores/sessions.svelte';
   import { notify } from '../notify.svelte';
   import type { Group, Host } from '../types';
-  import type { Pane } from '../stores/sessions.svelte';
 
   /** What the tree selects: every host, the hosts without a folder, or a folder id. */
   type Selection = 'all' | 'unfiled' | (string & {});
@@ -96,7 +96,6 @@
       : available;
     return matches.slice(0, PAGE);
   });
-  const examples = $derived(available.slice(0, 3));
 
   const title = $derived(
     selection === 'all' ? 'All hosts' : selection === 'unfiled' ? 'Unfiled' : (folder?.name ?? ''),
@@ -110,16 +109,8 @@
     `${formatCount(listed.length)} ${listed.length === 1 ? 'host' : 'hosts'}${node && node.childCount > 0 ? ` · ${formatCount(node.childCount)} ${node.childCount === 1 ? 'subfolder' : 'subfolders'}` : ''}`,
   );
 
-  /** The pane of a running session by host id (the card shows "Connected"). */
-  const livePane = $derived.by(() => {
-    const map = new Map<string, Pane>();
-    for (const pane of sessions.tabs.flatMap((tab) => tab.panes)) {
-      const id = pane.host?.id;
-      if (!id || pane.status.state === 'closed' || pane.status.state === 'failed') continue;
-      if (!map.has(id)) map.set(id, pane);
-    }
-    return map;
-  });
+  /** What the open sessions of each host say: the same words and colours as the Hosts rows. */
+  const sessionStates = $derived(sessionSignals(sessions.tabs.flatMap((tab) => tab.panes)));
 
   // The inspector follows the selection: a folder's own values, or a blank form.
   // It follows the folder (its id), not its object: a refreshed list must not
@@ -137,12 +128,19 @@
     });
   });
 
-  // A new selection starts the lists from the top.
+  // A new selection starts the lists from the top. It may come from the tree
+  // here or from the folders of the sidebar: either way a form for a new folder
+  // gives way to the folder that was chosen.
+  let lastSelection: Selection | null = null;
   $effect(() => {
-    void selection;
+    const now = selection;
     shown = PAGE;
     picking = false;
     pickQuery = '';
+    untrack(() => {
+      if (lastSelection !== null && lastSelection !== now) mode = 'edit';
+      lastSelection = now;
+    });
   });
 
   const options = $derived(
@@ -315,14 +313,6 @@
     return spans ? `${address} · ${folderOf(host)}` : address;
   }
 
-  function onMoveChange(host: Host, event: Event): void {
-    const select = event.currentTarget as HTMLSelectElement;
-    const value = select.value;
-    select.value = '';
-    if (value === '') return;
-    void move(host, value === '__none__' ? null : value);
-  }
-
   /** Arrow keys walk the tree; the buttons stay the tab stops. */
   function onTreeKeyDown(event: KeyboardEvent): void {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -368,7 +358,7 @@
       <div class="cols">
         <!-- The tree: where to look. -->
         <nav class="tree" aria-label="Folders">
-          <p class="sect">Folder tree</p>
+          <p class="sect">Folders</p>
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <ul onkeydown={onTreeKeyDown} bind:this={treeList}>
             <li>
@@ -415,9 +405,6 @@
               </button>
             </li>
           </ul>
-          <p class="note">
-            Folders are navigation, not copies. Each host belongs to exactly one folder.
-          </p>
         </nav>
 
         <!-- What is in the selection. -->
@@ -439,29 +426,13 @@
           {#if listed.length > 0}
             <ul class="hostlist" aria-label="Hosts in {title}">
               {#each listed.slice(0, shown) as host (host.id)}
-                {@const live = livePane.get(host.id)}
+                {@const session = rowSession(sessionStates.get(host.id))}
                 <li class="host">
                   <span class="who">
                     <span class="host-name">{host.name}</span>
                     <span class="target">{targetLine(host)}</span>
                   </span>
-                  {#if live}<StatusBadge pane={live} />{/if}
-                  <span class="move-wrap">
-                    <select
-                      class="move"
-                      aria-label="Move {host.name} to another folder"
-                      onchange={(event) => onMoveChange(host, event)}
-                    >
-                      <option value="">Move</option>
-                      <option value="__none__" disabled={!host.group_id}>Unfiled (no folder)</option
-                      >
-                      {#each hosts.folderOptions as option (option.id)}
-                        <option value={option.id} disabled={host.group_id === option.id}
-                          >{option.label}{host.group_id === option.id ? ' (current)' : ''}</option
-                        >
-                      {/each}
-                    </select>
-                  </span>
+                  {#if session}<span class="status"><SessionWord {session} /></span>{/if}
                 </li>
               {/each}
             </ul>
@@ -485,11 +456,12 @@
           {/if}
 
           {#if movable}
+            <!-- The one way to move a host: choose it where it is going. -->
             <div class="pick-bar">
               <p>
                 {selection === 'unfiled'
-                  ? 'Take a host out of its folder.'
-                  : 'Move a host here from another folder.'}
+                  ? 'A host lives in exactly one folder: choosing one takes it out of its folder.'
+                  : 'A host lives in exactly one folder: choosing one moves it here.'}
               </p>
               {#if available.length > 0}
                 <button
@@ -504,22 +476,18 @@
               {/if}
             </div>
 
-            {#if available.length > 0}
+            {#if picking && available.length > 0}
               <section class="available" id="pick-panel" aria-labelledby="available-label">
-                <p class="sect" id="available-label">
-                  Available to move{picking ? '' : ' · examples'}
-                </p>
-                {#if picking}
-                  <input
-                    type="search"
-                    class="pick-search"
-                    aria-label="Search hosts to move"
-                    placeholder="Search name, address or username"
-                    bind:value={pickQuery}
-                  />
-                {/if}
-                <ul class="pick-list" class:scroll-list={picking}>
-                  {#each picking ? pickList : examples as host (host.id)}
+                <p class="sect" id="available-label">Hosts in other folders</p>
+                <input
+                  type="search"
+                  class="pick-search"
+                  aria-label="Search hosts to move"
+                  placeholder="Search name, address or username"
+                  bind:value={pickQuery}
+                />
+                <ul class="pick-list scroll-list">
+                  {#each pickList as host (host.id)}
                     <li class="pick">
                       <span class="pick-name">{host.name}</span>
                       <span class="pick-from">{folderOf(host)}</span>
@@ -536,7 +504,7 @@
                     <li class="pick-empty">No host matches.</li>
                   {/each}
                 </ul>
-                {#if picking && available.length > pickList.length && pickQuery.trim() === ''}
+                {#if available.length > pickList.length && pickQuery.trim() === ''}
                   <p class="hint">
                     Showing {pickList.length} of {available.length}. Search to narrow it down.
                   </p>
@@ -546,11 +514,6 @@
           {:else}
             <p class="hint">Choose a folder in the tree to move hosts into it.</p>
           {/if}
-
-          <p class="note one-folder">
-            A host lives in exactly one folder. Moving it here removes it from its current folder;
-            its credentials and active sessions are not changed.
-          </p>
         </section>
       </div>
     {/snippet}
@@ -609,7 +572,7 @@
               label="Parent folder"
               id="folder-parent"
               error={parentVerdict.ok ? null : parentVerdict.reason}
-              hint="Or choose No parent for a top-level folder."
+              hint="A folder cannot go inside itself or one of its subfolders."
             >
               {#snippet control(attrs)}
                 <select {...attrs} bind:value={parentId}>
@@ -627,10 +590,6 @@
                 </select>
               {/snippet}
             </Field>
-
-            <p class="insp-note">
-              The folder cannot be its own parent or be moved into one of its descendants.
-            </p>
 
             {#if formError}<p class="insp-note error form-error" role="alert">{formError}</p>{/if}
 
@@ -650,12 +609,6 @@
           <p class="insp-note">
             {selection === 'all' ? '“All hosts”' : '“Unfiled”'} is a view of your hosts, not a folder.
             Choose a folder in the tree to rename it or move it, or make a new one.
-          </p>
-        {/if}
-
-        {#if mode === 'create'}
-          <p class="insp-note">
-            New folder opens this editor with a blank name and the selected folder as its parent.
           </p>
         {/if}
 
@@ -680,10 +633,10 @@
     onclose={() => (deleteOpen = false)}
   >
     {#snippet actions()}
-      <button type="button" class="quiet" data-autofocus onclick={() => (deleteOpen = false)}>
+      <button type="button" class="primary" data-autofocus onclick={() => (deleteOpen = false)}>
         Cancel
       </button>
-      <button type="button" class="danger-fill" onclick={() => void confirmDelete()}
+      <button type="button" class="danger-outline" onclick={() => void confirmDelete()}
         >Delete folder</button
       >
     {/snippet}
@@ -787,13 +740,6 @@
       background: color-mix(in srgb, var(--termru-raised) 60%, transparent);
       color: var(--termru-text);
     }
-  }
-
-  .note {
-    margin: var(--termru-space-16) var(--termru-space-8) 0;
-    font-size: var(--termru-text-secondary-size);
-    line-height: var(--termru-text-secondary-lh);
-    color: var(--termru-text-3);
   }
 
   .detail {
@@ -906,30 +852,10 @@
     white-space: nowrap;
   }
 
-  .move-wrap {
+  /* The status of a host's session, in the words of the Hosts page. */
+  .status {
     flex: none;
-  }
-
-  /* Move: a quiet control that reads as a button, lit by the row. */
-  :global(.workpage) select.move {
-    width: 96px;
-    min-height: 28px;
-    padding: 0 28px 0 var(--termru-space-10);
-    border-color: transparent;
-    background-color: transparent;
-    color: var(--termru-text-2);
-    font-family: var(--termru-font-ui);
     font-size: var(--termru-text-control-size);
-    background-position: right 10px center;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .host:hover :global(select.move),
-    :global(.workpage) select.move:hover:not(:disabled) {
-      background-color: var(--termru-raised-2);
-      border-color: transparent;
-      color: var(--termru-text);
-    }
   }
 
   .more {
@@ -1048,11 +974,6 @@
       background: var(--termru-raised-2);
       color: var(--termru-text);
     }
-  }
-
-  .one-folder {
-    margin: var(--termru-space-4) var(--termru-space-12) 0;
-    max-width: 60ch;
   }
 
   .problem {

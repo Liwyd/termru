@@ -196,11 +196,23 @@ describe('approving', () => {
     );
   });
 
-  it('is the default action of Enter, and Escape asks nothing', async () => {
+  it('puts the safe answer first: Not now is the primary and has the focus, approving is outlined', async () => {
+    await show();
+    const notNow = findButton(target, 'Not now');
+    const approve = findButton(target, 'Approve on this device');
+    // An Enter by habit approves nothing.
+    await vi.waitFor(() => expect(document.activeElement).toBe(notNow));
+    expect(notNow.classList.contains('primary')).toBe(true);
+    // What acts on connect is the risky answer: never filled, still a button of its own.
+    expect(approve.classList.contains('primary')).toBe(false);
+    expect(approve.classList.contains('danger-outline')).toBe(true);
+    expect(approve.getAttribute('type')).toBe('submit');
+    expect(approve.disabled).toBe(false);
+  });
+
+  it('Escape asks nothing', async () => {
     await show();
     const approve = findButton(target, 'Approve on this device');
-    expect(approve.getAttribute('type')).toBe('submit');
-    await vi.waitFor(() => expect(document.activeElement).toBe(approve));
     press(approve, 'Escape');
     flushSync();
     expect(execApproval.open).toBe(false);

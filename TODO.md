@@ -92,10 +92,25 @@ This authoritative file tracks the remaining roadmap items and operational rules
 - [ ] Files / the host key row of the Hosts inspector, and a Files action anywhere: still no SFTP.
 - [ ] Editor: the section index follows the scroll by measuring headings (no `IntersectionObserver`): check it on a long page in WebKitGTK, WebView2 and WKWebView.
 - [ ] Identities: the algorithm of every row is read from its key file (one `identity_public_key` per identity, cached); with hundreds of identities that is hundreds of reads at first open (the first 100 rows are read).
-- [ ] Folders: the tree of the page is the same list as the sidebar's; both offer New folder. Decide whether the page tree should show folders that are collapsed in the sidebar.
+- [x] Folders: the page keeps its own tree (the sidebar's is navigation, this one manages and is the only one when the sidebar is the icon rail), and the two are one selection (review pass, below). Both still offer New folder.
 - [ ] Sync: the other devices of the account are still not listed (see Phase 4c).
 - [ ] Preferences: no "Sync & privacy" group (nothing to set); sync and privacy are described on the Sync page and in About.
 - [ ] Look at the five pages on a real desktop session (WebKitGTK, WebView2, WKWebView): `@container` queries, `color-mix()` and `position: sticky` in a scroller have only been checked in headless Chrome and jsdom.
+
+### Obsidian redesign, review pass (visual review of parts 1 to 3)
+- [x] The shell never scrolls: `#app` clips, only a page's scroller moves (the host editor, Preferences, Sync); regression tests in `document-scroll.test.ts`. The earlier "fix" (`scroll-section.ts`) was not the cause: absolutely positioned strays grew the document.
+- [x] Pane that is over: the output stays readable, one Reconnect (the footer's), the reason in the footer; tab and Live row show the worst pane in colour and word (`tabHealth`).
+- [x] Risky answers are danger outline, the safe answer is the primary and has the focus (host key changed, exec approval, every destructive confirm).
+- [x] Forwards: Hosts inspector and session toolbar read the same rows; `Not running` without a session; failed forward is the loudest row; chip names the noun.
+- [ ] A failed forward cannot be retried on its own: the backend only has `session_retry` (reconnects the whole session). A `session_forward_retry(id, forward_id)` command (re-run one forward on the live connection and report it as a `forward` update) would let the inspector row and the toolbar menu offer Retry.
+- [x] Folders: one move mechanism (Choose hosts), one sentence for the rule, the Hosts status words, selection shared with the sidebar.
+- [x] Hosts rows carry the route (`via bastion`), the session problem and a failed forward or missing approval; the running-sessions banner is gone; the empty state is one line.
+- [x] Split panes stack below 900 px; the editor's connection preview is a one-line toggle at narrow widths.
+- [x] Polish (approval wrap, focus ring, grid size on hover, text-3 at 5:1, palette verb, light primary) and the copy trims.
+- [ ] Narrow window, more than two panes: stacking gives each pane the full width but a third or fourth pane is short (a quarter of the height). A pane switcher (one pane at a time) is the next step if that is too small.
+- [ ] `execApproval.approvalOf` asks the backend once per visible host that has settings that act; a library of thousands of such hosts scrolled quickly would ask for each row that comes on screen (one lookup per host version). A bulk `host_exec_review_all` would answer it in one call.
+- [ ] The light theme's `--termru-text-2` is `#52504b` (the brief's `#5f5d57`) so that `--termru-text-3` can hold 5:1 on a selected row and stay a visible step behind it. Say if the approved value should win and `text-3` stay at 4.5:1.
+- [ ] Look at the review pass on a real desktop session (WebKitGTK, WebView2, WKWebView): `overflow: clip` on the app root, the stacked split and the pane footer tint were checked in headless Chrome and jsdom only.
 
 ### Obsidian redesign (O1 of 4: foundation, shell, Hosts)
 - [x] Tokens (dark default, light, "System"), Geist and Geist Mono bundled (Inter removed), terminal palettes, the left sidebar with Live, Library and Folders and an icon rail, the 28 px status bar, the one-line page header on every page, the command palette with every action of the app, the Hosts page with rows, sort chips, search and the 340 px inspector. See the CHANGELOG.

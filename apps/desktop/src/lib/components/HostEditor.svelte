@@ -196,7 +196,7 @@
     if (unsaved.question) lastKind = unsaved.question.kind;
   });
 
-  const heading = $derived(form.isNew ? 'New connection' : 'Edit connection');
+  const heading = $derived(form.isNew ? 'New host' : 'Edit host');
   function folderLabel(groupId: string): string {
     return hosts.folderOptions.find((option) => option.id === groupId)?.label ?? '';
   }
@@ -247,6 +247,8 @@
   });
   /** The command, word by word: a line breaks between them, not inside one. */
   const previewTokens = $derived(preview.split(' '));
+  /** Narrow window: the connection preview is one line until it is opened. */
+  let previewOpen = $state(false);
   const authSummary = $derived.by(() => {
     if (form.authType === 'agent') return 'SSH agent authentication';
     if (form.authType === 'private_key') {
@@ -614,10 +616,7 @@
                 </Field>
                 <label class="check">
                   <input type="checkbox" bind:checked={form.savePassword} />
-                  <span
-                    >Save in this device’s credential store
-                    <span class="muted">· Otherwise ask on connect</span></span
-                  >
+                  <span>Save in this device’s credential store</span>
                 </label>
                 <!-- What this device's credential store holds for the host. -->
                 <div class="stored" aria-live="polite">
@@ -638,7 +637,7 @@
                     <p>
                       {credential.password === null
                         ? 'Checking the credential store…'
-                        : 'No password is stored for this host on this device. It is asked for when you connect.'}
+                        : 'No password is stored for this host on this device.'}
                     </p>
                   {/if}
                 </div>
@@ -856,14 +855,32 @@
 
           <aside class="rail" aria-label="Summary of this host">
             <section class="preview" aria-labelledby="rail-preview">
-              <p class="rail-label" id="rail-preview">Connection preview</p>
-              <code class="command"
-                >{#each previewTokens as token, index (index)}{#if index > 0}{' '}{/if}<span
-                    class="tok">{token}</span
-                  >{/each}</code
+              <!-- Wide: a label over the command, always shown, in view while the
+                   sections scroll. Narrow: one line that opens it, so the preview
+                   does not push the form down. -->
+              <p class="rail-label wide" id="rail-preview">Connection preview</p>
+              <button
+                type="button"
+                class="rail-toggle"
+                aria-expanded={previewOpen}
+                aria-controls="preview-body"
+                onclick={() => (previewOpen = !previewOpen)}
               >
-              <p class="muted">{authSummary}</p>
-              <p class="muted where">{whereSummary}</p>
+                <span class="rail-label">Connection preview</span>
+                {#if !previewOpen}<code class="peek">{preview}</code>{/if}
+                <span class="chev" class:open={previewOpen} aria-hidden="true">
+                  <Icon name="chevron-down" size={14} />
+                </span>
+              </button>
+              <div class="preview-body" id="preview-body" class:open={previewOpen}>
+                <code class="command"
+                  >{#each previewTokens as token, index (index)}{#if index > 0}{' '}{/if}<span
+                      class="tok">{token}</span
+                    >{/each}</code
+                >
+                <p class="muted">{authSummary}</p>
+                <p class="muted where">{whereSummary}</p>
+              </div>
             </section>
 
             {#if form.authType === 'password' && firstIdentity}
@@ -915,10 +932,10 @@
     onclose={() => unsaved.keep()}
   >
     {#snippet actions()}
-      <button type="button" class="quiet" data-autofocus onclick={() => unsaved.keep()}>
+      <button type="button" class="primary" data-autofocus onclick={() => unsaved.keep()}>
         Keep editing
       </button>
-      <button type="button" class="danger-fill" onclick={() => unsaved.discard()}>
+      <button type="button" class="danger-outline" onclick={() => unsaved.discard()}>
         {lastKind === 'close' ? 'Discard and close' : 'Discard changes'}
       </button>
     {/snippet}
@@ -977,6 +994,9 @@
   }
 
   .scroll {
+    /* The containing block of its own absolutely positioned descendants (see
+       `#app` in app.css): they scroll with the page and cannot grow the document. */
+    position: relative;
     min-width: 0;
     min-height: 0;
     overflow: auto;
@@ -1322,6 +1342,18 @@
     white-space: nowrap;
   }
 
+  .preview-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--termru-space-6);
+    min-width: 0;
+  }
+
+  /* The toggle exists only where the preview is a strip over the sections. */
+  .rail-toggle {
+    display: none;
+  }
+
   .rail .note.small {
     font-size: var(--termru-text-meta-size);
     line-height: var(--termru-text-meta-lh);
@@ -1374,11 +1406,63 @@
 
     .rail {
       position: static;
-      padding: var(--termru-space-12) var(--termru-space-16);
+      padding: var(--termru-space-6) var(--termru-space-12);
     }
 
     .rail .note {
       display: none;
+    }
+
+    .rail .rail-label.wide {
+      display: none;
+    }
+
+    /* One line: the label, the start of the command, a chevron. */
+    .rail-toggle {
+      display: flex;
+      align-items: center;
+      gap: var(--termru-space-12);
+      width: 100%;
+      min-height: 32px;
+      padding: 0;
+      border-radius: var(--termru-radius-input);
+      background: transparent;
+      color: var(--termru-text-2);
+      text-align: left;
+    }
+
+    .rail-toggle .rail-label {
+      flex: none;
+    }
+
+    .peek {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: var(--termru-text-mono-size);
+      color: var(--termru-text-2);
+    }
+
+    .chev {
+      display: inline-flex;
+      flex: none;
+      margin-left: auto;
+      color: var(--termru-text-3);
+    }
+
+    .chev.open {
+      transform: rotate(180deg);
+    }
+
+    .preview-body {
+      display: none;
+      padding-bottom: var(--termru-space-8);
+    }
+
+    .preview-body.open {
+      display: flex;
     }
   }
 

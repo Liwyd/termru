@@ -136,6 +136,10 @@ describe('signed out', () => {
     expect(field('sync-password').type).toBe('password');
     expect(field('sync-device').value).toBe('workstation');
     expect(text()).toContain('Sync is off');
+    // Said once: no second sentence for the same thing.
+    expect(text().match(/saved on this device only|stay on this device/g)).toHaveLength(1);
+    expect(text()).not.toContain('Passwords and keys are never uploaded');
+    expect(text()).not.toContain('to keep hosts, folders and preferences in step');
   });
 
   it('explains a bad server address on blur, next to the field', async () => {
@@ -238,8 +242,23 @@ describe('signed in: the status', () => {
     expect(text()).toContain('https://sync.example.com');
     expect(text()).toContain('ops@example.com');
     expect(text()).toContain('workstation');
-    expect(text()).toContain('device-1234');
+    // The device ID is the start of the UUID, with Copy for all of it.
+    expect(text()).toContain('device-1…');
+    expect(target.querySelector('.device-id')?.getAttribute('title')).toBe('device-1234');
     expect(text()).toContain('Today,');
+  });
+
+  it('copies the whole device ID, and says so', async () => {
+    give(status());
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => void written.push(text) },
+      configurable: true,
+    });
+    await mountPage();
+    click(target.querySelector('button[aria-label="Copy the device ID"]') as HTMLElement);
+    await vi.waitFor(() => expect(written).toEqual(['device-1234']));
+    await vi.waitFor(() => expect(noticeText(notices.visible.at(-1))).toBe('Device ID copied'));
   });
 
   it('counts the changes waiting', async () => {

@@ -4,8 +4,17 @@
   import { authLabel } from '../auth-label';
   import { shortenPath } from '../folders';
   import { hostMenuItems, type HostActionId } from '../host-actions';
+  import {
+    rowNote,
+    rowSession,
+    viaLabel,
+    type HostSessionSignal,
+    type RowSession,
+  } from '../host-signals';
   import { formatLastSession } from '../last-session';
+  import { execApproval } from '../stores/exec-approval.svelte';
   import Icon from './Icon.svelte';
+  import SessionWord from './SessionWord.svelte';
   import PopMenu from './PopMenu.svelte';
   import type { Host } from '../types';
 
@@ -19,6 +28,7 @@
   let {
     rows,
     live,
+    signals,
     recentAt,
     selectedId = $bindable(null),
     onselect,
@@ -31,6 +41,11 @@
     rows: Host[];
     /** The hosts with a session running right now, and how many panes each has. */
     live: Map<string, number>;
+    /**
+     * What the open sessions of each host amount to (connected, reconnecting,
+     * dropped, failed, failed forwards). Without it a host in `live` is just Live.
+     */
+    signals?: Map<string, HostSessionSignal>;
     /** Last connection time per host id (ms since the epoch). */
     recentAt: Record<string, number>;
     /** The selected host; null selects the first row. Bindable, so the table also works on its own. */
@@ -210,11 +225,34 @@
     return authLabel(host, hosts.identities, hosts.passwordStored[host.id] === true);
   }
 
-  function lastSession(host: Host): { count: number; text: string } {
+  /** The word of an open session (a dot and a colour), or null: the row says when it last connected. */
+  function sessionOf(host: Host): RowSession | null {
+    const signal = signals?.get(host.id);
+    if (signal) return rowSession(signal);
     const panes = live.get(host.id);
-    if (panes !== undefined) return { count: Math.max(1, panes), text: 'Live' };
-    return { count: 0, text: formatLastSession(recentAt[host.id] ?? null) };
+    if (panes === undefined) return null;
+    return { tone: 'live', text: panes > 1 ? `Live · ${panes}` : 'Live' };
   }
+
+  function lastDate(host: Host): string {
+    return formatLastSession(recentAt[host.id] ?? null);
+  }
+
+  /** The quiet line under it: a forward that failed, synced settings waiting for approval. */
+  function noteOf(host: Host) {
+    return rowNote(signals?.get(host.id), execApproval.approvalOf(host));
+  }
+
+  const nameOf = (id: string): string | undefined =>
+    hosts.hosts.find((entry) => entry.id === id)?.name;
+
+  // The hosts whose settings need approval are few; the rows on screen ask once
+  // each (the inspector asks the same store, so the two always agree).
+  $effect(() => {
+    for (const host of visibleRows.slice) {
+      if (execApproval.approvalOf(host) === 'checking') void execApproval.ensure(host);
+    }
+  });
 
   /** Moves the selection to the row at `index` (scrolling it into the window) and focuses it. */
   async function selectRow(index: number): Promise<void> {
@@ -294,7 +332,9 @@
     <div class="sizer" style:height="{totalHeight}px">
       <div class="window" style:transform="translateY({offsetTop}px)">
         {#each visibleRows.slice as host, i (host.id)}
-          {@const session = lastSession(host)}
+          {@const session = sessionOf(host)}
+          {@const note = noteOf(host)}
+          {@const via = viaLabel(host, nameOf)}
           {@const selected = currentId === host.id}
           <div
             class="row"
@@ -329,9 +369,13 @@
             </span>
             <span class="host-cell" role="cell">
               <span class="name" title={host.name}>{host.name}</span>
-              <span class="target" title="{host.username}@{host.address}:{host.port}"
-                >{host.username}@{host.address}:{host.port}</span
+              <span
+                class="target"
+                title="{host.username}@{host.address}:{host.port}{via ? ` · ${via}` : ''}"
               >
+                <span class="addr">{host.username}@{host.address}:{host.port}</span>
+                {#if via}<span class="via">· {via}</span>{/if}
+              </span>
             </span>
             <span class="folder-cell col-folder" role="cell" title={folderLabel(host)}>
               {shortenPath(folderLabel(host))}
@@ -345,15 +389,12 @@
               >
             </span>
             <span class="session-cell" role="cell">
-              {#if session.count > 0}
-                <span class="live"
-                  ><span class="dot" aria-hidden="true"></span>{session.text}{session.count > 1
-                    ? ` · ${session.count}`
-                    : ''}</span
-                >
+              {#if session}
+                <SessionWord {session} />
               {:else}
-                <span class="date">{session.text}</span>
+                <span class="date">{lastDate(host)}</span>
               {/if}
+              {#if note}<span class="note {note.tone}">{note.text}</span>{/if}
             </span>
             <span class="actions" role="cell">
               <button
@@ -419,7 +460,7 @@
        column is a fixed width, so the columns of every row line up. */
     grid-template-columns:
       24px minmax(11rem, 1.6fr) minmax(0, 1fr) minmax(0, 1.1fr)
-      104px 122px;
+      128px 122px;
     align-items: center;
     column-gap: var(--termru-space-12);
     padding: 0 var(--termru-space-12);
@@ -561,14 +602,31 @@
   }
 
   .target {
+    display: flex;
+    gap: 0.6ch;
+    min-width: 0;
     font-family: var(--termru-font-mono);
     font-size: var(--termru-text-mono-size);
     line-height: 16px;
     letter-spacing: -0.01em;
     color: var(--termru-text-3);
+    white-space: nowrap;
+  }
+
+  .addr {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+
+  /* The route, in the address line: a jump host is part of how you get there. */
+  .via {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--termru-text-2);
   }
 
   .folder-cell,
@@ -598,8 +656,25 @@
 
   .session-cell {
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    justify-content: center;
     min-width: 0;
+  }
+
+  /* One quiet line under the session when something needs a look. */
+  .note {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--termru-text-meta-size);
+    line-height: 14px;
+    font-weight: 500;
+    color: var(--termru-warn-text);
+  }
+
+  .note.err {
+    color: var(--termru-err-text);
   }
 
   .date {
@@ -609,24 +684,6 @@
     white-space: nowrap;
     font: 500 12px var(--termru-font-mono);
     color: var(--termru-text-2);
-  }
-
-  .live {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-weight: 500;
-    color: var(--termru-live-text);
-    white-space: nowrap;
-  }
-
-  .dot {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--termru-live);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--termru-live) 16%, transparent);
   }
 
   .go,
@@ -674,7 +731,7 @@
   @container list (max-width: 760px) {
     .head,
     .row {
-      grid-template-columns: 24px minmax(9rem, 1.6fr) minmax(0, 1.1fr) 96px 122px;
+      grid-template-columns: 24px minmax(9rem, 1.6fr) minmax(0, 1.1fr) 120px 122px;
     }
 
     .col-folder {
@@ -685,7 +742,7 @@
   @container list (max-width: 560px) {
     .head,
     .row {
-      grid-template-columns: 24px minmax(8rem, 1fr) 90px 122px;
+      grid-template-columns: 24px minmax(8rem, 1fr) 112px 122px;
     }
 
     .col-auth {

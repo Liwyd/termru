@@ -9,6 +9,8 @@ import {
   pruneTree,
   removeNode,
   setRatio,
+  shouldStack,
+  STACK_BELOW,
   splitNode,
   toLayoutNode,
 } from './pane-tree';
@@ -112,5 +114,23 @@ describe('the pane tree', () => {
     if (tree.kind !== 'split') throw new Error('the layout was not restored');
     expect(tree.direction).toBe('rows');
     expect(tree.ratio).toBeCloseTo(0.3);
+  });
+});
+
+describe('stacking the panes of a narrow window', () => {
+  it('stacks below the threshold, never before the area is measured', () => {
+    expect(shouldStack(0)).toBe(false);
+    expect(shouldStack(684)).toBe(true);
+    expect(shouldStack(STACK_BELOW - 1)).toBe(true);
+    expect(shouldStack(STACK_BELOW)).toBe(false);
+    expect(shouldStack(1204)).toBe(false);
+  });
+
+  it('leaves each side-by-side pane room for a shell (about 50 columns or more)', () => {
+    // Two panes share the area, 6 px apart and 20 px from the window's edge, with
+    // 18 px of padding inside each; a monospace cell is about 7.8 px at 13 px.
+    const columns = (area: number) => Math.floor(((area - 20 - 6) / 2 - 36) / 7.8);
+    expect(columns(STACK_BELOW)).toBeGreaterThanOrEqual(50);
+    expect(columns(684)).toBeLessThan(45);
   });
 });

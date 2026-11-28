@@ -1,7 +1,7 @@
 <script lang="ts">
   import { autofocus } from '../actions/autofocus';
   import { sessions } from '../stores/sessions.svelte';
-  import { statusLabel, statusTone } from '../terminal/session-view';
+  import { tabHealth } from '../terminal/session-view';
   import SessionIcon from './SessionIcon.svelte';
   import type { Tab } from '../stores/sessions.svelte';
 
@@ -9,17 +9,22 @@
    * One tab of the strip: the dot, the name, `N panes` for a split tab, and
    * the close button. The state is the dot's colour and, when the session is
    * not connected, a word after the name (a connected tab says it to a screen
-   * reader only: the quiet case stays quiet). Duplicate and Detach live in the
+   * reader only: the quiet case stays quiet). A split tab shows its worst pane:
+   * one that lost its connection makes the tab amber and "Disconnected", whichever
+   * pane has the focus. Duplicate and Detach live in the
    * toolbar, where they act on the session you are looking at.
    */
   let { tab, active }: { tab: Tab; active: boolean } = $props();
 
-  /** The pane that carries the tab: its status is the status of the tab. */
-  const pane = $derived(sessions.activePaneOf(tab));
-
-  const tone = $derived(pane ? statusTone(pane.status) : 'closed');
-  const label = $derived(pane ? statusLabel(pane) : '');
+  /** The status of the tab is the status of its worst pane (see `tabHealth`). */
+  const health = $derived(tabHealth(sessions.tabs.find((entry) => entry.id === tab.id) ?? tab));
+  const tone = $derived(health.tone);
+  const label = $derived(health.word);
   const connected = $derived(tone === 'ready');
+  /** For the tooltip and the screen reader: `Disconnected: 1 of 2 panes`. */
+  const detail = $derived(
+    health.of > 1 && !connected ? `${label}: ${health.count} of ${health.of} panes` : label,
+  );
 
   let renaming = $state(false);
   let draftTitle = $state('');
@@ -124,9 +129,7 @@
       {#if tab.panes.length > 1}
         <span class="panes">{tab.panes.length} panes</span>
       {/if}
-      {#if pane}
-        <span class="state" class:quiet={connected}>{label}</span>
-      {/if}
+      <span class="state" class:quiet={connected} title={detail}>{label}</span>
     </button>
   {/if}
 
@@ -229,7 +232,7 @@
     color: var(--termru-err-text);
   }
 
-  .dot.closed ~ .state {
+  .dot.idle ~ .state {
     color: var(--termru-text-3);
   }
 
@@ -264,7 +267,14 @@
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--termru-err) 16%, transparent);
   }
 
+  /* A session that dropped: amber like one that is reconnecting. */
   .dot.closed {
+    background: var(--termru-warn);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--termru-warn) 16%, transparent);
+  }
+
+  /* Never connected in this window (restored): quiet grey. */
+  .dot.idle {
     background: var(--termru-text-3);
     box-shadow: none;
   }

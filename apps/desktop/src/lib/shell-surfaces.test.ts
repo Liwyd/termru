@@ -145,12 +145,13 @@ describe('the surfaces of the overlays', () => {
     );
   });
 
-  it('keeps champagne for the one primary action: a danger is the error colour, filled', () => {
+  it('keeps champagne for the one primary action: a risky answer is the error colour, outlined', () => {
     const css = read('../app.css');
     expect(css).toMatch(
-      /button\.danger-fill \{\s*background:\s*var\(--termru-err-text\);\s*color:\s*var\(--termru-on-err\)/,
+      /button\.danger-outline \{\s*background:\s*transparent;\s*color:\s*var\(--termru-err-text\)/,
     );
-    // Every destructive confirm of the app uses it.
+    expect(css).not.toContain('danger-fill');
+    // Every risky confirm of the app uses it, with the safe answer as the primary.
     for (const path of [
       'components/CloseConfirm.svelte',
       'components/ContextConfirm.svelte',
@@ -159,9 +160,11 @@ describe('the surfaces of the overlays', () => {
       'pages/FoldersPage.svelte',
       'pages/PreferencesPage.svelte',
     ]) {
-      expect(read(path), path).toContain('danger-fill');
+      expect(read(path), path).toContain('danger-outline');
+      expect(read(path), path).not.toContain('danger-fill');
     }
-    expect(read('components/HostKeyDialog.svelte')).toContain('class:danger-fill={changed}');
+    expect(read('components/HostKeyDialog.svelte')).toContain('class:danger-outline={changed}');
+    expect(read('components/ExecApprovalDialog.svelte')).toContain('class="danger-outline"');
   });
 
   it('builds the confirm of the hosts page on the same dialog as every other question', () => {

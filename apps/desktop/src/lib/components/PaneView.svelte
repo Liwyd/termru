@@ -6,14 +6,13 @@
   import { route } from '../stores/route.svelte';
   import { terminalUi } from '../stores/terminal-ui.svelte';
   import { focusIsFree } from '../terminal/focus';
-  import { forwardFootLine, forwardRows } from '../forwards';
   import {
     inputLine,
+    paneTone,
     reconnectState,
     shellLabel,
     sizeLabel,
     sshTarget,
-    statusTone,
   } from '../terminal/session-view';
   import SessionIcon from './SessionIcon.svelte';
   import Terminal from './Terminal.svelte';
@@ -23,9 +22,10 @@
   /**
    * One pane of a tab: a 12 px card on the terminal colour.
    *
-   * Header (34 px, mono 11): `host · title`, the grid, and in a split Expand
-   * and Close. Footer (28 px): the state of the session on the left (with
-   * Reconnect when it is over), the forwards on the right. The focused pane
+   * Header (34 px, mono 11): `host · title`, the grid (on hover, focus or
+   * resize only), and in a split Expand and Close. Footer (28 px): the state of
+   * the session and why, with the one Reconnect when it is over; the terminal
+   * above it is never covered or dimmed, so the last output stays readable. The focused pane
    * of a split has a 1 px champagne line inside its edge and an accent
    * header; a pane alone in its tab has neither (there is nothing to tell it
    * from). A change of focus does not animate: a key moves it as often as a
@@ -78,11 +78,25 @@
   const size = $derived(sizeLabel(pane.cols ?? 0, pane.rows ?? 0));
   const footer = $derived(inputLine(pane));
   /** An empty pane is waiting for a host, not in trouble: no tone. */
-  const tone = $derived(pane.host ? statusTone(pane.status) : 'empty');
+  const tone = $derived(pane.host ? paneTone(pane) : 'empty');
   const reconnect = $derived(reconnectState(pane));
-  const forwards = $derived(
-    forwardFootLine(forwardRows(pane.host, pane.forwards, pane.execPending === true)),
-  );
+
+  /** The grid just changed: show it for a moment (not for the first measure). */
+  let sizeShown = $state(false);
+  let lastSize = '';
+  let sizeTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const now = size;
+    untrack(() => {
+      if (lastSize && now && now !== lastSize) {
+        sizeShown = true;
+        clearTimeout(sizeTimer);
+        sizeTimer = setTimeout(() => (sizeShown = false), 1600);
+      }
+      lastSize = now;
+    });
+    return () => clearTimeout(sizeTimer);
+  });
 
   // A new empty pane waits for a host: the search takes the keyboard.
   $effect(() => {
@@ -107,7 +121,7 @@
 >
   <header class="head">
     <span class="path" title={where}>{path}</span>
-    {#if size}<span class="size">{size}</span>{/if}
+    {#if size}<span class="size" class:recent={sizeShown}>{size}</span>{/if}
     {#if !single}
       {#if pane.host}
         <button
@@ -183,7 +197,12 @@
   </div>
 
   <footer class="foot {tone}">
-    <span class="state">{footer}</span>
+    <span
+      class="state"
+      title={footer}
+      role="status"
+      aria-live={tone === 'failed' || tone === 'closed' ? 'assertive' : 'polite'}>{footer}</span
+    >
     {#if reconnect.can}
       <button
         type="button"
@@ -194,7 +213,6 @@
         Reconnect
       </button>
     {/if}
-    {#if forwards}<span class="fwd" title="Port forwards of this session">{forwards}</span>{/if}
   </footer>
 </section>
 
@@ -254,9 +272,20 @@
     color: var(--termru-accent-text);
   }
 
+  /* The grid size is a diagnostic, not a label: it shows while the pointer is
+     over the pane, while the pane has the focus and for a moment after a resize,
+     and stays in the page (and the accessibility tree) the rest of the time. */
   .size {
     flex: none;
     font-variant-numeric: tabular-nums;
+    opacity: 0;
+    transition: opacity var(--motion-fast) ease;
+  }
+
+  .pane:hover .size,
+  .pane:focus-within .size,
+  .size.recent {
+    opacity: 1;
   }
 
   .tool {
@@ -305,47 +334,48 @@
     color: var(--termru-accent-text);
   }
 
+  /* A session that is over says so in colour and in words, across the foot of
+     the pane, and carries the one Reconnect. */
+  .foot.failed {
+    background: var(--termru-err-soft);
+  }
+
   .foot.failed .state {
     color: var(--termru-err-text);
+  }
+
+  .foot.closed {
+    background: var(--termru-warn-soft);
   }
 
   .foot.closed .state {
     color: var(--termru-warn-text);
   }
 
-  .state,
-  .fwd {
+  .state {
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* The state keeps its words; the forwards give way first, at the right. */
-  .state {
-    flex: 0 1 auto;
-  }
-
-  .fwd {
-    flex: 1 1 0;
-    text-align: right;
-  }
-
-  /* Reconnect, in the footer of a session that is over. */
+  /* Reconnect: the primary action of a pane that is over. */
   .again {
     flex: none;
     min-height: 0;
     height: 20px;
-    padding: 0 var(--termru-space-8);
+    padding: 0 var(--termru-space-10);
     border-radius: var(--termru-radius-sm);
-    background: var(--termru-accent-soft);
-    color: var(--termru-accent-text);
+    background: var(--termru-accent);
+    color: var(--termru-accent-ink);
     font: inherit;
+    font-weight: 600;
   }
 
   @media (hover: hover) and (pointer: fine) {
     button.again:hover:not(:disabled) {
-      background-color: color-mix(in srgb, var(--termru-accent) 20%, transparent);
+      background-color: color-mix(in srgb, var(--termru-accent) 88%, var(--termru-text));
     }
   }
 
@@ -384,7 +414,15 @@
     overflow-y: auto;
   }
 
+  /* The ring is drawn inside the field: the list under it would cover one drawn
+     outside, and the pane clips what leaves it. */
+  .empty .filter:focus-visible {
+    outline-offset: -2px;
+  }
+
   .empty .filter {
+    position: relative;
+    z-index: 1;
     width: min(24rem, 90%);
     padding: 0 var(--termru-space-12);
     border: var(--termru-border-w) solid var(--termru-border);

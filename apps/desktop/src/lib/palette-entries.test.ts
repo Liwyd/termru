@@ -145,6 +145,10 @@ describe('palette entries', () => {
     expect(relay?.title).toBe('Open relay-edge');
     expect(relay?.detail).toContain('live');
     expect(relay?.verb).toBe('Open');
+    // A running session is listed under Live, with a verb a person would say.
+    const live = buildPaletteEntries(d).find((entry) => entry.id === 'live:tab-relay-edge');
+    expect(live?.verb).toBe('Open');
+    expect(buildPaletteEntries(d).some((entry) => entry.verb === 'Focus')).toBe(false);
     relay?.run();
     expect(d.openRunning).toHaveBeenCalled();
     expect(d.connect).not.toHaveBeenCalled();

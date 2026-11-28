@@ -355,7 +355,7 @@ describe('desktop UI ↔ Tauri contract', () => {
     expect(written).toBe('hello from the shell');
   });
 
-  it('returns from the hosts banner to the running session tab', async () => {
+  it('returns from the hosts page to the running session through the Live list', async () => {
     await vi.waitFor(() => {
       expect(target.textContent).toContain('web-1');
     });
@@ -374,11 +374,16 @@ describe('desktop UI ↔ Tauri contract', () => {
     // The session keeps running while the user organizes the hosts page.
     route.route = 'hosts';
     window.location.hash = '#hosts';
+    // No banner on the hosts page: the sidebar's Live list is the way back.
     await vi.waitFor(() => {
-      expect(target.textContent).toContain('1 session running');
+      expect(
+        target.querySelector('nav[aria-label="Primary"] [aria-label^="web-1,"]'),
+      ).not.toBeNull();
     });
+    expect(target.textContent).not.toContain('session running');
+    expect(target.textContent).not.toContain('Return to web-1');
 
-    click(findButton(target, 'Return to web-1'));
+    click(target.querySelector('nav[aria-label="Primary"] [aria-label^="web-1,"]') as HTMLElement);
     await vi.waitFor(() => {
       expect(route.route).toBe('sessions');
     });
@@ -538,7 +543,7 @@ describe('desktop UI ↔ Tauri contract', () => {
 
     click(findButton(target, 'Edit'));
     await vi.waitFor(() => {
-      expect(target.textContent).toContain('Edit connection');
+      expect(target.textContent).toContain('Edit host');
     });
 
     // The folder and the tag of the host are offered.

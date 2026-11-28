@@ -152,7 +152,7 @@ describe('the page', () => {
     open(host());
     // One line: a way back, the title, the host being edited. No breadcrumb, no description.
     expect(target.querySelector('nav[aria-label="Breadcrumb"], .description')).toBeNull();
-    expect(target.querySelector('header.head h1')?.textContent).toBe('Edit connection');
+    expect(target.querySelector('header.head h1')?.textContent).toBe('Edit host');
     expect(target.querySelector('header.head .count')?.textContent).toBe('staging-api');
     expect(target.querySelector('header.head [aria-label="Back to hosts"]')).not.toBeNull();
     expect(target.textContent).not.toContain('Credentials stay on this device.');
@@ -199,7 +199,7 @@ describe('the page', () => {
 
   it('is a new connection when no host is edited, with the name focused', () => {
     open(null);
-    expect(target.querySelector('header.head h1')?.textContent).toBe('New connection');
+    expect(target.querySelector('header.head h1')?.textContent).toBe('New host');
     expect(target.querySelector('header.head .count')).toBeNull();
     expect(input('host-name').value).toBe('');
     expect(document.activeElement).toBe(input('host-name'));

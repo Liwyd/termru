@@ -120,14 +120,16 @@
   {/if}
 
   {#snippet actions()}
-    <button type="button" class="quiet" onclick={() => store.close()}>
+    <!-- What acts when you connect (a typed command, your agent, open ports) is
+         the risky answer: "Not now" is the primary and has the focus, and
+         approving is outlined in the error colour. -->
+    <button type="button" class="primary" data-autofocus onclick={() => store.close()}>
       {pending ? 'Not now' : 'Close'}
     </button>
     {#if pending}
       <button
         type="submit"
-        class="primary"
-        data-autofocus
+        class="danger-outline"
         disabled={store.busy}
         title={store.busy ? 'Approving…' : undefined}
       >

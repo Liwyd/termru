@@ -8,20 +8,18 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import HostsPage from './HostsPage.svelte';
+import { acceleratorFor, compactChord } from '../keybindings';
 import { leafTree } from '../pane-tree';
 import { chrome } from '../stores/chrome.svelte';
+import { execApproval } from '../stores/exec-approval.svelte';
 import { hosts } from '../stores/hosts.svelte';
 import { route } from '../stores/route.svelte';
 import { sessions, type Pane, type Tab } from '../stores/sessions.svelte';
 import { sync } from '../stores/sync.svelte';
+import { answers, resetTauriMock } from '../test-support/tauri-core-mock';
 import type { Host, SyncStatus } from '../types';
 
-vi.mock('@tauri-apps/api/core', () => ({
-  Channel: class {
-    onmessage?: unknown;
-  },
-  invoke: async () => null,
-}));
+vi.mock('@tauri-apps/api/core', () => import('../test-support/tauri-core-mock'));
 
 function host(name: string, overrides: Partial<Host> = {}): Host {
   const now = new Date().toISOString();
@@ -120,6 +118,8 @@ function findButton(label: string): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  resetTauriMock();
+  execApproval.forgetKnown();
   hosts.hosts = [];
   hosts.identities = [];
   hosts.groups = [];
@@ -335,14 +335,24 @@ describe('hosts page state matrix', () => {
     expect(document.body.querySelectorAll('.placeholder').length).toBeGreaterThan(0);
   });
 
-  it('shows the empty state with a New host button', () => {
+  it('shows the empty state as one quiet line, and keeps both ways in reachable', () => {
     render();
 
     expect(document.body.textContent).toContain('No hosts yet');
-    // Both ways in are on the empty state: a new host, and the ones in ~/.ssh/config.
-    expect(document.body.querySelector('.state')?.textContent).toContain('Import ~/.ssh/config');
-    const button = document.body.querySelector('.state button.primary') as HTMLButtonElement;
-    expect(button.textContent?.trim()).toBe('New host');
+    // No big buttons that repeat the header: the line points at it and at the palette.
+    const state = document.body.querySelector('.state') as HTMLElement;
+    expect(state.querySelector('button')).toBeNull();
+    expect(state.querySelectorAll('p')).toHaveLength(1);
+    expect(state.textContent).toContain('New host');
+    expect(state.textContent).toContain('Import ~/.ssh/config');
+    expect(state.querySelector('kbd')?.textContent).toBe(
+      compactChord(acceleratorFor('palette.open', {})),
+    );
+    // Both are in the header, where they always are.
+    const header = document.body.querySelector('header.head') as HTMLElement;
+    expect(header.querySelector('button[aria-label="Import ~/.ssh/config"]')).not.toBeNull();
+    const button = findButton('New host');
+    expect(header.contains(button)).toBe(true);
     button.click();
     flushSync();
     expect(route.route).toBe('host-edit');
@@ -389,37 +399,17 @@ describe('hosts page state matrix', () => {
   });
 });
 
-describe('hosts page running-sessions strip', () => {
+describe('hosts page and running sessions', () => {
   const strip = () => document.body.querySelector('section[aria-label="Running sessions"]');
 
-  it('is absent while no session runs', () => {
-    hosts.hosts = [host('atlas-prod')];
-    render();
-    expect(strip()).toBeNull();
-  });
-
-  it('counts and names the running hosts and returns to the first one', () => {
+  it('has no running-sessions banner: the Live list of the sidebar already says it', () => {
     hosts.hosts = [host('atlas-prod'), host('relay-edge')];
     sessions.tabs = [liveTab('atlas-prod'), liveTab('relay-edge')];
-    const rendered = render();
-
-    expect(strip()?.textContent).toContain('2 sessions running');
-    expect(strip()?.textContent).toContain(
-      'atlas-prod and relay-edge stay connected while you browse.',
-    );
-
-    findButton('Return to atlas-prod').click();
-    expect(rendered.onopen).toHaveBeenCalledWith(sessions.tabs[0]?.panes[0]?.host);
-  });
-
-  it('uses the singular for a single running host', () => {
-    hosts.hosts = [host('atlas-prod')];
-    sessions.tabs = [liveTab('atlas-prod')];
     render();
-
-    expect(strip()?.textContent).toContain('1 session running');
-    expect(strip()?.textContent).toContain('atlas-prod stays connected while you browse.');
-    expect(findButton('Return to atlas-prod')).toBeTruthy();
+    expect(strip()).toBeNull();
+    expect(document.body.textContent).not.toContain('sessions running');
+    expect(document.body.textContent).not.toContain('while you browse');
+    expect(document.body.querySelector('.strip')).toBeNull();
   });
 
   it('marks the live row with Live', () => {
@@ -430,68 +420,85 @@ describe('hosts page running-sessions strip', () => {
   });
 });
 
+describe('hosts page rows carry what needs a look', () => {
+  const cell = (name: string) =>
+    Array.from(document.body.querySelectorAll<HTMLElement>('.row')).find((row) =>
+      row.querySelector('.name')?.textContent?.includes(name),
+    ) as HTMLElement;
+
+  it('shows the route in the mono address line', () => {
+    hosts.hosts = [host('bastion'), host('atlas-prod', { jump_chain: ['host-bastion'] })];
+    render();
+    expect(
+      cell('atlas-prod').querySelector('.target')?.textContent?.replace(/\s+/g, ' '),
+    ).toContain('via bastion');
+    expect(cell('bastion').querySelector('.via')).toBeNull();
+  });
+
+  it('says Disconnected in amber and Failed in red, never a green Live', () => {
+    hosts.hosts = [host('atlas-prod'), host('relay-edge')];
+    const lost = liveTab('atlas-prod');
+    lost.panes[0].status = { state: 'closed', reason: 'gave up' };
+    lost.panes[0].dead = true;
+    const failed = liveTab('relay-edge');
+    failed.panes[0].status = { state: 'failed', category: 'network', message: 'down' };
+    sessions.tabs = [lost, failed];
+    render();
+    const atlas = cell('atlas-prod').querySelector('.session-cell .word');
+    expect(atlas?.textContent?.trim()).toBe('Disconnected');
+    expect(atlas?.classList.contains('warn')).toBe(true);
+    const relay = cell('relay-edge').querySelector('.session-cell .word');
+    expect(relay?.textContent?.trim()).toBe('Failed');
+    expect(relay?.classList.contains('err')).toBe(true);
+    expect(document.body.querySelector('.session-cell .word.live')).toBeNull();
+  });
+
+  it('says a forward failed, under Live, in red', () => {
+    const atlas = host('atlas-prod', {
+      forwards: [
+        { kind: 'local', bind_port: 5433, target_host: 'db', target_port: 5432, enabled: true },
+      ],
+    });
+    hosts.hosts = [atlas];
+    const tab = liveTab('atlas-prod');
+    tab.panes[0].host = atlas;
+    tab.panes[0].forwards = [{ state: 'failed', id: 0, kind: 'local', reason: 'in use' }];
+    sessions.tabs = [tab];
+    render();
+    const session = cell('atlas-prod').querySelector('.session-cell') as HTMLElement;
+    expect(session.querySelector('.word')?.textContent?.trim()).toBe('Live');
+    const note = session.querySelector('.note');
+    expect(note?.textContent).toBe('1 forward failed');
+    expect(note?.classList.contains('err')).toBe(true);
+  });
+
+  it('says synced settings need approval, in amber, once the review says so', async () => {
+    hosts.hosts = [host('atlas-prod', { startup_command: 'tmux new -A -s atlas' })];
+    answers.set('host_exec_review', {
+      host_id: 'host-atlas-prod',
+      host_name: 'atlas-prod',
+      pending: true,
+      hash: 'h',
+      fields: {
+        startup_command: 'tmux new -A -s atlas',
+        agent_forward: false,
+        env: [],
+        forwards: [],
+      },
+    });
+    render();
+    await vi.waitFor(() =>
+      expect(cell('atlas-prod').querySelector('.note')?.textContent).toBe('Needs approval'),
+    );
+    expect(cell('atlas-prod').querySelector('.note')?.classList.contains('warn')).toBe(true);
+  });
+});
+
 describe('hosts page with a lot of everything', () => {
   it('counts a big library with separators', () => {
     hosts.hosts = Array.from({ length: 10_005 }, (_, i) => host(`h-${i}`));
     render();
     expect(document.body.querySelector('header.head .count')?.textContent).toBe('10,005');
-  });
-
-  it('names three sessions at most in the banner, and keeps its button on one line', () => {
-    const longName =
-      'customer-facing-reporting-service-eu-central-1-blue-green-canary-deployment-primary';
-    hosts.hosts = ['a', 'b', 'c', 'd', 'e', longName].map((name) => host(name));
-    sessions.tabs = [longName, 'b', 'c', 'd', 'e', 'a'].map((name) => liveTab(name));
-    render();
-    expect(document.body.textContent).toContain(
-      `${longName}, b and 4 more stay connected while you browse.`,
-    );
-    const back = document.body.querySelector('.strip-return') as HTMLButtonElement;
-    expect(back.title).toBe(`Return to ${longName}`);
-    expect(back.querySelector('.return-label')?.textContent).toBe(`Return to ${longName}`);
-  });
-});
-
-describe('hosts page strip motion', () => {
-  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-  const banner = () => document.body.querySelector('section[aria-label="Running sessions"]');
-
-  it('does not move when it is part of the first paint', async () => {
-    window.dispatchEvent(new Event('pointerdown'));
-    hosts.hosts = [host('atlas-prod')];
-    sessions.tabs = [liveTab('atlas-prod')];
-    render();
-    await frame();
-    await frame();
-    expect(banner()).not.toBeNull();
-    expect(banner()?.classList.contains('appear')).toBe(false);
-  });
-
-  it('moves in when a session starts while the page is open', async () => {
-    window.dispatchEvent(new Event('pointerdown'));
-    hosts.hosts = [host('atlas-prod')];
-    render();
-    await frame();
-    await frame();
-    expect(banner()).toBeNull();
-
-    sessions.tabs = [liveTab('atlas-prod')];
-    flushSync();
-    expect(banner()?.classList.contains('appear')).toBe(true);
-    await vi.waitFor(() => expect(banner()?.classList.contains('appear-in')).toBe(true));
-  });
-
-  it('does not move when a key started the session', async () => {
-    hosts.hosts = [host('atlas-prod')];
-    render();
-    await frame();
-    await frame();
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-    sessions.tabs = [liveTab('atlas-prod')];
-    flushSync();
-    expect(banner()).not.toBeNull();
-    expect(banner()?.classList.contains('appear')).toBe(false);
-    window.dispatchEvent(new Event('pointerdown'));
   });
 });
 

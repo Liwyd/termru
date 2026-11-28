@@ -1,7 +1,12 @@
 <script lang="ts">
-  import { api } from '../ipc';
   import { authLabel } from '../auth-label';
-  import { forwardRows, hasExecFields, KIND_LETTER } from '../forwards';
+  import {
+    forwardCount,
+    forwardRows,
+    forwardsSummary,
+    forwardWord,
+    KIND_LETTER,
+  } from '../forwards';
   import { hostMenuItems, type HostActionId } from '../host-actions';
   import { resolveRoute } from '../jump';
   import { keepaliveLabel } from '../validation';
@@ -92,32 +97,15 @@
   );
 
   // --- forwards ------------------------------------------------------------
+  // One source: what the session of this host reported to the sessions store,
+  // the rows the session toolbar's chip and menu are made of. Without a session
+  // nothing is listening and nothing is starting: the words say "Not running".
   const forwards = $derived(
-    forwardRows(host, isLive ? pane?.forwards : [], pane?.execPending === true),
+    forwardRows(host, isLive ? pane?.forwards : [], isLive && pane?.execPending === true),
   );
-  const listening = $derived(forwards.filter((row) => row.status.state === 'listening').length);
-
-  function forwardStatus(row: (typeof forwards)[number]): {
-    text: string;
-    tone: string;
-    why: string;
-  } {
-    if (!isLive) return { text: 'Starts on connect', tone: 'idle', why: '' };
-    switch (row.status.state) {
-      case 'listening':
-        return { text: 'Listening', tone: 'live', why: '' };
-      case 'failed':
-        return { text: 'Failed', tone: 'err', why: row.status.reason };
-      case 'blocked':
-        return {
-          text: 'Not approved',
-          tone: 'warn',
-          why: 'Left out until you approve the synced settings.',
-        };
-      default:
-        return { text: 'Starting…', tone: 'idle', why: '' };
-    }
-  }
+  const forwardsHead = $derived(
+    isLive ? forwardsSummary(forwards) : { tone: 'idle', label: forwardCount(forwards.length) },
+  );
 
   // --- on connect ----------------------------------------------------------
   const envCount = $derived(host.env?.length ?? 0);
@@ -126,32 +114,12 @@
   const onConnect = $derived(envCount > 0 || startup !== null || agent);
 
   // --- approval of the synced settings that act ---------------------------
-  type Approval = 'none' | 'checking' | 'approved' | 'pending' | 'unknown';
-  let approval = $state<Approval>('none');
-  /** Counts reads, so a slow answer for a host that is no longer shown is ignored. */
-  let reads = 0;
+  // The same answer the Hosts rows show: one cache in the approval store, asked
+  // once per version of the host and again after an approval.
+  const approval = $derived(execApproval.approvalOf(host));
 
   $effect(() => {
-    // A new host, an edited host, or the review dialog closing (it may have
-    // approved): ask the backend what this device has approved.
-    const id = host.id;
-    void host.updated_at;
-    void execApproval.open;
-    const token = ++reads;
-    if (!hasExecFields(host)) {
-      approval = 'none';
-      return;
-    }
-    approval = 'checking';
-    void api
-      .hostExecReview(id)
-      .then((review) => {
-        if (token !== reads) return;
-        approval = review?.pending ? 'pending' : review ? 'approved' : 'unknown';
-      })
-      .catch(() => {
-        if (token === reads) approval = 'unknown';
-      });
+    if (execApproval.approvalOf(host) === 'checking') void execApproval.ensure(host);
   });
 
   // --- the more menu -------------------------------------------------------
@@ -276,15 +244,26 @@
         <section aria-labelledby="insp-forwards">
           <h3 class="ttl" id="insp-forwards">
             <span>Forwards</span>
-            <span>{isLive ? `${listening} listening` : `${forwards.length} configured`}</span>
+            <span class="head-state {forwardsHead.tone}">{forwardsHead.label}</span>
           </h3>
           <ul class="fwds">
             {#each forwards as row (row.id)}
-              {@const status = forwardStatus(row)}
-              <li class="fwd">
+              {@const word = forwardWord(row, isLive)}
+              <li class="fwd {word.tone}">
                 <span class="k" aria-hidden="true">{KIND_LETTER[row.forward.kind]}</span>
                 <span class="line mono" title={row.line}>{row.line.slice(2)}</span>
-                <span class="s {status.tone}" title={status.why || undefined}>{status.text}</span>
+                <span class="s {word.tone}" title={word.why || undefined}>
+                  {#if word.tone !== 'idle'}<span class="pip" aria-hidden="true"></span>{/if}
+                  {word.text}
+                </span>
+                {#if word.tone === 'err'}
+                  <span class="why">
+                    {word.why}
+                    <span class="again">
+                      A forward cannot be restarted on its own: edit it, then connect again.
+                    </span>
+                  </span>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -318,8 +297,8 @@
             {/if}
             {#if approval === 'approved'}
               <dt>Approval</dt>
-              <dd>
-                Approved on this device
+              <dd class="aside">
+                <span>Approved on this device</span>
                 <button type="button" class="link" onclick={() => void execApproval.show(host.id)}
                   >Review</button
                 >
@@ -563,9 +542,18 @@
     color: var(--termru-warn-text);
   }
 
+  /* A value with an action beside it: the action wraps under the value, on the
+     value's own left edge (the column has one). */
+  .kv dd.aside {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--termru-space-8);
+  }
+
   .link {
     min-height: 0;
-    padding: 0 0 0 var(--termru-space-6);
+    padding: 0;
     border-radius: 3px;
     background: none;
     color: var(--termru-accent-text);
@@ -597,13 +585,24 @@
     flex-direction: column;
   }
 
+  /* One forward: where it listens and where it goes, in full (it wraps, it never
+     gives its width to the status), and under it the word for what became of it.
+     A failed one is the loudest row of the list: tinted, with the reason shown. */
   .fwd {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 30px;
-    font: 500 12px var(--termru-font-mono);
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 1px;
+    margin: 0 -8px;
+    padding: 6px 8px;
+    border-radius: var(--termru-radius-input);
+    font: 500 12px/18px var(--termru-font-mono);
     color: var(--termru-text-2);
+  }
+
+  .fwd.err {
+    background: var(--termru-err-soft);
+    margin-block: 2px;
   }
 
   .fwd .k {
@@ -618,20 +617,36 @@
     font-size: 10.5px;
   }
 
+  .fwd.err .k {
+    background: var(--termru-err);
+    color: var(--termru-on-err);
+  }
+
   .fwd .line {
-    flex: 1;
+    grid-column: 2;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    color: var(--termru-text);
   }
 
   .fwd .s {
-    flex: none;
-    margin-left: auto;
+    grid-column: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-family: var(--termru-font-ui);
-    font-size: 12px;
+    font-size: var(--termru-text-meta-size);
+    line-height: var(--termru-text-meta-lh);
+    font-weight: 500;
     color: var(--termru-text-3);
+  }
+
+  .pip {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
   }
 
   .fwd .s.live {
@@ -644,6 +659,29 @@
 
   .fwd .s.err {
     color: var(--termru-err-text);
+  }
+
+  .fwd .why {
+    grid-column: 2;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-family: var(--termru-font-ui);
+    font-size: var(--termru-text-secondary-size);
+    line-height: var(--termru-text-secondary-lh);
+    color: var(--termru-text);
+  }
+
+  .fwd .again {
+    display: block;
+    color: var(--termru-text-2);
+  }
+
+  .head-state.bad {
+    color: var(--termru-err-text);
+  }
+
+  .head-state.warn {
+    color: var(--termru-warn-text);
   }
 
   .tags {

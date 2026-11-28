@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { appear } from '../actions/appear';
-  import { formatCount, joinNames } from '../count-line';
+  import { formatCount } from '../count-line';
+  import { sessionSignals } from '../host-signals';
   import { formatLastSession } from '../last-session';
   import { acceleratorFor, compactChord } from '../keybindings';
   import ContextConfirm from '../components/ContextConfirm.svelte';
@@ -16,7 +16,6 @@
   import { sessions } from '../stores/sessions.svelte';
   import { sync } from '../stores/sync.svelte';
   import { notify } from '../notify.svelte';
-  import { afterFirstPaint } from '../settled.svelte';
   import type { Host, SessionSecrets } from '../types';
 
   /**
@@ -39,8 +38,6 @@
   let searchInput = $state<HTMLInputElement | null>(null);
   /** How the selection last changed: a key never animates the inspector. */
   let via = $state<'pointer' | 'keyboard'>('pointer');
-  /** The banner that comes while the page is open moves in; one that is there at the start does not. */
-  const page = afterFirstPaint();
 
   // "Search hosts" from another page asks for the focus before this page
   // exists: the request waits in the store and is served once the field is
@@ -99,12 +96,8 @@
     }
     return counts;
   });
-  const runningNames = $derived([
-    ...new Set(
-      livePanes.map((pane) => pane.host?.name).filter((name): name is string => name !== undefined),
-    ),
-  ]);
-
+  /** What the open sessions of each host amount to: the rows say it without a selection. */
+  const sessionStates = $derived(sessionSignals(sessions.tabs.flatMap((tab) => tab.panes)));
   // --- the view ------------------------------------------------------------
   const viewTitle = $derived.by(() => {
     if (hosts.folderFilter) {
@@ -130,18 +123,15 @@
     { id: 'folder', label: 'Folder', short: 'Folder' },
   ];
 
-  const stripTitle = $derived(
-    `${runningNames.length} ${runningNames.length === 1 ? 'session' : 'sessions'} running`,
-  );
-  const bannerSentence = $derived(
-    `${joinNames(runningNames)} ${runningNames.length === 1 ? 'stays' : 'stay'} connected while you browse.`,
-  );
   const lastSync = $derived.by(() => {
     const at = sync.status?.last_sync_at;
     if (!at) return 'never';
     const ms = Date.parse(at);
     return Number.isNaN(ms) ? 'never' : formatLastSession(ms);
   });
+  const paletteHint = $derived(
+    compactChord(acceleratorFor('palette.open', prefs.prefs.keybindings)),
+  );
   const searchHint = $derived(compactChord(acceleratorFor('host.search', prefs.prefs.keybindings)));
 
   // --- the selection -------------------------------------------------------
@@ -152,9 +142,24 @@
   const showInspector = $derived(
     chrome.inspectorOpen && selected !== null && !hosts.loading && hosts.error === null,
   );
-  const selectedPane = $derived(
-    selected ? (livePanes.find((pane) => pane.host?.id === selected.id) ?? null) : null,
-  );
+  /**
+   * The session the inspector reports on: a connected one of the selected host
+   * before one that is still coming up. It is the pane the Sessions page shows,
+   * so the forwards read the same in both places.
+   */
+  const selectedPane = $derived.by(() => {
+    if (!selected) return null;
+    const mine = livePanes.filter((pane) => pane.host?.id === selected.id);
+    return mine.find((pane) => pane.status.state === 'ready') ?? mine[0] ?? null;
+  });
+
+  // A session this page shows before the Sessions page ever attached to it has
+  // not reported its forwards to the store: read them once, the way an attaching
+  // view does.
+  $effect(() => {
+    const pane = selectedPane;
+    if (pane?.status.state === 'ready') void sessions.refreshInfo(pane);
+  });
 
   function select(host: Host, how: 'pointer' | 'keyboard'): void {
     hosts.selectedId = host.id;
@@ -178,11 +183,6 @@
     if (await hosts.remove(host.id)) {
       notify({ key: 'host.deleted', entityId: host.id, values: { name: host.name } });
     }
-  }
-
-  function returnToFirstSession(): void {
-    const pane = livePanes[0];
-    if (pane?.host) onopen(pane.host);
   }
 </script>
 
@@ -277,19 +277,13 @@
               <button type="button" onclick={() => void hosts.load()}>Retry</button>
             </div>
           {:else if hosts.hosts.length === 0}
-            <div class="state">
-              <p class="state-title">No hosts yet</p>
-              <p class="state-text">Add your first host, or bring in the ones you already use.</p>
-              <div class="state-actions">
-                <button type="button" class="primary" onclick={() => route.edit(null)}>
-                  <Icon name="plus" size={15} />
-                  New host
-                </button>
-                <button type="button" onclick={() => void sshImport.show()}>
-                  <Icon name="import" size={15} />
-                  Import ~/.ssh/config
-                </button>
-              </div>
+            <!-- One quiet line: New host and Import are in the header, the palette
+                 reaches both. -->
+            <div class="state quiet">
+              <p class="state-text">
+                No hosts yet. Use New host or Import ~/.ssh/config above, or press
+                <kbd>{paletteHint}</kbd> to search and run.
+              </p>
             </div>
           {:else if hosts.rows.length === 0}
             <div class="state">
@@ -300,6 +294,7 @@
             <HostTable
               rows={hosts.rows}
               live={liveCounts}
+              signals={sessionStates}
               recentAt={hosts.recentAt}
               selectedId={selected?.id ?? null}
               onselect={select}
@@ -311,25 +306,6 @@
             />
           {/if}
         </div>
-
-        {#if runningNames.length > 0}
-          <section class="strip" aria-label="Running sessions" use:appear={{ enabled: page.value }}>
-            <Icon name="terminal" size={16} />
-            <p class="strip-text">
-              <b>{stripTitle}</b>
-              — {bannerSentence}
-            </p>
-            <button
-              type="button"
-              class="ghost strip-return"
-              title="Return to {runningNames[0]}"
-              onclick={returnToFirstSession}
-            >
-              <span class="return-label">Return to {runningNames[0]}</span>
-              <Icon name="arrow-right" size={15} />
-            </button>
-          </section>
-        {/if}
       </div>
 
       {#if showInspector && selected}
@@ -612,12 +588,10 @@
     gap: 7px;
   }
 
-  .state-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--termru-space-8);
-    margin-top: var(--termru-space-8);
+  /* The first-run state is a line, not a poster: the actions are in the header. */
+  .state.quiet {
+    flex: none;
+    padding-top: var(--termru-space-28);
   }
 
   .placeholders {
@@ -632,53 +606,5 @@
     margin-bottom: 2px;
     border-radius: var(--termru-radius-row);
     background: var(--termru-side);
-  }
-
-  /* The running sessions: a soft accent strip under the rows. */
-  .strip {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 14px;
-    margin: 0 var(--termru-space-12);
-    padding: 14px var(--termru-space-16);
-    border-radius: var(--termru-radius-pane);
-    background: var(--termru-accent-soft);
-    color: var(--termru-accent-text);
-  }
-
-  .strip-text {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    color: var(--termru-text-2);
-    overflow-wrap: anywhere;
-  }
-
-  .strip-text b {
-    font-weight: 500;
-    color: var(--termru-text);
-  }
-
-  .strip-return {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 7px;
-    max-width: 22rem;
-    color: var(--termru-text);
-  }
-
-  .return-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  @container body (max-width: 640px) {
-    .strip {
-      flex-wrap: wrap;
-    }
   }
 </style>

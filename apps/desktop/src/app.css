@@ -30,7 +30,7 @@
   /* Ink. */
   --termru-text: #ecebe7;
   --termru-text-2: #a3a199;
-  --termru-text-3: #86857f;
+  --termru-text-3: #93928b;
 
   /* Lines. */
   --termru-line: rgba(255, 255, 255, 0.055);
@@ -41,6 +41,10 @@
   --termru-accent-text: #cbb68c;
   --termru-accent-ink: #17140e;
   --termru-accent-soft: rgba(203, 182, 140, 0.11);
+  /* The primary button: flat champagne on dark, a little depth on light. */
+  --termru-primary-fill: var(--termru-accent);
+  --termru-primary-fill-hover: color-mix(in srgb, var(--termru-accent) 88%, var(--termru-text));
+  --termru-primary-edge: none;
 
   /* State. */
   --termru-live: #74cfa2;
@@ -172,8 +176,8 @@
   --termru-terminal: #fcfbf8;
 
   --termru-text: #17161a;
-  --termru-text-2: #5f5d57;
-  --termru-text-3: #686660;
+  --termru-text-2: #52504b;
+  --termru-text-3: #605e58;
 
   --termru-line: rgba(20, 18, 12, 0.07);
   --termru-border: rgba(20, 18, 12, 0.2);
@@ -182,6 +186,13 @@
   --termru-accent-text: #72592c;
   --termru-accent-ink: #ffffff;
   --termru-accent-soft: rgba(138, 113, 66, 0.1);
+  /* Same hue, richer: a lit edge, a deeper foot and a soft shadow. The ink stays
+     above 4.5:1 across the height of the label. */
+  --termru-primary-fill: linear-gradient(180deg, #8c7344 0%, #82693c 55%, #7a6238 100%);
+  --termru-primary-fill-hover: linear-gradient(180deg, #86703f 0%, #7c6439 55%, #745d33 100%);
+  --termru-primary-edge:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(58, 42, 12, 0.34),
+    0 3px 8px -2px rgba(58, 42, 12, 0.26);
 
   --termru-live: #2f9a67;
   --termru-live-text: #186a42;
@@ -210,8 +221,8 @@
     --termru-terminal: #fcfbf8;
 
     --termru-text: #17161a;
-    --termru-text-2: #5f5d57;
-    --termru-text-3: #686660;
+    --termru-text-2: #52504b;
+    --termru-text-3: #605e58;
 
     --termru-line: rgba(20, 18, 12, 0.07);
     --termru-border: rgba(20, 18, 12, 0.2);
@@ -220,6 +231,13 @@
     --termru-accent-text: #72592c;
     --termru-accent-ink: #ffffff;
     --termru-accent-soft: rgba(138, 113, 66, 0.1);
+    /* Same hue, richer: a lit edge, a deeper foot and a soft shadow. The ink stays
+       above 4.5:1 across the height of the label. */
+    --termru-primary-fill: linear-gradient(180deg, #8c7344 0%, #82693c 55%, #7a6238 100%);
+    --termru-primary-fill-hover: linear-gradient(180deg, #86703f 0%, #7c6439 55%, #745d33 100%);
+    --termru-primary-edge:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(58, 42, 12, 0.34),
+      0 3px 8px -2px rgba(58, 42, 12, 0.26);
 
     --termru-live: #2f9a67;
     --termru-live-text: #186a42;
@@ -288,6 +306,25 @@ body,
   color: var(--termru-text);
 }
 
+/* The document never scrolls: the app is exactly the window, and only the
+   scroller of a page (a table, the editor body, a list) moves. An absolutely
+   positioned descendant that has no positioned ancestor (a visually hidden
+   label, a radio input) is placed against the window, escapes the scroller that
+   holds it and used to grow the document's scrollable area: the End or Page
+   Down key at the end of a page, or scroll chaining, then slid the whole shell
+   up. `#app` is the containing block of such strays and clips them (`clip`
+   forbids programmatic scrolling too; `hidden` is the fallback). */
+html,
+body {
+  overflow: hidden;
+}
+
+#app {
+  position: relative;
+  overflow: hidden;
+  overflow: clip;
+}
+
 body {
   -webkit-font-smoothing: antialiased;
   font-feature-settings:
@@ -319,7 +356,7 @@ button {
   }
 
   button.primary:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--termru-accent) 88%, var(--termru-text));
+    background: var(--termru-primary-fill-hover);
   }
 }
 
@@ -329,7 +366,8 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--termru-accent);
+  background: var(--termru-primary-fill);
+  box-shadow: var(--termru-primary-edge);
   color: var(--termru-accent-ink);
   font-weight: 550;
 }
@@ -344,17 +382,21 @@ button.danger {
   color: var(--termru-err-text);
 }
 
-/* A destructive confirm: the error colour, filled. Champagne is for the one
-   primary action of a surface, never for a danger. */
-button.danger-fill {
-  background: var(--termru-err-text);
-  color: var(--termru-on-err);
+/* The risky answer of a question: the error colour, outlined, never filled.
+   The safe answer (Cancel, Keep editing, Not now) is the dialog's primary and
+   has the focus, so the weight of the surface sits on what cannot hurt; the
+   outlined one says what it does and stays one Tab away. Champagne is the one
+   primary action of a surface, never a danger. */
+button.danger-outline {
+  background: transparent;
+  color: var(--termru-err-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--termru-err-text) 60%, transparent);
   font-weight: 550;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  button.danger-fill:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--termru-err-text) 88%, var(--termru-text));
+  button.danger-outline:hover:not(:disabled) {
+    background-color: var(--termru-err-soft);
   }
 }
 

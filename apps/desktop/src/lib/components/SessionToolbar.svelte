@@ -6,6 +6,7 @@
   import { sessions, type Tab } from '../stores/sessions.svelte';
   import { terminalUi } from '../stores/terminal-ui.svelte';
   import { notify } from '../notify.svelte';
+  import { chord } from '../terminal/actions';
   import { copyText } from '../terminal/links';
   import { getTerminal } from '../terminal/registry';
   import { reconnectState, sshCommand } from '../terminal/session-view';
@@ -66,7 +67,13 @@
     const again = reconnectState(pane);
     const list: MenuEntry[] = [
       { id: 'reconnect', label: 'Reconnect', disabled: !again.can, reason: again.reason },
-      { id: 'find', label: 'Find in terminal', disabled: !pane?.host, reason: 'No terminal here' },
+      {
+        id: 'find',
+        label: 'Find in terminal',
+        hint: chord('Ctrl+Shift+F', '⌘F'),
+        disabled: !pane?.host,
+        reason: 'No terminal here',
+      },
       { id: 'clear', label: 'Clear scrollback', disabled: !pane?.host, reason: 'No terminal here' },
       {
         id: 'copy-ssh',
@@ -79,11 +86,17 @@
       list.push({ id: 'review-settings', label: 'Review synced settings…', separatorBefore: true });
     }
     if (tab.panes.length > 1) {
-      list.push({ id: 'close-pane', label: 'Close pane', separatorBefore: true });
+      list.push({
+        id: 'close-pane',
+        label: 'Close pane',
+        hint: acceleratorLabel(acceleratorFor('pane.close', bindings)),
+        separatorBefore: true,
+      });
     }
     list.push({
       id: 'close-session',
       label: 'Close session',
+      hint: acceleratorLabel(acceleratorFor('tab.close', bindings)),
       danger: true,
       separatorBefore: tab.panes.length <= 1,
     });

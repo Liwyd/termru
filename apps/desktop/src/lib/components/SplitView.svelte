@@ -10,11 +10,21 @@
     node,
     tab,
     depth = 0,
+    stacked = false,
   }: {
     node: TreeNode;
     tab: Tab;
     depth?: number;
+    /**
+     * The area is too narrow for panes side by side (see `STACK_BELOW`): a split
+     * of columns is laid out as rows. The tree is unchanged, so the panes go
+     * back side by side when the window grows.
+     */
+    stacked?: boolean;
   } = $props();
+
+  /** The split is laid out top to bottom, as asked or because the area is narrow. */
+  const vertical = $derived(node.kind === 'split' && (node.direction === 'rows' || stacked));
 
   /** True while the divider is being dragged. */
   let dragging = $state(false);
@@ -43,10 +53,9 @@
     const container = (event.currentTarget as HTMLElement).parentElement;
     if (!container) return;
     const box = container.getBoundingClientRect();
-    const ratio =
-      node.direction === 'columns'
-        ? (event.clientX - box.left) / Math.max(1, box.width)
-        : (event.clientY - box.top) / Math.max(1, box.height);
+    const ratio = vertical
+      ? (event.clientY - box.top) / Math.max(1, box.height)
+      : (event.clientX - box.left) / Math.max(1, box.width);
     sessions.resizeSplit(tab, node.id, ratio);
   }
 
@@ -65,15 +74,10 @@
     <PaneView {pane} focused={tab.activePaneId === pane.id} {single} />
   {/if}
 {:else}
-  <div
-    class="split"
-    class:columns={node.direction === 'columns'}
-    class:rows={node.direction === 'rows'}
-    class:dragging
-  >
+  <div class="split" class:columns={!vertical} class:rows={vertical} class:dragging>
     <div class="side" style={`flex: ${node.ratio} 1 0%`}>
       {#key node.id + ':first'}
-        <SplitView node={node.first} {tab} depth={depth + 1} />
+        <SplitView node={node.first} {tab} depth={depth + 1} {stacked} />
       {/key}
     </div>
 
@@ -87,7 +91,7 @@
       class:dragging
       role="separator"
       tabindex="0"
-      aria-orientation={node.direction === 'columns' ? 'vertical' : 'horizontal'}
+      aria-orientation={vertical ? 'horizontal' : 'vertical'}
       aria-label="Resize the panes"
       aria-valuemin={10}
       aria-valuemax={90}
@@ -115,7 +119,7 @@
 
     <div class="side" style={`flex: ${1 - node.ratio} 1 0%`}>
       {#key node.id + ':second'}
-        <SplitView node={node.second} {tab} depth={depth + 1} />
+        <SplitView node={node.second} {tab} depth={depth + 1} {stacked} />
       {/key}
     </div>
   </div>

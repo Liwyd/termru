@@ -220,7 +220,7 @@ describe('HostKeyDialog', () => {
     // Answering the first shows the second, and both are answered.
     click(findButton(target, 'Cancel'));
     await vi.waitFor(() => expect(target.textContent).toContain('second.test'));
-    click(findButton(target, 'Verify & connect'));
+    click(findButton(target, 'Trust and connect'));
     await vi.waitFor(() => expect(callsOf('host_key_prompt_resolve')).toHaveLength(2));
     expect(callsOf('host_key_prompt_resolve').map((call) => call.args)).toEqual([
       { id: 'p1', trust: false },
@@ -236,6 +236,9 @@ describe('HostKeyDialog', () => {
     expect(target.textContent).toContain('first.test:22');
     expect(target.textContent).toContain('ssh-ed25519');
     expect(target.querySelector('[data-testid="fingerprint-new"]')?.textContent).toBe('SHA256:p1');
+    // The first connection is the normal path: trusting it is the primary action.
+    expect(findButton(target, 'Trust and connect').classList.contains('primary')).toBe(true);
+    expect(findButton(target, 'Cancel').classList.contains('primary')).toBe(false);
   });
 
   it('warns when the host is already known under other key types', async () => {
@@ -270,8 +273,13 @@ describe('HostKeyDialog', () => {
     expect(target.textContent).toContain('replaces the stored key');
     await tick();
     expect(document.activeElement).toBe(findButton(target, 'Cancel'));
-    // The accepting button is there, and says what it does.
-    expect(findButton(target, 'Verify & connect').classList.contains('danger-fill')).toBe(true);
+    // Cancel is the primary action; the risky answer is outlined, named by what it
+    // does and still a button of its own (one Tab away).
+    expect(findButton(target, 'Cancel').classList.contains('primary')).toBe(true);
+    const replace = findButton(target, 'Replace key and connect');
+    expect(replace.classList.contains('danger-outline')).toBe(true);
+    expect(replace.classList.contains('primary')).toBe(false);
+    expect(() => findButton(target, 'Trust and connect')).toThrow();
   });
 
   it('shows what the server sent as plain text', async () => {
@@ -326,7 +334,7 @@ describe('HostKeyDialog', () => {
     const emit = await openDialog();
     failures.set('host_key_prompt_resolve', 'the backend went away');
     emit(unknown('p1', 'first.test'));
-    click(findButton(target, 'Verify & connect'));
+    click(findButton(target, 'Trust and connect'));
     await vi.waitFor(() => expect(notices.visible.length).toBe(1));
     expect(notices.visible[0].kind).toBe('error');
     expect(noticeText(notices.visible[0])).toContain('the backend went away');

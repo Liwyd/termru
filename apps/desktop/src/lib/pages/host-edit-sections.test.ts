@@ -740,3 +740,35 @@ describe('the command preview', () => {
     );
   });
 });
+
+describe('the connection preview in a narrow window', () => {
+  it('is one line that opens it, so it does not push the form down', () => {
+    open(APP);
+    const toggle = target.querySelector<HTMLButtonElement>('button.rail-toggle');
+    expect(toggle).not.toBeNull();
+    const body = document.getElementById('preview-body') as HTMLElement;
+    expect(toggle?.getAttribute('aria-controls')).toBe('preview-body');
+    // Collapsed: the line shows the start of the command, the body is not open.
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(body.classList.contains('open')).toBe(false);
+    expect(toggle?.querySelector('.peek')?.textContent).toContain('ssh');
+
+    click(toggle as HTMLElement);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    expect(body.classList.contains('open')).toBe(true);
+    // Open: the full command is in the body, and the one-line peek gives way to it.
+    expect(body.querySelector('.command')?.textContent).toContain('ssh');
+    expect(toggle?.querySelector('.peek')).toBeNull();
+
+    click(toggle as HTMLElement);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps the wide label and the always-visible command for a wide window', () => {
+    open(APP);
+    // The label that names the section is there for the wide layout (the toggle is
+    // hidden by the container query below 860 px).
+    expect(document.getElementById('rail-preview')?.textContent).toBe('Connection preview');
+    expect(target.querySelector('#preview-body .command')).not.toBeNull();
+  });
+});

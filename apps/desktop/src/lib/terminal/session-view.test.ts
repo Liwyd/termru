@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { leafTree } from '../pane-tree';
 import type { Pane, Tab } from '../stores/sessions.svelte';
-import type { Host, Identity, SessionStatus } from '../types';
+import type { Host, SessionStatus } from '../types';
 import {
   inputLine,
+  paneReason,
+  paneTone,
   reconnectState,
   relativeAge,
-  sessionsContext,
   shellLabel,
   sizeLabel,
   sshCommand,
   sshTarget,
   statusLabel,
   statusTone,
+  tabHealth,
 } from './session-view';
 
 const host = {
@@ -58,7 +59,7 @@ describe('status words', () => {
         'Reconnecting',
         'busy',
       ],
-      [{ state: 'failed', category: 'auth', message: 'x' }, 'Error', 'failed'],
+      [{ state: 'failed', category: 'auth', message: 'x' }, 'Failed', 'failed'],
       [{ state: 'closed', reason: 'x' }, 'Disconnected', 'closed'],
     ];
     for (const [status, label, tone] of cases) {
@@ -86,11 +87,17 @@ describe('the pane footer line', () => {
     expect(
       inputLine(pane({ state: 'reconnecting', attempt: 3, delay_ms: 1000, last_error: 'x' })),
     ).toBe('Reconnecting · attempt 3');
-    expect(inputLine(pane({ state: 'failed', category: 'network', message: 'x' }))).toBe(
-      'Connection failed · input off',
+    expect(inputLine(pane({ state: 'failed', category: 'network', message: 'timed out' }))).toBe(
+      'Failed · timed out',
     );
-    expect(inputLine(pane({ state: 'closed', reason: 'x' }, { dead: true }))).toBe(
-      'Disconnected · input off',
+    expect(inputLine(pane({ state: 'failed', category: 'network', message: ' ' }))).toBe(
+      'Failed · input off',
+    );
+    expect(
+      inputLine(pane({ state: 'closed', reason: 'gave up after 5 attempts' }, { dead: true })),
+    ).toBe('Disconnected · gave up after 5 attempts');
+    expect(inputLine(pane({ state: 'closed', reason: 'x' }, { dead: true, exitCode: 130 }))).toBe(
+      'Disconnected · Process exited with code 130',
     );
     expect(inputLine(pane({ state: 'closed', reason: 'x' }, { awaitingReconnect: true }))).toBe(
       'Connection lost · retrying',
@@ -161,59 +168,62 @@ describe('small labels', () => {
   });
 });
 
-describe('the status bar line', () => {
-  const identities = [{ id: 'i1', name: 'work-ed25519', deleted: false }] as unknown as Identity[];
+describe('the state of a tab is its worst pane', () => {
+  const tab = (...panes: Pane[]): Pick<Tab, 'panes'> => ({ panes });
 
-  function tab(id: string, title: string, panes: Pane[]): Tab {
-    return {
-      id,
-      title,
-      panes,
-      activePaneId: panes[0]?.id ?? null,
-      root: leafTree(panes[0]?.id ?? 'x'),
-    };
-  }
-
-  it('says there is nothing open', () => {
-    expect(sessionsContext([], null, 0, identities)).toBe('No open sessions');
+  it('is connected only when every pane is', () => {
+    expect(tabHealth(tab(pane({ state: 'ready' }), pane({ state: 'ready' })))).toMatchObject({
+      tone: 'ready',
+      word: 'Connected',
+      of: 2,
+    });
   });
 
-  it('one pane: how long it has been connected, and the identity', () => {
-    const now = 100_000_000;
-    const single = tab('t1', 'atlas-prod', [
-      pane({ state: 'ready' }, { connectedAt: now - 12 * 60_000 }),
-    ]);
-    expect(sessionsContext([single], single, now, identities)).toBe(
-      'atlas-prod · Connected 12 min ago · Identity: work-ed25519',
+  it('turns amber and says Disconnected when a pane lost its connection, whichever has the focus', () => {
+    const health = tabHealth(
+      tab(pane({ state: 'ready' }), pane({ state: 'closed', reason: 'gave up' }, { dead: true })),
     );
+    expect(health).toEqual({ tone: 'closed', word: 'Disconnected', count: 1, of: 2 });
   });
 
-  it('one pane that is not connected: the state instead of the age', () => {
-    const single = tab('t1', 'atlas-prod', [pane({ state: 'connecting' })]);
-    expect(sessionsContext([single], single, 0, identities)).toBe(
-      'atlas-prod · Connecting · Identity: work-ed25519',
-    );
+  it('says Reconnecting for a retry and Failed in red, the worse one winning', () => {
+    const retry = pane({ state: 'reconnecting', attempt: 1, delay_ms: 500, last_error: 'x' });
+    expect(tabHealth(tab(pane({ state: 'ready' }), retry))).toMatchObject({
+      tone: 'busy',
+      word: 'Reconnecting',
+    });
+    const failed = pane({ state: 'failed', category: 'network', message: 'x' });
+    expect(tabHealth(tab(retry, failed, pane({ state: 'closed', reason: 'x' })))).toMatchObject({
+      tone: 'failed',
+      word: 'Failed',
+    });
   });
 
-  it('split: panes and sessions, and what runs in the background', () => {
-    const split = tab('t1', 'atlas-prod', [
-      pane({ state: 'ready' }, { id: 'p1' }),
-      pane({ state: 'ready' }, { id: 'p2', sessionId: 's2' }),
-    ]);
-    const other = tab('t2', 'relay-edge', [pane({ state: 'ready' }, { id: 'p3' })]);
-    expect(sessionsContext([split, other], split, 0, identities)).toBe(
-      'atlas-prod · 2 panes / 2 sessions · relay-edge connected in background',
-    );
+  it('keeps a pane restored from a saved layout grey: it was never connected here', () => {
+    const restored = pane({ state: 'closed', reason: 'x' }, { restored: true });
+    expect(paneTone(restored)).toBe('idle');
+    expect(tabHealth(tab(restored))).toMatchObject({ tone: 'idle', word: 'Not connected' });
   });
 
-  it('does not invent an identity for an agent or a password host', () => {
-    const agent = { ...host, auth: { type: 'agent' } } as Host;
-    const single = tab('t1', 'x', [pane({ state: 'ready' }, { host: agent, connectedAt: 0 })]);
-    expect(sessionsContext([single], single, 0, identities)).toBe(
-      'x · Connected just now · SSH agent',
+  it('ignores empty panes, and a tab of nothing else is empty', () => {
+    const empty = pane({ state: 'connecting' }, { host: null });
+    expect(tabHealth(tab(pane({ state: 'ready' }), empty)).tone).toBe('ready');
+    expect(tabHealth(tab(empty))).toEqual({ tone: 'idle', word: 'Empty', count: 0, of: 0 });
+  });
+});
+
+describe('the reason a session is not connected', () => {
+  it('is what the backend said, or the exit code of the remote process', () => {
+    expect(paneReason(pane({ state: 'failed', category: 'auth', message: 'denied' }))).toBe(
+      'denied',
     );
-    const password = { ...host, auth: { type: 'password' } } as Host;
-    const second = tab('t2', 'y', [pane({ state: 'ready' }, { host: password, connectedAt: 0 })]);
-    expect(sessionsContext([second], second, 0, identities)).toBe('y · Connected just now');
+    expect(paneReason(pane({ state: 'closed', reason: 'gave up after 5 attempts' }))).toBe(
+      'gave up after 5 attempts',
+    );
+    expect(paneReason(pane({ state: 'closed', reason: 'x' }, { exitCode: 2 }))).toBe(
+      'Process exited with code 2',
+    );
+    expect(paneReason(pane({ state: 'ready' }))).toBeNull();
+    expect(paneReason(pane({ state: 'closed', reason: 'x' }, { restored: true }))).toBeNull();
   });
 });

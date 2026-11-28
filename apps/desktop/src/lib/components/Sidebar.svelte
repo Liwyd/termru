@@ -9,6 +9,7 @@
   import { route } from '../stores/route.svelte';
   import { sessions, type Tab } from '../stores/sessions.svelte';
   import { sync } from '../stores/sync.svelte';
+  import { tabHealth, type TabHealth } from '../terminal/session-view';
   import Icon, { type IconName } from './Icon.svelte';
 
   /**
@@ -28,23 +29,21 @@
   const paletteKeys = $derived(compactChord(paletteChord));
   const sidebarChord = $derived(acceleratorLabel(acceleratorFor('view.toggleSidebar', bindings)));
 
-  type LiveState = 'live' | 'pending' | 'dead';
+  /** The worst state of any open session, for the rail's badge. */
+  const worstTone = $derived.by(() => {
+    const tones = sessions.tabs.map((tab) => tabHealth(tab).tone);
+    if (tones.includes('failed')) return 'failed';
+    if (tones.includes('closed')) return 'closed';
+    return 'ready';
+  });
 
-  /** The state of a tab: connected when any pane is, working on it, or over. */
-  function tabState(tab: Tab): LiveState {
-    const states = tab.panes.map((pane) => pane.status.state);
-    if (states.includes('ready')) return 'live';
-    if (states.some((s) => s === 'connecting' || s === 'authenticating' || s === 'reconnecting')) {
-      return 'pending';
-    }
-    return 'dead';
+  /** `1 of 2 panes` for the word of a split tab that is partly over. */
+  function healthSpeech(health: TabHealth): string {
+    const word = health.word.toLowerCase();
+    return health.of > 1 && health.tone !== 'ready' && health.count < health.of
+      ? `${word}, ${health.count} of ${health.of} panes`
+      : word;
   }
-
-  const STATE_WORD: Record<LiveState, string> = {
-    live: 'connected',
-    pending: 'connecting',
-    dead: 'not connected',
-  };
 
   function paneWord(count: number): string {
     return `${count} ${count === 1 ? 'pane' : 'panes'}`;
@@ -62,6 +61,21 @@
   }
 
   const onHosts = $derived(route.route === 'hosts');
+  const onFolders = $derived(route.route === 'folders');
+
+  /**
+   * The folders here are navigation: a click shows that folder's hosts. On the
+   * Folders page the same rows follow that page's selection instead (and set it),
+   * so the sidebar and the page's own tree always point at one folder.
+   */
+  function folderOn(id: string): boolean {
+    return onFolders ? hosts.folderSelection === id : onHosts && hosts.folderFilter === id;
+  }
+
+  function openFolder(id: string): void {
+    if (onFolders) hosts.folderSelection = id;
+    else showHosts(() => hosts.showFolder(id));
+  }
   const libraryCurrent = $derived(
     onHosts && hosts.folderFilter === '' ? hosts.filterTab : (null as HostFilterTab | null),
   );
@@ -153,14 +167,14 @@
           onclick={() => route.go('sessions')}
         >
           <Icon name="terminal" size={15} />
-          {#if liveCount > 0}<span class="badge" aria-hidden="true"></span>{/if}
+          {#if liveCount > 0}<span class="badge {worstTone}" aria-hidden="true"></span>{/if}
         </button>
       {:else if sessions.tabs.length === 0}
         <p class="none">No live sessions</p>
       {:else}
         <ul>
           {#each sessions.tabs as tab (tab.id)}
-            {@const state = tabState(tab)}
+            {@const health = tabHealth(tab)}
             <li>
               <button
                 type="button"
@@ -169,12 +183,15 @@
                 aria-current={route.route === 'sessions' && sessions.activeId === tab.id
                   ? 'page'
                   : undefined}
-                aria-label="{tab.title}, {paneWord(tab.panes.length)}, {STATE_WORD[state]}"
+                aria-label="{tab.title}, {paneWord(tab.panes.length)}, {healthSpeech(health)}"
                 title={tab.title}
                 onclick={() => focusTab(tab)}
               >
-                <span class="dot {state}" aria-hidden="true"></span>
+                <span class="dot {health.tone}" aria-hidden="true"></span>
                 <span class="txt grow ellipsis">{tab.title}</span>
+                {#if health.tone !== 'ready'}
+                  <span class="word txt {health.tone}" aria-hidden="true">{health.word}</span>
+                {/if}
                 <span class="n txt" aria-hidden="true">{tab.panes.length}</span>
               </button>
             </li>
@@ -251,12 +268,12 @@
               <button
                 type="button"
                 class="item folder"
-                class:on={onHosts && hosts.folderFilter === node.group.id}
-                aria-current={onHosts && hosts.folderFilter === node.group.id ? 'page' : undefined}
+                class:on={folderOn(node.group.id)}
+                aria-current={folderOn(node.group.id) ? 'page' : undefined}
                 aria-label="{node.path}, {formatCount(node.count)}"
                 title={node.path}
                 style:padding-left="{8 + indent(node.depth)}px"
-                onclick={() => showHosts(() => hosts.showFolder(node.group.id))}
+                onclick={() => openFolder(node.group.id)}
               >
                 {#if node.depth === 0}
                   <Icon name="folder" size={15} />
@@ -273,10 +290,19 @@
               <button
                 type="button"
                 class="item folder unfiled"
-                class:on={libraryCurrent === 'unfiled'}
-                aria-current={libraryCurrent === 'unfiled' ? 'page' : undefined}
+                class:on={onFolders
+                  ? hosts.folderSelection === 'unfiled'
+                  : libraryCurrent === 'unfiled'}
+                aria-current={(
+                  onFolders ? hosts.folderSelection === 'unfiled' : libraryCurrent === 'unfiled'
+                )
+                  ? 'page'
+                  : undefined}
                 aria-label="Unfiled, {formatCount(folders.unfiled)}"
-                onclick={() => showHosts(() => hosts.showLibrary('unfiled'))}
+                onclick={() => {
+                  if (onFolders) hosts.folderSelection = 'unfiled';
+                  else showHosts(() => hosts.showLibrary('unfiled'));
+                }}
               >
                 <span class="leaf" aria-hidden="true"></span>
                 <span class="txt grow ellipsis">Unfiled</span>
@@ -596,14 +622,36 @@
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--termru-live) 16%, transparent);
   }
 
-  .dot.pending {
+  /* A session that is working on it or that dropped: amber. Failed: red. Never
+     connected in this window (restored): grey. The word beside the name says it. */
+  .dot.busy,
+  .dot.closed {
     background: var(--termru-warn);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--termru-warn) 16%, transparent);
   }
 
-  .dot.dead {
+  .dot.failed {
+    background: var(--termru-err);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--termru-err) 16%, transparent);
+  }
+
+  .dot.idle {
     background: var(--termru-text-3);
     box-shadow: none;
+  }
+
+  .word {
+    flex: none;
+    font: 500 11px var(--termru-font-mono);
+    color: var(--termru-warn-text);
+  }
+
+  .word.failed {
+    color: var(--termru-err-text);
+  }
+
+  .word.idle {
+    color: var(--termru-text-3);
   }
 
   /* The sync state: a dot without the halo, in the colour of the state. */
@@ -677,6 +725,14 @@
     height: 6px;
     border-radius: 50%;
     background: var(--termru-live);
+  }
+
+  .rail .badge.closed {
+    background: var(--termru-warn);
+  }
+
+  .rail .badge.failed {
+    background: var(--termru-err);
   }
 
   .rail .dot.sync {

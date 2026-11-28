@@ -8,7 +8,10 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FoldersPage from './FoldersPage.svelte';
+import Sidebar from '../components/Sidebar.svelte';
 import { hosts } from '../stores/hosts.svelte';
+import { route } from '../stores/route.svelte';
+import { sessions, type Pane } from '../stores/sessions.svelte';
 import { notices } from '../notify.svelte';
 import { noticeText } from '../test-support/notices';
 import { click, findButton, newTarget, stubBrowserApis, type } from '../test-support/dom';
@@ -243,6 +246,109 @@ describe('the inspector content arrives', () => {
   });
 });
 
+describe('the status of a host in the list', () => {
+  function openSession(name: string, status: Pane['status'] = { state: 'ready' }): Pane {
+    const tab = sessions.open(hosts.hosts.find((entry) => entry.id === name) as Host, {});
+    const pane = sessions.activePaneOf(tab) as Pane;
+    pane.sessionId = `s-${name}`;
+    sessions.applyStatus(pane, status);
+    flushSync();
+    return pane;
+  }
+
+  afterEach(() => {
+    for (const tab of [...sessions.tabs]) sessions.tabs = sessions.tabs.filter((t) => t !== tab);
+  });
+
+  it('is a green dot and the word Live, as on the Hosts page, not a champagne pill', () => {
+    openSession('atlas');
+    mountPage();
+    click(treeItem('Europe'));
+    const word = target.querySelector('.host .status .word');
+    expect(word?.textContent?.trim()).toBe('Live');
+    expect(word?.classList.contains('live')).toBe(true);
+    expect(word?.querySelector('.dot')).not.toBeNull();
+    expect(target.querySelector('.badge')).toBeNull();
+    expect(target.textContent).not.toContain('Connected');
+  });
+
+  it('says Disconnected in amber and Failed in red', () => {
+    const lost = openSession('atlas');
+    sessions.applyStatus(lost, { state: 'closed', reason: 'gave up' });
+    openSession('relay', { state: 'failed', category: 'network', message: 'down' });
+    mountPage();
+    click(treeItem('Production'));
+    const words = Array.from(target.querySelectorAll('.host .status .word')).map((el) => [
+      el.textContent?.trim(),
+      el.classList.contains('warn') ? 'warn' : el.classList.contains('err') ? 'err' : 'live',
+    ]);
+    expect(words).toEqual([
+      ['Disconnected', 'warn'],
+      ['Failed', 'err'],
+    ]);
+  });
+});
+
+describe('the tree and the sidebar point at one folder', () => {
+  let side: ReturnType<typeof mount> | null = null;
+
+  afterEach(() => {
+    if (side) unmount(side);
+    side = null;
+  });
+
+  const sideItem = (label: string) =>
+    Array.from(document.body.querySelectorAll<HTMLButtonElement>('aside nav button.item')).find(
+      (button) => button.getAttribute('aria-label')?.startsWith(`${label},`),
+    ) as HTMLButtonElement;
+
+  it('shows the folder chosen here as the current one in the sidebar, and the other way round', () => {
+    route.route = 'folders';
+    const sideTarget = newTarget();
+    side = mount(Sidebar, { target: sideTarget, props: { onpalette: () => {} } });
+    mountPage();
+    click(treeItem('Europe'));
+    flushSync();
+    expect(sideItem('Production / Europe').getAttribute('aria-current')).toBe('page');
+    expect(treeItem('Europe').getAttribute('aria-current')).toBe('true');
+
+    // A folder of the sidebar selects it on this page (it does not leave for Hosts).
+    click(sideItem('Sandbox'));
+    flushSync();
+    expect(route.route).toBe('folders');
+    expect(hosts.folderSelection).toBe('sand');
+    expect(treeItem('Sandbox').getAttribute('aria-current')).toBe('true');
+    expect(sideItem('Sandbox').getAttribute('aria-current')).toBe('page');
+    expect(sideItem('Production / Europe').getAttribute('aria-current')).toBeNull();
+    route.route = 'hosts';
+  });
+
+  it('gives a form for a new folder way to the folder the sidebar chose', () => {
+    route.route = 'folders';
+    const sideTarget = newTarget();
+    side = mount(Sidebar, { target: sideTarget, props: { onpalette: () => {} } });
+    mountPage();
+    click(findButton(target, 'New folder'));
+    expect(target.querySelector('aside.insp')?.textContent).toContain('New folder');
+    click(sideItem('Sandbox'));
+    flushSync();
+    expect(target.querySelector('aside.insp')?.getAttribute('aria-label')).toBe('Edit folder');
+    route.route = 'hosts';
+  });
+
+  it('away from the Folders page, the sidebar still shows a folder’s hosts', () => {
+    route.route = 'sessions';
+    const sideTarget = newTarget();
+    side = mount(Sidebar, { target: sideTarget, props: { onpalette: () => {} } });
+    click(sideItem('Sandbox'));
+    flushSync();
+    expect(route.route).toBe('hosts');
+    expect(hosts.folderFilter).toBe('sand');
+    hosts.folderFilter = '';
+    route.route = 'hosts';
+  });
+});
+
 describe('the tree keeps its selection in view', () => {
   it('scrolls the selected folder into view, on opening and on a new choice', async () => {
     const scrolled: string[] = [];
@@ -266,38 +372,57 @@ describe('the tree keeps its selection in view', () => {
 });
 
 describe('moving hosts', () => {
-  it('moves a host with the Move menu, and says where', async () => {
+  it('has one way to move a host: choose it where it is going', async () => {
     mountPage();
     click(treeItem('Sandbox'));
-    const select = target.querySelector<HTMLSelectElement>(
-      'select[aria-label="Move staging to another folder"]',
+    // No second mechanism: no Move menu on a row, no list of examples.
+    expect(target.querySelector('select[aria-label^="Move "]')).toBeNull();
+    expect(target.querySelector('#available-label')).toBeNull();
+    expect(target.textContent).not.toContain('examples');
+    expect(target.querySelector('.pick-list')).toBeNull();
+
+    // Choose hosts opens the searchable list; "Move here" moves one and says where.
+    click(findButton(target, 'Choose hosts'));
+    expect(target.querySelector('#available-label')?.textContent).toBe('Hosts in other folders');
+    type(
+      target.querySelector('input[aria-label="Search hosts to move"]') as HTMLInputElement,
+      'atl',
     );
-    expect(select).not.toBeNull();
-    // The folder it is in cannot be chosen again.
-    const current = Array.from(select?.options ?? []).find((option) => option.value === 'sand');
-    expect(current?.disabled).toBe(true);
-    type(select as HTMLSelectElement, 'eu');
+    expect(Array.from(target.querySelectorAll('.pick-name')).map((el) => el.textContent)).toEqual([
+      'atlas',
+    ]);
+    click(target.querySelector('button[aria-label="Move atlas here"]') as HTMLElement);
     await vi.waitFor(() => expect(callsOf('host_save')).toHaveLength(1));
-    expect((callsOf('host_save')[0].args?.host as Host).group_id).toBe('eu');
+    expect((callsOf('host_save')[0].args?.host as Host).group_id).toBe('sand');
     await vi.waitFor(() =>
-      expect(noticeText(notices.visible.at(-1))).toBe('Host moved. staging · Production / Europe'),
+      expect(noticeText(notices.visible.at(-1))).toBe('Host moved. atlas · Sandbox'),
     );
     // The tree follows.
     await vi.waitFor(() =>
-      expect(treeItem('Europe').querySelector('.count')?.textContent).toBe('2'),
+      expect(treeItem('Sandbox').querySelector('.count')?.textContent).toBe('3'),
     );
-    expect(treeItem('Sandbox').querySelector('.count')?.textContent).toBe('1');
+    expect(treeItem('Europe').querySelector('.count')?.textContent).toBe('0');
   });
 
-  it('takes a host out of its folder', async () => {
+  it('says the one-folder rule once, in one sentence, where the move is made', () => {
     mountPage();
-    click(treeItem('Sandbox'));
-    type(
-      target.querySelector<HTMLSelectElement>(
-        'select[aria-label="Move build to another folder"]',
-      ) as HTMLSelectElement,
-      '__none__',
+    click(treeItem('Europe'));
+    const text = target.textContent ?? '';
+    expect(text.match(/exactly one folder/g)).toHaveLength(1);
+    expect(text).toContain('A host lives in exactly one folder: choosing one moves it here.');
+    expect(text).not.toContain('navigation, not copies');
+    expect(text).not.toContain('credentials and active sessions are not changed');
+    click(treeItem('Unfiled'));
+    expect(target.textContent).toContain(
+      'A host lives in exactly one folder: choosing one takes it out of its folder.',
     );
+  });
+
+  it('takes a host out of its folder, from Unfiled', async () => {
+    mountPage();
+    click(treeItem('Unfiled'));
+    click(findButton(target, 'Choose hosts'));
+    click(target.querySelector('button[aria-label="Move build here"]') as HTMLElement);
     await vi.waitFor(() => expect(callsOf('host_save')).toHaveLength(1));
     expect((callsOf('host_save')[0].args?.host as Host).group_id).toBeNull();
     await vi.waitFor(() =>
@@ -308,10 +433,9 @@ describe('moving hosts', () => {
   it('offers a host from another folder with "Move here" after "Choose hosts"', async () => {
     mountPage();
     click(treeItem('Europe'));
-    // The examples first, the full searchable list on request.
-    expect(target.querySelector('#available-label')?.textContent).toContain('examples');
+    // The list is there when asked for, not before.
+    expect(target.querySelector('#available-label')).toBeNull();
     click(findButton(target, 'Choose hosts'));
-    expect(target.querySelector('#available-label')?.textContent).not.toContain('examples');
     type(
       target.querySelector('input[aria-label="Search hosts to move"]') as HTMLInputElement,
       'arch',
@@ -325,17 +449,13 @@ describe('moving hosts', () => {
 
   it('reports a store that refuses the move', async () => {
     mountPage();
-    click(treeItem('Sandbox'));
+    click(treeItem('Europe'));
+    click(findButton(target, 'Choose hosts'));
     failures.set('host_save', 'the store is read-only');
-    type(
-      target.querySelector<HTMLSelectElement>(
-        'select[aria-label="Move staging to another folder"]',
-      ) as HTMLSelectElement,
-      'eu',
-    );
+    click(target.querySelector('button[aria-label="Move archive here"]') as HTMLElement);
     await vi.waitFor(() => expect(notices.visible.at(-1)?.kind).toBe('error'));
     expect(noticeText(notices.visible.at(-1))).toContain('the store is read-only');
-    expect(treeItem('Sandbox').querySelector('.count')?.textContent).toBe('2');
+    expect(treeItem('Europe').querySelector('.count')?.textContent).toBe('1');
   });
 
   it('has no "Choose hosts" for "All hosts": there is no "here"', () => {
@@ -359,9 +479,11 @@ describe('the edit rail and the cycle guard', () => {
       ['edge', true],
       ['sand', false],
     ]);
-    expect(target.querySelector('aside.insp')?.textContent).toContain(
-      'cannot be its own parent or be moved into one of its descendants',
-    );
+    // One sentence for the rule, under the field it is about.
+    const text = target.querySelector('aside.insp')?.textContent ?? '';
+    expect(text).toContain('A folder cannot go inside itself or one of its subfolders.');
+    expect(text).not.toContain('Or choose No parent');
+    expect(text).not.toContain('cannot be its own parent');
   });
 
   it('refuses a forced illegal parent in the page, without asking the backend', async () => {

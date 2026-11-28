@@ -3,7 +3,8 @@ import {
   bindText,
   execFieldsOf,
   exposedForwards,
-  forwardFootLine,
+  forwardCount,
+  forwardWord,
   forwardLine,
   forwardRows,
   forwardsSummary,
@@ -188,13 +189,64 @@ describe('the summary of the forwards of a session', () => {
 
   it('says what failed, and what needs approval, before it counts', () => {
     const failed = rows([{ state: 'failed', id: 2, kind: 'local', reason: 'in use' }]);
-    expect(forwardsSummary(failed)).toEqual({ tone: 'bad', label: '1 of 3 failed' });
-    expect(forwardsSummary(rows([], true))).toEqual({ tone: 'warn', label: '1 needs approval' });
+    // The noun is always there: a number alone does not say what it counts.
+    expect(forwardsSummary(failed)).toEqual({ tone: 'bad', label: '1 of 3 forwards failed' });
+    expect(forwardsSummary(rows([], true))).toEqual({
+      tone: 'warn',
+      label: '1 forward needs approval',
+    });
   });
 
-  it('writes the first forward and how many more, for the pane footer', () => {
-    expect(forwardFootLine([])).toBe('');
-    expect(forwardFootLine(rows([]))).toBe('L 127.0.0.1:8080 → db:5432 +2');
-    expect(forwardFootLine(rows([]).slice(0, 1))).toBe('L 127.0.0.1:8080 → db:5432');
+  it('does not say "of" when every forward failed', () => {
+    const one = forwardRows(
+      host({ forwards: [forward()] }),
+      [{ state: 'failed', id: 0, kind: 'local', reason: 'in use' }],
+      false,
+    );
+    expect(forwardsSummary(one).label).toBe('1 forward failed');
+    const two = forwardRows(
+      host({ forwards: [forward(), forward({ bind_port: 9000 })] }),
+      [
+        { state: 'failed', id: 0, kind: 'local', reason: 'in use' },
+        { state: 'failed', id: 1, kind: 'local', reason: 'in use' },
+      ],
+      false,
+    );
+    expect(forwardsSummary(two).label).toBe('2 forwards failed');
+  });
+
+  it('counts with the noun', () => {
+    expect(forwardCount(1)).toBe('1 forward');
+    expect(forwardCount(4)).toBe('4 forwards');
+  });
+});
+
+describe('the word of one forward in a list', () => {
+  const [row] = forwardRows(host({ forwards: [forward()] }), [], false);
+  const failed = forwardRows(
+    host({ forwards: [forward()] }),
+    [{ state: 'failed', id: 0, kind: 'local', reason: 'address already in use' }],
+    false,
+  )[0];
+  const up = forwardRows(
+    host({ forwards: [forward()] }),
+    [{ state: 'listening', id: 0, kind: 'local', address: '127.0.0.1', port: 8080 }],
+    false,
+  )[0];
+
+  it('says Not running when no session of the host is up, whatever was reported', () => {
+    for (const each of [row, failed, up]) {
+      expect(forwardWord(each, false)).toEqual({ text: 'Not running', tone: 'idle', why: '' });
+    }
+  });
+
+  it('says what the live session reported, with the reason for a failure', () => {
+    expect(forwardWord(up, true)).toEqual({ text: 'Listening', tone: 'live', why: '' });
+    expect(forwardWord(failed, true)).toEqual({
+      text: 'Failed',
+      tone: 'err',
+      why: 'address already in use',
+    });
+    expect(forwardWord(row, true).text).toBe('Starting…');
   });
 });

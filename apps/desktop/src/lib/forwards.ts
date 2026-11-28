@@ -142,32 +142,68 @@ export type ForwardsTone = 'bad' | 'warn' | 'ok' | 'wait';
 
 export interface ForwardsSummary {
   tone: ForwardsTone;
-  /** `2 forwards`, `1 of 2 failed`, `1 needs approval`. */
+  /** `4 forwards`, `1 of 4 forwards failed`, `1 forward needs approval`: the noun is always there. */
   label: string;
 }
 
-/** The state of the whole set of forwards of a session (the toolbar chip). */
+/** `1 forward`, `4 forwards`. */
+export function forwardCount(count: number): string {
+  return `${count} ${count === 1 ? 'forward' : 'forwards'}`;
+}
+
+/** The state of the whole set of forwards of a session (the toolbar chip, the inspector). */
 export function forwardsSummary(rows: readonly ForwardRow[]): ForwardsSummary {
   const failed = rows.filter((row) => row.status.state === 'failed').length;
   const blocked = rows.filter((row) => row.status.state === 'blocked').length;
   const up = rows.filter((row) => row.status.state === 'listening').length;
-  if (failed > 0) return { tone: 'bad', label: `${failed} of ${rows.length} failed` };
+  if (failed > 0) {
+    return {
+      tone: 'bad',
+      label:
+        failed === rows.length
+          ? `${forwardCount(failed)} failed`
+          : `${failed} of ${forwardCount(rows.length)} failed`,
+    };
+  }
   if (blocked > 0) {
-    return { tone: 'warn', label: `${blocked} need${blocked === 1 ? 's' : ''} approval` };
+    return {
+      tone: 'warn',
+      label: `${forwardCount(blocked)} ${blocked === 1 ? 'needs' : 'need'} approval`,
+    };
   }
   return {
     tone: up === rows.length ? 'ok' : 'wait',
-    label: `${rows.length} ${rows.length === 1 ? 'forward' : 'forwards'}`,
+    label: forwardCount(rows.length),
   };
 }
 
 /**
- * The forwards in the pane footer, in one line: the first forward as it is
- * written (`L 127.0.0.1:5432 → db:5432`) and how many more there are
- * (`+2`). Empty when the host has none.
+ * What one forward says in a list (the inspector of the Hosts page): the same
+ * words as the session's toolbar menu, from the same rows. `running` is whether
+ * a session of the host is up or coming up; without one nothing is listening and
+ * nothing is starting, and the word says so.
  */
-export function forwardFootLine(rows: readonly ForwardRow[]): string {
-  if (rows.length === 0) return '';
-  const rest = rows.length - 1;
-  return rest > 0 ? `${rows[0].line} +${rest}` : rows[0].line;
+export interface ForwardWord {
+  text: string;
+  tone: 'live' | 'err' | 'warn' | 'idle';
+  /** Why, for a failure or a forward that was left out; empty otherwise. */
+  why: string;
+}
+
+export function forwardWord(row: ForwardRow, running: boolean): ForwardWord {
+  if (!running) return { text: 'Not running', tone: 'idle', why: '' };
+  switch (row.status.state) {
+    case 'listening':
+      return { text: 'Listening', tone: 'live', why: '' };
+    case 'failed':
+      return { text: 'Failed', tone: 'err', why: row.status.reason };
+    case 'blocked':
+      return {
+        text: 'Not approved',
+        tone: 'warn',
+        why: 'Left out until you approve the synced settings.',
+      };
+    default:
+      return { text: 'Starting…', tone: 'idle', why: '' };
+  }
 }

@@ -50,6 +50,7 @@ export type NoticeKey =
   | 'hosts.imported'
   | 'hosts.import-failed'
   | 'forward.address-copied'
+  | 'sync.device-id-copied'
   // Folders
   | 'folder.created'
   | 'folder.saved'
@@ -249,6 +250,7 @@ const COPY: Record<NoticeKey, Copy> = {
     title: 'Address copied',
     description: (v) => v.place ?? '',
   },
+  'sync.device-id-copied': { kind: 'success', title: 'Device ID copied' },
 
   'folder.created': { kind: 'success', title: 'Folder created', description: name },
   'folder.saved': { kind: 'success', title: 'Folder saved', description: name },

@@ -173,6 +173,8 @@ export class SessionStore {
    * question, and a wrong one must never reach the credential store.
    */
   #pendingPassphrases = new Map<string, { hostId: string; value: string }>();
+  /** The connection (session id and when it became ready) whose forwards were asked for, by pane. */
+  #infoAsked = new Map<string, string>();
 
   /** True in a window opened for a moved session. */
   get isSessionWindow(): boolean {
@@ -929,6 +931,30 @@ export class SessionStore {
       ...(target.forwards ?? []).filter((entry) => entry.id !== forward.id),
       forward,
     ].sort((a, b) => a.id - b.id);
+  }
+
+  /**
+   * Reads what the backend says about the forwards (and the missing approval)
+   * of the session of a pane that is connected but whose view never attached to
+   * it, so no `forward` update reached the store: the Hosts page shows a session
+   * before the Sessions page is opened. The same `SessionInfo` a view attaching
+   * to the session reads, applied through the same two methods, so the inspector
+   * and the toolbar tell one story. Asked once per connection.
+   */
+  async refreshInfo(pane: Pane): Promise<void> {
+    const target = this.#storedPane(pane);
+    if (!target?.sessionId || target.status.state !== 'ready') return;
+    const key = `${target.sessionId}:${target.connectedAt ?? 0}`;
+    if (this.#infoAsked.get(target.id) === key) return;
+    this.#infoAsked.set(target.id, key);
+    try {
+      const info = (await api.sessionList()).find((entry) => entry.id === target.sessionId);
+      if (!info) return;
+      for (const forward of info.forwards ?? []) this.applyForward(target, forward);
+      if (info.exec_pending) this.markExecPending(target);
+    } catch {
+      // Not readable now: the view that attaches later reads it again.
+    }
   }
 
   /**

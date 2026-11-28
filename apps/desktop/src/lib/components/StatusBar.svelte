@@ -7,7 +7,7 @@
   import { sessions } from '../stores/sessions.svelte';
   import { sync } from '../stores/sync.svelte';
   import { unsaved } from '../stores/unsaved.svelte';
-  import { relativeAge, sessionsContext } from '../terminal/session-view';
+  import { relativeAge } from '../terminal/session-view';
 
   // "Synced 2 min ago" and "Connected 12 min ago" need a clock.
   let now = $state(Date.now());
@@ -46,7 +46,7 @@
 
   /**
    * One honest line about the page you are on, where the page has something to
-   * say: what the session is, what has not been saved.
+   * say: what has not been saved, what could not be read.
    */
   const context = $derived.by(() => {
     switch (route.route) {
@@ -54,7 +54,9 @@
         // "No saved hosts" would be false: they could not be read.
         return hosts.error ? 'Could not read the hosts' : '';
       case 'sessions':
-        return sessionsContext(sessions.tabs, sessions.active, now, hosts.identities);
+        // The tab strip and the sidebar's Live list already say which sessions
+        // there are and how each is doing; the bar keeps the count and the sync.
+        return '';
       case 'host-edit':
         // The editor says honestly that nothing is applied until it is saved.
         if (unsaved.dirty) return 'Unsaved changes · No connection settings have been applied';
