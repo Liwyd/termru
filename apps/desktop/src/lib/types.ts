@@ -436,3 +436,67 @@ export interface ConflictView {
   local: unknown | null;
   remote: unknown | null;
 }
+
+// ---------------------------------------------------------------------------
+// Files (SFTP), mirrors of `termru_ssh::sftp` and `state/sftp.rs`
+
+/** What a remote entry is. */
+export type EntryKind = 'file' | 'dir' | 'symlink' | 'other';
+
+/** One entry of a remote folder. */
+export interface FileEntry {
+  name: string;
+  /** The full POSIX path. */
+  path: string;
+  kind: EntryKind;
+  size: number;
+  /** Seconds since the epoch. */
+  modified: number | null;
+  /** Permission bits (`0o755`). */
+  mode: number | null;
+  /** Where a symlink points, as the link says. */
+  link_target?: string;
+  /** What the link resolves to; absent when it is broken. */
+  link_kind?: EntryKind;
+}
+
+/** A folder and what is in it (`sftp_list`). */
+export interface FileListing {
+  /** The canonical path the server resolved the request to. */
+  path: string;
+  entries: FileEntry[];
+  /** The folder holds more entries than `entries` shows. */
+  truncated: boolean;
+  /** How many entries the folder holds in all. */
+  total: number;
+}
+
+/** What `sftp_delete` reports. */
+export interface FilesDeleted {
+  removed: number;
+}
+
+/** What a transfer sends on its channel; the last one is `done`, `failed` or `cancelled`. */
+export type TransferUpdate =
+  | { kind: 'progress'; done: number; total: number }
+  | { kind: 'done'; bytes: number }
+  | { kind: 'failed'; code: string; message: string }
+  | { kind: 'cancelled' };
+
+/**
+ * The stable names of file failures (`CommandError.code`). `exists` is a
+ * question for the user ("replace it?"), `exists_dir` is not (a folder is
+ * never replaced), the rest are errors.
+ */
+export type FileErrorCode =
+  | 'exists'
+  | 'exists_dir'
+  | 'not_found'
+  | 'permission_denied'
+  | 'not_empty'
+  | 'cancelled'
+  | 'connection_lost'
+  | 'unavailable'
+  | 'invalid_path'
+  | 'local'
+  | 'remote';

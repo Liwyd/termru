@@ -15,6 +15,7 @@
     sshTarget,
   } from '../terminal/session-view';
   import SessionIcon from './SessionIcon.svelte';
+  import FilesPane from './FilesPane.svelte';
   import Terminal from './Terminal.svelte';
   import TerminalSearch from './TerminalSearch.svelte';
   import type { Pane } from '../stores/sessions.svelte';
@@ -65,7 +66,16 @@
     void connectFlow.pick(pane, host);
   }
 
-  const path = $derived(pane.host ? `${pane.title} · ${shellLabel(pane)}` : 'empty pane');
+  /** The pane shows the files of its session; the terminal keeps running under them. */
+  const filesOpen = $derived(pane.host !== null && pane.view === 'files');
+
+  const path = $derived(
+    pane.host
+      ? filesOpen
+        ? `${pane.title} · files`
+        : `${pane.title} · ${shellLabel(pane)}`
+      : 'empty pane',
+  );
   /** Where the session is: the tooltip of the header (`user@host:22 · Folder`). */
   const where = $derived.by(() => {
     const host = pane.host;
@@ -121,7 +131,7 @@
 >
   <header class="head">
     <span class="path" title={where}>{path}</span>
-    {#if size}<span class="size" class:recent={sizeShown}>{size}</span>{/if}
+    {#if size && !filesOpen}<span class="size" class:recent={sizeShown}>{size}</span>{/if}
     {#if !single}
       {#if pane.host}
         <button
@@ -149,10 +159,19 @@
   <div class="body">
     {#if pane.host}
       {#key pane.id}
-        <Terminal {pane} {focused} />
+        <!-- Behind the files the terminal stays mounted (its session and its
+             scrollback go on) but takes no keys and is not read out. -->
+        <div class="layer" inert={filesOpen}>
+          <Terminal {pane} {focused} />
+        </div>
       {/key}
-      {#if terminalUi.isSearchOpen(pane.id)}
+      {#if terminalUi.isSearchOpen(pane.id) && !filesOpen}
         <TerminalSearch paneId={pane.id} />
+      {/if}
+      {#if filesOpen}
+        <div class="files-layer">
+          <FilesPane {pane} {focused} />
+        </div>
       {/if}
     {:else}
       <div class="empty">
@@ -314,6 +333,20 @@
     flex: 1;
     min-height: 0;
     position: relative;
+  }
+
+  .layer {
+    height: 100%;
+    min-height: 0;
+  }
+
+  /* The files cover the terminal completely, up to the pane's own header and
+     footer. */
+  .files-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    background: var(--termru-terminal);
   }
 
   .foot {

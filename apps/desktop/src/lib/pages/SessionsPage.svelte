@@ -1,5 +1,6 @@
 <script lang="ts">
   import CloseConfirm from '../components/CloseConfirm.svelte';
+  import FilePrompts from '../components/FilePrompts.svelte';
   import PasteConfirm from '../components/PasteConfirm.svelte';
   import PopMenu from '../components/PopMenu.svelte';
   import SessionIcon from '../components/SessionIcon.svelte';
@@ -12,6 +13,7 @@
   import { route } from '../stores/route.svelte';
   import { sessions } from '../stores/sessions.svelte';
   import { startNewSession } from '../stores/new-session';
+  import { filePrompts } from '../stores/file-prompts.svelte';
   import { terminalUi } from '../stores/terminal-ui.svelte';
   import {
     runTerminalAction,
@@ -36,6 +38,8 @@
 
   // Leaving the page leaves no menu or find bar behind.
   $effect(() => () => terminalUi.resetTransient());
+  // ...and no question about a file waits for an answer nobody can give.
+  $effect(() => () => filePrompts.cancelAll());
 
   const menu = $derived(terminalUi.menu);
   const menuEntries = $derived(menu ? terminalMenuEntries(menu.paneId, menu.link) : []);
@@ -120,6 +124,7 @@
 
 <CloseConfirm />
 <PasteConfirm />
+<FilePrompts />
 
 <style>
   .page {

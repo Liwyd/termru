@@ -85,7 +85,10 @@ A suite whose prerequisite is missing must print a loud `SKIPPED:` line — it
 must never pass silently as if the scenario had been exercised.
 
 The SSH integration suite starts a private `sshd` per test on a high port
-with its own host key; no root and no system configuration are needed. The
+with its own host key; no root and no system configuration are needed. Its SFTP
+section (`sftp_*` tests) starts the server with `Subsystem sftp internal-sftp`,
+so it needs nothing beyond `sshd` either, and it drives the real files of the
+temporary directory it runs in. The
 cloud server tests create a throwaway database per test and drop it
 afterwards.
 

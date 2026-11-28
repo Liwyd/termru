@@ -22,6 +22,7 @@
 |---|---|---|---|---|
 | `tauri` | 2.12 | Apache-2.0 / MIT | Desktop shell (window management, IPC, webview) | Stable 2.x on purpose; 3.0 is alpha |
 | `russh` | 0.65 | Apache-2.0 | SSH transport (we do not shell out to OpenSSH) | Pure Rust; gives us full control of the host-key UX |
+| `russh-sftp` | 4.0 | Apache-2.0 | The SFTP client of the file pane (`termru-ssh::sftp`) | A protocol layer over a byte stream; reviewed below |
 | `ssh-key` / `rsa` | 0.7.0-rc.12 / 0.10.0 | Apache-2.0 / MIT | RSA host-key and user-key support inside `russh` | `rsa` 0.10.0 carries the constant-time fix for RUSTSEC-2023-0071 (resolved, see below) |
 | `rusqlite` | 0.41 | MIT | Local persistence (bundled SQLite via `libsqlite3-sys` 0.39) | WAL mode, `0600` file permissions |
 | `chrono` | 0.4 | MIT / Apache-2.0 | Timestamps in the core types, the store, the cloud server (`tokio-postgres`) and the desktop app | **RUSTSEC-2026-0543** (unmaintained) — accepted, see below |
@@ -34,6 +35,43 @@
 | `async-trait` | 0.1 | MIT / Apache-2.0 | Object-safe async traits (`HostKeyPrompt`) | |
 | `base64` | 0.22 | MIT / Apache-2.0 | Terminal payload encoding over IPC | |
 | `uuid` | 1.x | MIT / Apache-2.0 | Typed identifiers | |
+
+### SFTP: `russh-sftp` (added 2026-11-28, Phase 6a)
+
+The file pane needs an SFTP v3 client. Writing one means writing a packet
+codec for 20-odd message types and the pipelining of reads and writes that
+makes transfers fast; `russh-sftp` is that, and it is the SFTP crate of the
+`russh` family we already depend on.
+
+| | |
+|---|---|
+| Version | `4.0.0` (2026-11-21), pinned by `Cargo.lock`; requirement `"4.0"` |
+| Licence | Apache-2.0 (allowed by `deny.toml`) |
+| Source | `github.com/AspectUnk/russh-sftp`, one maintainer (AspectUnk), 30 releases since 2022 (the last four in 2026: 2.4.0, 3.0.0, 3.0.1, 4.0.0), no open issues, last commit 2026-11-21; about 5.4 million downloads |
+| Why this version | `4.0.0` is the first release whose own examples and tests build against `russh` 0.65 (it lists `russh ^0.65.1` as a **dev**-dependency). The crate does not depend on `russh` at all: it takes any `AsyncRead + AsyncWrite` stream, so the version match is about the examples, not about types |
+| Features | none (`async-trait` and `raw-string` are off). Without `raw-string` a file name that is not valid UTF-8 is read lossily: such a name is shown with a replacement character and cannot be addressed (see `docs/limitations.md`) |
+| What it can do to us | It parses what the server sends. A hostile server can send malformed packets: the crate bounds a packet at 256 KiB (`Config::max_packet_len`), answers a bad one with an error and ends its own session, and uses no `unsafe` that we call. It never opens a connection, never sees a credential and never touches `known_hosts`: it is handed the channel of a session that was already authenticated and host-key-checked |
+| Caveat | The release is a week old and the maintainer is one person. Mitigations: the lock file pins the version, Dependabot proposes updates, and the sshd integration suite (`tests/sshd.rs`, SFTP section) exercises list, upload, download, rename, delete, mkdir, cancellation and a server without SFTP against a real OpenSSH server on every CI run |
+
+**What it added to the tree** (`Cargo.lock`, eight packages; every licence is in
+the `deny.toml` allow-list):
+
+| Crate | Version | Licence | Used for |
+|---|---|---|---|
+| `russh-sftp` | 4.0.0 | Apache-2.0 | the SFTP client |
+| `dashmap` | 6.2.1 | MIT | the table of requests in flight |
+| `hashbrown` | 0.14.5 | MIT OR Apache-2.0 | `dashmap`'s map (a second `hashbrown`, next to the one `std`-adjacent crates use: `multiple-versions` is `warn`) |
+| `jiff` (+ `jiff-core`, `jiff-static`) | 1.0.3 / 1.0.2 / 1.0.3 | Unlicense OR MIT | timestamps of the SFTP attributes |
+| `serde_bytes` | 0.11.19 | MIT OR Apache-2.0 | byte strings in the packet codec |
+| `gloo-timers` | 0.4.1 | MIT OR Apache-2.0 | in the lock file for `wasm32` only; not compiled on any target we build |
+
+`log`, `js-sys`, `web-sys` and the `wasm-bindgen*` crates were moved to newer
+compatible patch versions by the same `cargo` run (`log` 0.4.35 is what the
+new crates require); the `wasm-bindgen*` ones are `wasm32` only.
+
+`jiff` is also the crate the chrono advisory below proposes to migrate to; it
+being in the tree already is a small point in favour of that plan, not a
+commitment.
 
 ### Known advisories
 
@@ -94,7 +132,7 @@ distributable under Apache-2.0 without copyleft obligations.
 | `vitest` | 5.0 | MIT | Frontend tests |
 | `jsdom` | latest | MIT | DOM environment for the UI contract test |
 | `prettier` (+ `prettier-plugin-svelte`) | 3.9 | MIT | Formatting |
-| `@tauri-apps/plugin-dialog` | 2.8 | MIT / Apache-2.0 | Native file picker for key files |
+| `@tauri-apps/plugin-dialog` | 2.8 | MIT / Apache-2.0 | Native file pickers: key files, the files to upload (`open`), the destination of a download (`save`; the capability gained `dialog:allow-save`) |
 | `@tauri-apps/plugin-opener` | 2.7 | MIT / Apache-2.0 | Opens a link from terminal output (scoped to http, https and mailto by the capability) |
 
 `npm audit` reports **0 vulnerabilities** at the time of writing.

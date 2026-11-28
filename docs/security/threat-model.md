@@ -194,6 +194,40 @@ expose a port the next time the host is opened.
   address).
 * Values of the environment are synced in plain text: no place for secrets.
 
+### 3.8a The files of a session (SFTP)
+
+The file pane gives the webview commands that read and write files on a
+server and on this computer (`sftp_*`).
+
+* **No new trust decision.** SFTP runs on a channel of the connection the
+  session already has, so it inherits the verified host key, the authentication
+  and the jump route; nothing in `sftp.rs` dials, authenticates or reads
+  `known_hosts` (ADR 0002, amendment 2026-11-28). A host whose key changed is
+  refused before a session exists, so it has no files either.
+* **Names and sizes come from the server and are text.** They are rendered as
+  text (never as markup), shown in `Copy path` and in notices only through the
+  facade's cleaning (control and bidirectional characters out, length capped).
+  A name with a slash or NUL cannot be created or renamed to (the same check on
+  both sides); a server that lists a hostile name still cannot make the pane
+  write outside the folder it was asked about, because the pane never joins a
+  server-given name onto a **local** path: a download goes where the user chose
+  in the native save dialog.
+* **Local paths come from the user's own gestures** (the native pickers, a drop
+  on the window) and must be absolute; an upload reads one regular file (a folder
+  or a device is refused) and a download writes a hidden sibling of the chosen
+  file and renames it, replacing an existing file only when the window said so
+  (the save dialog asks first). The capability grants `dialog:allow-open` and
+  `dialog:allow-save`, no file-system plugin: a compromised webview could ask the
+  backend to upload any file the user can read (as it could ask for any command
+  of 3.4), which is why the paths are not accepted from the server.
+* **Nothing is replaced or deleted silently.** `overwrite` and `recursive` are
+  parameters the window sets only after a question; a folder is never replaced;
+  the root cannot be deleted; a recursive delete does not follow links, stops at
+  64 levels and at 200 000 entries.
+* **Bounded.** A packet is at most 256 KiB, a transfer holds one 256 KiB buffer,
+  a listing returns at most 10 000 entries, at most three files of a batch move
+  at once.
+
 ### 3.9 Cloud sync (not implemented yet)
 
 When the sync server exists, its surface (authentication, per-user
@@ -220,6 +254,7 @@ planned.
 | CI actions referenced by tag, not by SHA | Low | Pin before the release pipeline is enabled |
 | No code signing of release artifacts | Medium | Documented as a trust limitation; to be addressed in Phase 12 |
 | A synced startup command, agent flag, environment or exposed forward acts on every device | High | Per-device approval of the exact values (hash), unapproved fields are left out of the connection (3.8) |
+| A compromised webview asks the backend to upload a local file or to delete files on a server it has a session to | Medium | Same exposure as every command (3.4): minimal capabilities, CSP, text-only rendering; the paths are the user's own (pickers, drop), `overwrite` and `recursive` are explicit (3.8a) |
 | Single instance not enforced (two processes may share the database) | Low | SQLite WAL tolerates it; a single-instance plugin is planned |
 
 ## 6. Reporting a vulnerability

@@ -534,3 +534,194 @@ describe('the adapter (Toasts.svelte)', () => {
 function readSource(path: string): string {
   return readFileSync(new URL(path, import.meta.url), 'utf8');
 }
+
+describe('transfers in progress', () => {
+  const transfer = (id: string, values: Record<string, unknown> = {}) =>
+    notify({
+      key: 'files.uploading',
+      entityId: id,
+      values: { name: 'report.pdf', bytesDone: 0, bytesTotal: 12 * 1024 * 1024, ...values },
+      action: 'cancel-transfer',
+    });
+
+  it('keeps a transfer out of the queue of notices: it is its own list', () => {
+    transfer('t1');
+    expect(notices.visible).toHaveLength(0);
+    expect(notices.transfers).toHaveLength(1);
+    // The two slots of the notices are still free for what happens meanwhile.
+    notify({ key: 'link.copied' });
+    notify({ key: 'clipboard.copy-failed' });
+    expect(notices.visible).toHaveLength(MAX_VISIBLE);
+    expect(notices.transfers).toHaveLength(1);
+  });
+
+  it('says what moves and how far, from the numbers it is given', () => {
+    transfer('t1', { bytesDone: 3 * 1024 * 1024 });
+    const [shown] = notices.transfers;
+    expect(shown.title).toBe('Uploading');
+    expect(shown.description).toBe('report.pdf · 3 MB of 12 MB');
+    expect(shown.percent).toBe(25);
+    expect(shown.done).toBe(3 * 1024 * 1024);
+    expect(shown.total).toBe(12 * 1024 * 1024);
+    expect(shown.action).toEqual({ id: 'cancel-transfer', label: 'Cancel' });
+  });
+
+  it('follows the transfer as it goes, on the same notice', () => {
+    const handle = transfer('t1');
+    handle.update({ bytesDone: 6 * 1024 * 1024, bytesTotal: 12 * 1024 * 1024 });
+    handle.update({ bytesDone: 12 * 1024 * 1024 });
+    expect(notices.transfers).toHaveLength(1);
+    expect(notices.transfers[0].percent).toBe(100);
+    expect(notices.transfers[0].description).toBe('report.pdf · 12 MB of 12 MB');
+  });
+
+  it('is the same notice for the same transfer', () => {
+    const first = transfer('t1');
+    const again = transfer('t1', { bytesDone: 1024 });
+    expect(again.id).toBe(first.id);
+    expect(notices.transfers).toHaveLength(1);
+    expect(transfer('t2').id).not.toBe(first.id);
+    expect(notices.transfers).toHaveLength(2);
+  });
+
+  it('has no percentage while the total is not known', () => {
+    transfer('t1', { bytesTotal: 0, bytesDone: 2048 });
+    expect(notices.transfers[0].percent).toBe(0);
+    expect(notices.transfers[0].total).toBe(0);
+    expect(notices.transfers[0].description).toBe('report.pdf · 2 KB');
+  });
+
+  it('never times out, and leaves when its owner says so', () => {
+    const handle = transfer('t1');
+    vi.advanceTimersByTime(ROUTINE_MS + FAILURE_MS + 1000);
+    expect(notices.transfers).toHaveLength(1);
+    handle.dismiss();
+    expect(notices.transfers[0].leaving).toBe(true);
+    vi.advanceTimersByTime(EXIT_MS);
+    expect(notices.transfers).toHaveLength(0);
+    // A transfer that is gone ignores what arrives late.
+    handle.update({ bytesDone: 1 });
+    expect(notices.transfers).toHaveLength(0);
+  });
+
+  it('shows even when routine notices are off', () => {
+    prefs.prefs = { ...prefs.prefs, routine_notices: false };
+    transfer('t1');
+    expect(notices.transfers).toHaveLength(1);
+  });
+
+  it('runs the button with the transfer it belongs to, and stays until the transfer ends', () => {
+    const cancelled: (string | undefined)[] = [];
+    notices.setActions({ 'cancel-transfer': (entity) => cancelled.push(entity) });
+    const handle = transfer('t7');
+    notices.runAction(handle.id);
+    expect(cancelled).toEqual(['t7']);
+    expect(notices.transfers).toHaveLength(1);
+    expect(notices.transfers[0].leaving).toBe(false);
+  });
+
+  it('merges a handler into the others without replacing them', () => {
+    const seen: string[] = [];
+    notices.setActions({ 'retry-sync': () => seen.push('retry') });
+    notices.addAction('cancel-transfer', () => seen.push('cancel'));
+    const handle = transfer('t1');
+    notices.runAction(handle.id);
+    const retry = notify({ key: 'sync.failed', action: 'retry-sync' });
+    notices.runAction(retry.id);
+    expect(seen).toEqual(['cancel', 'retry']);
+  });
+
+  it('cleans what goes into the sentence like any other notice', () => {
+    transfer('t1', { name: 'evil‮.pdf\n', bytesTotal: Number.POSITIVE_INFINITY });
+    expect(notices.transfers[0].description).not.toMatch(/[‮\n]/);
+    expect(notices.transfers[0].total).toBe(0);
+  });
+
+  it('is cleared with everything else', () => {
+    transfer('t1');
+    notices.reset();
+    expect(notices.transfers).toHaveLength(0);
+  });
+});
+
+describe('the notices of the files', () => {
+  it('says what happened to a file in words of its own', () => {
+    notify({ key: 'files.uploaded', values: { name: 'a.txt', place: '/home/ops' } });
+    expect(notices.visible[0].title).toBe('Uploaded');
+    expect(notices.visible[0].description).toBe('a.txt · /home/ops');
+    notices.reset();
+    notify({ key: 'files.uploaded-many', values: { count: 3, place: '/srv' } });
+    expect(notices.visible[0].description).toBe('3 files · /srv');
+    notices.reset();
+    notify({
+      key: 'files.transfer-failed',
+      values: { name: 'a.txt', detail: 'Permission denied' },
+    });
+    expect(notices.visible[0].kind).toBe('error');
+    expect(notices.visible[0].description).toBe('a.txt · Permission denied');
+    notices.reset();
+    notify({ key: 'files.folder-unsupported', values: { count: 2 } });
+    expect(notices.visible[0].title).toBe('Folders are not transferred yet');
+    expect(notices.visible[0].description).toBe(
+      '2 folders skipped. Upload and download work on files.',
+    );
+  });
+
+  it('has a kind for each: a failure is an error, a skipped folder a warning', () => {
+    expect(kindOf('files.transfer-failed')).toBe('error');
+    expect(kindOf('files.delete-failed')).toBe('error');
+    expect(kindOf('files.folder-unsupported')).toBe('warning');
+    expect(kindOf('files.transfer-cancelled')).toBe('info');
+    expect(kindOf('files.path-copied')).toBe('success');
+  });
+});
+
+describe('the transfers in the adapter', () => {
+  let target: HTMLElement;
+  let component: ReturnType<typeof mount> | null = null;
+
+  afterEach(() => {
+    if (component) unmount(component);
+    component = null;
+    document.body.replaceChildren();
+  });
+
+  it('draws a bar and a Cancel for each, away from the notices', () => {
+    target = newTarget();
+    component = mount(Toasts, { target });
+    notify({
+      key: 'files.downloading',
+      entityId: 't1',
+      values: { name: 'big.iso', bytesDone: 512, bytesTotal: 1024 },
+      action: 'cancel-transfer',
+    });
+    flushSync();
+    const region = target.querySelector('section[aria-label="Transfers"]');
+    expect(region).not.toBeNull();
+    const item = region?.querySelector<HTMLElement>('.transfer');
+    expect(item?.querySelector('.title')?.textContent).toBe('Downloading');
+    expect(item?.querySelector('.description')?.textContent).toBe('big.iso · 512 B of 1 KB');
+    const bar = item?.querySelector<HTMLElement>('[role="progressbar"]');
+    expect(bar?.getAttribute('aria-valuenow')).toBe('50');
+    expect(bar?.getAttribute('aria-valuemax')).toBe('100');
+    expect(bar?.querySelector<HTMLElement>('.fill')?.style.transform).toBe('scaleX(0.5)');
+    // Not a live region: a bar that moves ten times a second is not read out.
+    expect(item?.getAttribute('role')).toBe('group');
+    expect(target.querySelectorAll('section[aria-label="Notices"] .notice')).toHaveLength(0);
+
+    const cancelled: (string | undefined)[] = [];
+    notices.setActions({ 'cancel-transfer': (entity) => cancelled.push(entity) });
+    click(item?.querySelector('button.cancel') as HTMLElement);
+    expect(cancelled).toEqual(['t1']);
+  });
+
+  it('draws a bar without a value while the size is not known', () => {
+    target = newTarget();
+    component = mount(Toasts, { target });
+    notify({ key: 'files.uploading', entityId: 't1', values: { name: 'x', bytesTotal: 0 } });
+    flushSync();
+    const bar = target.querySelector<HTMLElement>('.transfer [role="progressbar"]');
+    expect(bar?.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar?.classList.contains('indeterminate')).toBe(true);
+  });
+});

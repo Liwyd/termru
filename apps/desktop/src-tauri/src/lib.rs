@@ -15,7 +15,7 @@ pub use app_error::CommandError;
 pub use state::sessions::spawn_connection;
 pub use state::{
     AppState, AuthPrompts, ForwardUpdate, HostKeyPrompts, SessionInfo, SessionManager,
-    SessionStatusDto, SessionUpdate,
+    SessionStatusDto, SessionUpdate, SftpManager, TransferUpdate,
 };
 
 pub fn run() {
@@ -117,6 +117,14 @@ fn build() -> tauri::Result<tauri::App> {
             commands::sessions::session_detach,
             commands::sessions::host_key_prompt_resolve,
             commands::sessions::auth_prompt_resolve,
+            commands::sftp::sftp_list,
+            commands::sftp::sftp_stat,
+            commands::sftp::sftp_mkdir,
+            commands::sftp::sftp_rename,
+            commands::sftp::sftp_delete,
+            commands::sftp::sftp_upload,
+            commands::sftp::sftp_download,
+            commands::sftp::sftp_cancel,
             commands::layout::layout_save,
             commands::layout::layout_load,
             commands::windows::window_open_session,

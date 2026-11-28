@@ -165,6 +165,7 @@ describe('the terminal context menu', () => {
       'Select all',
       'Clear scrollback',
       'Find…',
+      'Open files',
       'Split right',
       'Split down',
     ]);
@@ -1020,21 +1021,20 @@ describe('the toolbar', () => {
       `[role="toolbar"] [aria-label^="${label}"]`,
     ) as HTMLButtonElement;
 
-  it('has the tools of the session: split right and down, duplicate, detach, more', () => {
+  it('has the tools of the session: files, split right and down, duplicate, detach, more', () => {
     openTab('web-1');
     mountPage();
     const names = Array.from(
       document.querySelectorAll<HTMLElement>('[role="toolbar"] > button'),
     ).map((tool) => tool.getAttribute('aria-label'));
     expect(names).toEqual([
+      'Files',
       'Split right, new pane to the right',
       'Split down, new pane below',
       'Duplicate',
       'Detach',
       'More',
     ]);
-    // No file browser exists yet: no button pretends to be one.
-    expect(document.querySelector('[role="toolbar"] [aria-label*="Files"]')).toBeNull();
   });
 
   it('Split down puts a pane below, Split right to the right', () => {
@@ -1066,6 +1066,7 @@ describe('the toolbar', () => {
     await Promise.resolve();
     expect(menu()?.getAttribute('aria-label')).toBe('More session actions');
     expect(items()).toEqual([
+      'Open files',
       'Reconnect',
       'Find in terminal',
       'Clear scrollback',
@@ -1082,7 +1083,7 @@ describe('the toolbar', () => {
     expect(item('Reconnect').title).toBe('The session is connected');
     expect(more.getAttribute('aria-expanded')).toBe('true');
     // Opened by a key: the first entry that can be chosen has the focus.
-    expect(document.activeElement).toBe(item('Find in terminal'));
+    expect(document.activeElement).toBe(item('Open files'));
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     flushSync();
@@ -1224,5 +1225,141 @@ describe('panes in a narrow window', () => {
     flushSync();
     expect(stage.querySelector('.split')?.classList.contains('rows')).toBe(true);
     unmount(view);
+  });
+});
+
+describe('the files of a session in its pane', () => {
+  const LISTING = {
+    path: '/home/deploy',
+    entries: [
+      {
+        name: 'app.log',
+        path: '/home/deploy/app.log',
+        kind: 'file',
+        size: 2048,
+        modified: 1_764_000_000,
+        mode: 0o644,
+      },
+    ],
+    truncated: false,
+    total: 1,
+  };
+
+  const filesButton = () =>
+    document.querySelector<HTMLButtonElement>(
+      '[role="toolbar"][aria-label="Session"] [aria-label="Files"]',
+    ) as HTMLButtonElement;
+  const filesPane = () => document.querySelector('[data-files-pane]');
+  /** The terminal's layer: inert while the files are in front of it. */
+  const terminalLayer = () => document.querySelector<HTMLElement>('.layer');
+  /** The terminal that mounts starts its connection; the backend then says ready again. */
+  const mountConnected = async (pane: Pane, sessionId = 's1'): Promise<void> => {
+    mountPage();
+    await settle();
+    ready(pane, sessionId);
+  };
+  const settle = async (): Promise<void> => {
+    for (let round = 0; round < 6; round += 1) {
+      await Promise.resolve();
+      flushSync();
+    }
+  };
+
+  beforeEach(() => {
+    answers.set('sftp_list', LISTING);
+  });
+
+  it('opens from the toolbar button, keeps the terminal behind it, and goes back', async () => {
+    const { pane } = openTab('web-1');
+    await mountConnected(pane);
+    expect(filesPane()).toBeNull();
+    expect(filesButton().getAttribute('aria-pressed')).toBe('false');
+    click(filesButton());
+    await settle();
+    expect(filesPane()).not.toBeNull();
+    expect(sessions.paneById(pane.id)?.view).toBe('files');
+    expect(callsOf('sftp_list')[0].args).toEqual({ sessionId: 's1', path: '' });
+    expect(filesButton().getAttribute('aria-pressed')).toBe('true');
+    expect(filesButton().title).toBe('Show the terminal');
+    // The terminal is still mounted (its session goes on), but takes no keys.
+    expect(terminalLayer()?.inert).toBe(true);
+    expect(getTerminal(pane.id)).toBeDefined();
+    // The pane header says what it shows, and the grid size is not shown for a terminal that is not.
+    expect(document.querySelector('.pane .path')?.textContent).toBe('web-1 · files');
+
+    click(document.querySelector('[aria-label="Show the terminal"]') as HTMLElement);
+    await settle();
+    expect(filesPane()).toBeNull();
+    expect(terminalLayer()?.inert).toBe(false);
+    expect(sessions.paneById(pane.id)?.view).toBe('terminal');
+  });
+
+  it('opens from the More menu, which then offers the way back', async () => {
+    const { pane } = openTab('web-1');
+    await mountConnected(pane);
+    click(document.querySelector('[aria-label="More"]') as HTMLElement);
+    await settle();
+    click(item('Open files'));
+    await settle();
+    expect(filesPane()).not.toBeNull();
+    click(document.querySelector('[aria-label="More"]') as HTMLElement);
+    await settle();
+    expect(items()[0]).toBe('Show the terminal');
+  });
+
+  it('opens from the terminal context menu', async () => {
+    const { pane } = openTab('web-1');
+    await mountConnected(pane);
+    rightClick(pane);
+    await settle();
+    click(item('Open files'));
+    await settle();
+    expect(filesPane()).not.toBeNull();
+  });
+
+  it('is not offered for a session that is not connected, and says why', async () => {
+    openTab('web-1', { state: 'connecting' });
+    mountPage();
+    expect(filesButton().getAttribute('aria-disabled')).toBe('true');
+    expect(filesButton().title).toBe('Files needs a connected session');
+    click(filesButton());
+    await settle();
+    expect(filesPane()).toBeNull();
+    expect(callsOf('sftp_list')).toHaveLength(0);
+  });
+
+  it('keeps the files of each pane of a split apart', async () => {
+    const { pane, tab } = openTab('web-1');
+    sessions.splitActive('columns');
+    flushSync();
+    const second = tab.panes[1];
+    await sessions.connectPane(second, host('web-2'));
+    ready(second, 's2');
+    sessions.focusPane(pane);
+    flushSync();
+    mountPage();
+    await settle();
+    ready(pane);
+    ready(second, 's2');
+    click(filesButton());
+    await settle();
+    expect(document.querySelectorAll('[data-files-pane]')).toHaveLength(1);
+    expect(filesPane()?.getAttribute('data-files-pane')).toBe(pane.id);
+    // The other pane is still its terminal.
+    expect(sessions.paneById(second.id)?.view ?? 'terminal').toBe('terminal');
+  });
+
+  it('forgets the files of a pane that is closed', async () => {
+    const { pane, tab } = openTab('web-1');
+    sessions.splitActive('columns');
+    flushSync();
+    await mountConnected(pane);
+    sessions.setView(pane, 'files');
+    await settle();
+    answers.set('session_close', null);
+    await sessions.closePane(pane);
+    await settle();
+    expect(document.querySelector(`[data-files-pane="${pane.id}"]`)).toBeNull();
+    expect(tab.panes).toHaveLength(1);
   });
 });

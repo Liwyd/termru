@@ -68,6 +68,7 @@ use crate::jump::{Progress, TargetExtras, close_all};
 use crate::known_hosts::{Evaluation, KnownHosts};
 use crate::reconnect::ReconnectPolicy;
 use crate::replay::ReplayRing;
+use crate::sftp::{SftpClient, SftpError};
 
 pub const DEFAULT_KEEPALIVE_MAX: usize = 3;
 const REPLAY_CHUNK: usize = 32 * 1024;
@@ -202,6 +203,9 @@ enum SessionCommand {
     Replay(oneshot::Sender<Vec<u8>>),
     /// The session is announced as ready: start its port forwards.
     StartForwards,
+    /// Opens the SFTP subsystem on a new channel of the connection. The
+    /// work runs in its own task: the actor never waits for the server.
+    OpenSftp(oneshot::Sender<Result<SftpClient, SftpError>>),
     Close,
 }
 
@@ -468,6 +472,31 @@ impl Session {
             .await
             .map_err(|_| SshError::SessionClosing)?;
         rx.await.map_err(|_| SshError::SessionClosing)
+    }
+
+    /// Opens SFTP on this session's own connection: a new channel, no new
+    /// connection, login or host-key question — the session already did all
+    /// of that, through its jump hosts if it has any. The client works until
+    /// the session ends; after a reconnect, ask again.
+    pub async fn open_sftp(&self) -> Result<SftpClient, SftpError> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd
+            .send(SessionCommand::OpenSftp(tx))
+            .await
+            .map_err(|_| SftpError::from(SshError::SessionClosing))?;
+        rx.await
+            .map_err(|_| SftpError::from(SshError::SessionClosing))?
+    }
+
+    /// True when `other` is a handle to the same connection (a clone), not
+    /// to a later one the app opened after a reconnect.
+    pub fn same_connection(&self, other: &Session) -> bool {
+        self.cmd.same_channel(&other.cmd)
+    }
+
+    /// True once the session's actor has ended: no channel can be opened.
+    pub fn is_closed(&self) -> bool {
+        self.cmd.is_closed()
     }
 
     /// Graceful local close: EOF + channel close + disconnect. Does not wait
@@ -1047,6 +1076,12 @@ impl Actor {
                 }
                 Tick::Command(Some(SessionCommand::Attach(consumer))) => self.attach(consumer),
                 Tick::Command(Some(SessionCommand::StartForwards)) => self.start_forwards(),
+                Tick::Command(Some(SessionCommand::OpenSftp(reply))) => {
+                    let handle = self.handle.clone();
+                    tokio::spawn(async move {
+                        let _ = reply.send(crate::sftp::open_subsystem(&handle).await);
+                    });
+                }
                 Tick::Forward(Some(status)) => self.queue(SessionEvent::Forward(status)),
                 // The actor holds a sender itself: the channel never ends
                 // while it runs.

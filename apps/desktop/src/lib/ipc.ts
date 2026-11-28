@@ -3,6 +3,9 @@ import type { Channel } from './ipc-backend';
 import type {
   AppInfo,
   ConflictView,
+  FileEntry,
+  FileListing,
+  FilesDeleted,
   GeneratedIdentity,
   Group,
   Host,
@@ -23,6 +26,7 @@ import type {
   SshConfigPreview,
   SyncOutcome,
   SyncStatus,
+  TransferUpdate,
   WorkspaceDoc,
 } from './types';
 
@@ -126,6 +130,44 @@ export const api = {
    */
   authPromptResolve: (id: string, answers: string[] | null) =>
     invoke<boolean>('auth_prompt_resolve', { id, answers }),
+
+  /**
+   * Files of a session (SFTP), on the connection the session already has.
+   * `path` is a POSIX path; an empty one (or `~`) is the home folder. A
+   * failure carries a `code` next to its `message` (see `FileErrorCode`).
+   */
+  sftpList: (sessionId: string, path: string) =>
+    invoke<FileListing>('sftp_list', { sessionId, path }),
+  sftpStat: (sessionId: string, path: string) =>
+    invoke<FileEntry>('sftp_stat', { sessionId, path }),
+  sftpMkdir: (sessionId: string, path: string) => invoke<void>('sftp_mkdir', { sessionId, path }),
+  /** Rejects with `code: 'exists'` when `to` is taken and `overwrite` is off. */
+  sftpRename: (sessionId: string, from: string, to: string, overwrite = false) =>
+    invoke<void>('sftp_rename', { sessionId, from, to, overwrite }),
+  /** A folder with entries needs `recursive` (the caller asks first). */
+  sftpDelete: (sessionId: string, path: string, recursive = false) =>
+    invoke<FilesDeleted>('sftp_delete', { sessionId, path, recursive }),
+  /**
+   * Starts uploading a local file; resolves to the transfer id at once and
+   * reports on `channel` until `done`, `failed` or `cancelled`. Rejects with
+   * `code: 'exists'` when the target is there and `overwrite` is off.
+   */
+  sftpUpload: (
+    sessionId: string,
+    localPath: string,
+    remotePath: string,
+    overwrite: boolean,
+    channel: Channel<TransferUpdate>,
+  ) => invoke<string>('sftp_upload', { sessionId, localPath, remotePath, overwrite, channel }),
+  sftpDownload: (
+    sessionId: string,
+    remotePath: string,
+    localPath: string,
+    overwrite: boolean,
+    channel: Channel<TransferUpdate>,
+  ) => invoke<string>('sftp_download', { sessionId, remotePath, localPath, overwrite, channel }),
+  /** Stops a transfer; false when it is not running any more. */
+  sftpCancel: (transferId: string) => invoke<boolean>('sftp_cancel', { transferId }),
 
   layoutSave: (doc: WorkspaceDoc) => invoke<void>('layout_save', { doc }),
   layoutLoad: () => invoke<WorkspaceDoc | null>('layout_load'),

@@ -257,6 +257,10 @@
       run: runCommand,
       connect: (host) => void connectFlow.request(host),
       openRunning: openHost,
+      showFiles: (pane) => {
+        route.go('sessions');
+        sessions.toggleFiles(pane);
+      },
       setTheme: (theme: ThemePreference) => void updatePrefs({ ...prefs.prefs, theme }),
     });
     // "New tab" asks for a host: the palette with the hosts only, all of them in the list.

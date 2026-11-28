@@ -14,7 +14,8 @@ DIST="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/apps/desktop/dist}"
 [[ -d "$DIST" ]] || { echo "check-no-mock: no build output at $DIST (run: npm run build)" >&2; exit 1; }
 
 patterns=(
-  'mock-ipc' 'mock-session' 'mockCommands'
+  'mock-ipc' 'mock-files' 'mock-session' 'mockCommands'
+  'MockFs' 'termru-mock-drop' 'site-backup.zip' 'old-release'
   'atlas-prod' 'relay-edge' 'staging-api' 'build-runner'
   'work-ed25519' 'build-ed25519'
   'database is locked (mock error)' 'a6b8d21'
@@ -31,11 +32,11 @@ done
 while IFS= read -r map; do
   if node -e '
     const map = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    process.exit((map.sources ?? []).some((source) => source.includes("/dev/mock-ipc")) ? 1 : 0);
+    process.exit((map.sources ?? []).some((source) => /\/dev\/mock-(ipc|files)/.test(source)) ? 1 : 0);
   ' "$map"; then
     :
   else
-    echo "check-no-mock: $map lists mock-ipc as a source" >&2
+    echo "check-no-mock: $map lists a mock module as a source" >&2
     status=1
   fi
 done < <(find "$DIST" -name '*.map')

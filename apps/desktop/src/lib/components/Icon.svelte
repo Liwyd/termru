@@ -35,7 +35,12 @@
     | 'panel-right'
     | 'import'
     | 'sort'
-    | 'arrow-left';
+    | 'arrow-left'
+    | 'arrow-up'
+    | 'upload'
+    | 'file'
+    | 'link'
+    | 'edit';
 
   const PATHS: Record<IconName, string> = {
     folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
@@ -71,6 +76,11 @@
       'M5.5 4.5h13a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2zM14.5 4.5v15',
     import: 'M12 4v10M8 10.5l4 4 4-4M5 19h14',
     'arrow-left': 'M19 12H5M11 6l-6 6 6 6',
+    'arrow-up': 'M12 19V5M6 11l6-6 6 6',
+    upload: 'M12 15V4M8 8l4-4 4 4M5 19h14',
+    file: 'M7 3.5h6.5L18 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM13.5 3.5V8H18',
+    link: 'M10 14a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1M14 10a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1',
+    edit: 'M4 20l1-4L16.5 4.5a1.5 1.5 0 0 1 2 0l1 1a1.5 1.5 0 0 1 0 2L8 19zM14.5 6.5l3 3',
     sort: 'M8 5v14M4.5 15.5 8 19l3.5-3.5M16 19V5M12.5 8.5 16 5l3.5 3.5',
   };
 

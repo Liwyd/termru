@@ -2,11 +2,13 @@ mod auth_prompts;
 mod host_keys;
 mod prompts;
 pub(crate) mod sessions;
+pub(crate) mod sftp;
 
 pub use auth_prompts::AuthPrompts;
 pub(crate) use auth_prompts::ENGINE_PROMPT_TIMEOUT;
 pub use host_keys::HostKeyPrompts;
 pub use sessions::{ForwardUpdate, SessionInfo, SessionManager, SessionStatusDto, SessionUpdate};
+pub use sftp::{Direction, SftpManager, TransferRequest, TransferUpdate};
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -64,6 +66,8 @@ impl termru_ssh::AuthPrompt for HopPrompt {
 pub struct AppState {
     pub store: Arc<Store>,
     pub sessions: Arc<SessionManager>,
+    /// The file pane's SFTP channels and transfers, per session.
+    pub sftp: Arc<SftpManager>,
     pub host_keys: Arc<HostKeyPrompts>,
     pub auth_prompts: Arc<AuthPrompts>,
     pub known_hosts_path: PathBuf,
@@ -100,18 +104,22 @@ impl AppState {
         let sync_scheduler =
             crate::sync::scheduler::spawn(sync.clone(), crate::sync::scheduler::DEFAULT_INTERVAL);
         let sessions = Arc::new(SessionManager::new());
+        let sftp = Arc::new(SftpManager::new());
         let directory: Arc<dyn SessionDirectory> = sessions.clone();
         let emitter: Arc<dyn PromptEmitter> = Arc::new(TauriEmitter { app: handle });
         let host_keys = Arc::new(HostKeyPrompts::new(directory.clone(), emitter.clone()));
         let auth_prompts = Arc::new(AuthPrompts::new(directory, emitter));
         // A question belongs to its session: when the session goes, so does
         // the question (and the dialog that shows it).
+        // The same goes for what the file pane has open on the session.
         {
             let host_keys = host_keys.clone();
             let auth_prompts = auth_prompts.clone();
+            let sftp = sftp.clone();
             sessions.set_end_hook(Arc::new(move |session_id| {
                 host_keys.cancel_session(session_id);
                 auth_prompts.cancel_session(session_id);
+                sftp.end_session(session_id);
             }));
         }
         Self {
@@ -125,6 +133,7 @@ impl AppState {
             sync_scheduler,
             store,
             sessions,
+            sftp,
             host_keys,
             auth_prompts,
         }

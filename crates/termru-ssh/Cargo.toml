@@ -12,6 +12,10 @@ authors.workspace = true
 termru-core.workspace = true
 serde.workspace = true
 russh = { version = "0.65", default-features = false, features = ["flate2", "ring", "rsa"] }
+# SFTP client for the file pane. It only needs a byte stream (the channel of
+# the existing SSH connection), so it never opens a connection of its own;
+# `russh` is a dev-dependency of the crate, not a dependency.
+russh-sftp = "4.0"
 tokio.workspace = true
 async-trait = "0.1"
 futures-util = "0.3"

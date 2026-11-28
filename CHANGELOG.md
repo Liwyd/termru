@@ -9,6 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* **Files (SFTP)**, Phase 6a. A session's files open in its pane (toolbar
+  **Files** button, **Open files** in the More menu and in the terminal's
+  context menu, and **Open files for <host>** in the command palette); the
+  terminal keeps running behind them and **Terminal** goes back. The pane has
+  a breadcrumb path (click it, or Ctrl+L, to type one), a borderless list
+  (folders first; name, size and modified in Geist Mono; links show where they
+  point, a broken one says so), a toolbar (Upload, New folder, Download,
+  Refresh), a context menu (Download, Rename, Copy path, Delete) and the
+  states of a folder: loading, empty, and failed with its own words for *no
+  access*, *not there*, *connection lost* and *no SFTP on this server*, each
+  with the way out. Keyboard: arrows, Home/End, Page Up/Down, Enter opens a
+  folder, Backspace goes up, F2 renames, Delete deletes after asking,
+  Ctrl+Shift+N makes a folder, F5 refreshes, letters jump to a name, the Menu
+  key opens the menu. Files dropped from the system on the pane are uploaded
+  to the folder shown (or to the folder row they land on).
+  * It uses **the connection the session already has**: one more channel on it,
+    so the login, the jump hosts and the verified host key are the session's and
+    nothing is asked again (`Session::open_sftp`; tested against OpenSSH, also
+    through a jump host). After a reconnect the pane reads the folder again.
+  * Transfers **stream** (256 KiB at a time, never the whole file in memory),
+    write to a hidden `.termru-<id>.part` file that replaces the target when
+    complete (a cancelled or failed transfer leaves nothing under the real
+    name), and report about ten times a second. Each one is a **persistent
+    progress notice with Cancel** through the notify facade (its own list at the
+    bottom right, not counted in the two notice slots, a bar that is not a live
+    region); a batch of files moves three at a time and ends in one summary.
+  * **Nothing is replaced without a question.** A file that is in the way
+    (upload, rename) asks Replace / Skip / Stop; a folder is never replaced; a
+    delete asks, and a folder with entries asks again before everything in it
+    goes (`sftp_delete` takes `recursive` only after that).
+  * Commands: `sftp_list`, `sftp_stat`, `sftp_mkdir`, `sftp_rename`,
+    `sftp_delete`, `sftp_upload`, `sftp_download`, `sftp_cancel`. A failed
+    command carries a stable `code` next to its message (`exists`,
+    `exists_dir`, `not_found`, `permission_denied`, `not_empty`, `is_folder`,
+    `connection_lost`, `unavailable`, ...); other commands' errors are unchanged.
+  * New dependency **`russh-sftp` 4.0** (Apache-2.0) and the `dialog:allow-save`
+    capability (the destination of a download); review in
+    `docs/security/dependency-review.md`. Known limits (files only, one
+    selection, no resume) in `docs/limitations.md`.
+  * Dev mock: `?mock&demo#sessions&files` opens the pane on a fake `/home/ops`
+    (`&files=denied|empty|transfer|conflict|many` start it in a state).
+
 * Host editor sections for data model v2 (ADR 0010): **Jump hosts** (an ordered
   picker of the other hosts, reorder and remove, the route `you → gateway →
   bastion → app` with the first hop's own jump hosts, and the cycle, missing

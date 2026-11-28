@@ -773,6 +773,13 @@ impl SessionManager {
         Ok(())
     }
 
+    /// The engine session of `id` while it is connected (`None` while it
+    /// connects or reconnects, and for an id nobody knows). The file pane
+    /// opens its SFTP channel on it.
+    pub fn engine_session(&self, id: &str) -> Option<Session> {
+        self.lock().get(id).and_then(|entry| entry.session.clone())
+    }
+
     fn live_session(&self, id: &str) -> Result<Session, CommandError> {
         let guard = self.lock();
         let entry = guard

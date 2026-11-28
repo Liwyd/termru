@@ -20,6 +20,7 @@ export type TerminalActionId =
   | 'select-all'
   | 'clear'
   | 'find'
+  | 'files'
   | 'split-right'
   | 'split-down'
   | 'open-link'
@@ -34,6 +35,8 @@ export function chord(pc: string, mac: string): string {
 export function terminalMenuEntries(paneId: string, link: string | null): MenuEntry[] {
   const handle = getTerminal(paneId);
   const hasSelection = handle ? handle.term.hasSelection() : false;
+  const pane = sessions.paneById(paneId);
+  const canOpenFiles = pane ? sessions.canOpenFiles(pane) : false;
   const overrides = prefs.prefs.keybindings;
   const entries: MenuEntry[] = [];
   if (link) {
@@ -56,10 +59,16 @@ export function terminalMenuEntries(paneId: string, link: string | null): MenuEn
     { id: 'clear', label: 'Clear scrollback', separatorBefore: true },
     { id: 'find', label: 'Find…', hint: chord('Ctrl+Shift+F', '⌘F') },
     {
+      id: 'files',
+      label: 'Open files',
+      disabled: !canOpenFiles,
+      reason: 'Files need a connected session',
+      separatorBefore: true,
+    },
+    {
       id: 'split-right',
       label: 'Split right',
       hint: acceleratorLabel(acceleratorFor('pane.splitRight', overrides)),
-      separatorBefore: true,
     },
     {
       id: 'split-down',
@@ -127,6 +136,9 @@ export async function runTerminalAction(
       return;
     case 'find':
       terminalUi.openSearch(paneId);
+      return;
+    case 'files':
+      if (pane) sessions.setView(pane, 'files');
       return;
     case 'split-right':
     case 'split-down':

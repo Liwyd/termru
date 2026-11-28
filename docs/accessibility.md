@@ -13,7 +13,9 @@ screen reader meets it) in jsdom and runs axe-core 4.14 over it with the tags
 It covers:
 
 - every route: Hosts (loaded, with sessions running, empty, failed to load),
-  Sessions (a live tab, nothing open), the host editor (new, editing, with
+  Sessions (a live tab, nothing open, the files of a session: the list, an
+  empty folder, each failure, loading, a session that is not connected, a name
+  being typed), the host editor (new, editing, with
   errors showing), Folders (loaded, empty, a folder selected, the new-folder
   form), Identities (loaded, empty, the new-identity forms), Sync (signed out,
   with form errors, signed in with a conflict), Preferences (and with a custom
@@ -22,7 +24,8 @@ It covers:
   dialog, the host key question (unknown and changed), the sign-in question
   (keyboard-interactive and passphrase), the close-session question, the
   multi-line paste question, the command palette, the restore-defaults
-  question, notices;
+  question, notices, the questions of the files (delete, replace), the menu of
+  a file and the transfers in progress;
 - form errors: in every form (host editor, Sync sign-in, Preferences, Folders,
   Identities, the passphrase retry) each control that reports an error has
   `aria-invalid="true"` and an `aria-describedby` that points at the text that
@@ -126,7 +129,7 @@ Unfiled) is chosen in the sidebar.
 
 Order: the open sessions (each: its name, then its close button), New session,
 the toolbar (the synced-settings notice when there is one, the forwards chip,
-Split right, Split down, Duplicate, Detach, More), the panes (each: its header
+Files, Split right, Split down, Duplicate, Detach, More), the panes (each: its header
 buttons, the terminal, its footer with Reconnect when the session is over).
 The tabs, the new-session button and the toolbar are one row.
 
@@ -142,6 +145,35 @@ The tabs, the new-session button and the toolbar are one row.
 | Find in terminal | `Ctrl+Shift+F` in the terminal | Enter next, `Shift+Enter` previous, Escape closes and returns to the terminal |
 | Paste | `Ctrl+Shift+V` | A paste of several lines asks first |
 | Empty pane | Tab | Search hosts for this pane, then a host's button |
+| Files | the Files button of the toolbar, More, the terminal menu or the palette ("Open files for <host>") | The pane shows the files of the session; the terminal behind it is `inert` (no keys, not read out). `aria-pressed` on the toolbar button says which one is shown; **Terminal** in the files toolbar goes back |
+
+#### The files of a session
+
+The list is a `grid` (a header row and one `row` per entry) that holds the
+focus; the selected row is its `aria-activedescendant` and `aria-selected`, and
+a row is read as `name, kind, size, modified …, points to …`. Order: Terminal,
+the path (its crumbs, then Type a path), Parent folder, Upload, New folder,
+Download, Refresh, then the list.
+
+| Key | Does |
+|---|---|
+| Up, Down, Page Up, Page Down, Home, End | Move the selection |
+| Letters | Jump to the next name that starts with what was typed (resets after 0.7 s) |
+| Enter | Open the selected folder (or the folder a link points to); a file does nothing |
+| Backspace, `Alt+Up` | Parent folder |
+| F2 | Rename in place (the name without its extension is selected; Enter renames, Escape cancels; a name that is taken or not allowed is said under the field, `aria-invalid` and `aria-describedby`) |
+| Delete | Ask, then delete; a folder with entries asks a second time before everything in it goes |
+| `Ctrl+Shift+N` (`⌘⇧N`) | New folder in the folder shown. Inside the list this key belongs to the pane: it does not open "Add host" |
+| `Ctrl+L` (`⌘L`) | Type a path (Enter goes, Escape stays) |
+| F5 | Read the folder again |
+| Menu key, `Shift+F10` | The menu of the selected entry (Download, Rename, Copy path, Delete); on no entry, of the folder |
+
+The state of a folder is text, not only colour: the loading skeleton has a
+status line, the empty folder and each failure have a title and a sentence,
+a failure is `role="alert"`. A transfer in progress is a labelled group with a
+native `<progress>` and a Cancel button, in its own region (**Transfers**); it
+is not a live region, so the bar is not read out ten times a second, and what
+the transfer came to is a notice like any other.
 
 ### Host editor
 

@@ -125,3 +125,25 @@ this is how the transport carries it.
   host refuses them.
 * **Read-only known_hosts** (`KnownHosts::with_readonly`). See ADR 0010 for the
   rules; the writable file stays the only one that is written.
+
+## Amendment 2026-11-28: SFTP on the connection of the session
+
+The file pane (Phase 6a) does not connect to anything. `Session::open_sftp`
+sends the session's actor a command; the actor — which owns the `Handle` of the
+target's connection, the same one the forwards open their channels on — spawns a
+task that opens one more `session` channel, requests the `sftp` subsystem,
+waits for the server's yes or no (a refusal is `SftpError::Unavailable`, not a
+protocol that never starts) and hands the channel's byte stream to
+`russh-sftp`. Everything the session had already settled is therefore the
+files' as well: the authentication, the jump route and, above all, the host key
+that `check_server_key` accepted. There is no code path in `sftp.rs` that dials,
+authenticates or reads `known_hosts`; `tests/sshd.rs` asserts one login and one
+host-key question for a session and its files, also through a jump host.
+
+The app keeps one `SftpClient` per session (`state/sftp.rs`), tagged with the
+connection it was opened on (`Session::same_connection`): after a reconnect the
+tag no longer matches and the next call opens a new channel; a call that finds
+the channel dead drops it and, if it is safe to repeat (list, stat), repeats it
+once. A session that ends cancels its transfers (`SessionManager`'s end hook).
+Transfers run in the background and report on the window's channel; a window
+that cannot be reached any more cancels them.

@@ -36,6 +36,46 @@
   }
 </script>
 
+<!-- The transfers in progress: a bar and a Cancel each, below the notices and
+     above the status bar. They are not live regions (a bar that changes ten
+     times a second must not be read out); the bar carries the numbers. -->
+<section class="transfers" aria-label="Transfers">
+  {#each notices.transfers as transfer (transfer.id)}
+    <div
+      class="transfer"
+      class:leaving={transfer.leaving}
+      role="group"
+      aria-label={`${transfer.title}: ${transfer.description}`}
+      data-notice-key={transfer.key}
+      use:enter
+    >
+      <div class="transfer-text">
+        <p class="title">{transfer.title}</p>
+        <p class="description" title={transfer.description}>{transfer.description}</p>
+      </div>
+      {#if transfer.action}
+        <button type="button" class="cancel" onclick={() => notices.runAction(transfer.id)}>
+          {transfer.action.label}
+        </button>
+      {/if}
+      <div
+        class="bar"
+        class:indeterminate={transfer.total <= 0}
+        role="progressbar"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={transfer.total > 0 ? transfer.percent : undefined}
+        aria-label={`${transfer.title} ${transfer.description}`}
+      >
+        <span
+          class="fill"
+          style:transform={`scaleX(${transfer.total > 0 ? transfer.percent / 100 : 0.3})`}
+        ></span>
+      </div>
+    </div>
+  {/each}
+</section>
+
 <section class="viewport" aria-label="Notices">
   {#each notices.visible as notice (notice.id)}
     <div
@@ -88,6 +128,108 @@
     width: min(20rem, calc(100vw - 2 * var(--termru-space-24)));
     /* The strip never blocks the page under it; only a notice takes clicks. */
     pointer-events: none;
+  }
+
+  /* The transfers sit at the bottom right, above the status bar, so a
+     failure at the top is never covered by a bar that is only informing. */
+  .transfers {
+    position: fixed;
+    right: var(--termru-space-24);
+    bottom: calc(var(--termru-status-h) + var(--termru-space-12));
+    z-index: 89;
+    display: flex;
+    flex-direction: column;
+    gap: var(--termru-space-8);
+    width: min(28rem, calc(100vw - 2 * var(--termru-space-24)));
+    pointer-events: none;
+  }
+
+  .transfer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--termru-space-12);
+    row-gap: var(--termru-space-8);
+    padding: var(--termru-space-12);
+    border: var(--termru-border-w) solid var(--termru-border);
+    border-radius: var(--termru-radius-pane);
+    background: var(--termru-raised);
+    color: var(--termru-text);
+    box-shadow: var(--termru-shadow-float);
+    pointer-events: auto;
+    opacity: 0;
+    transform: translateY(calc(var(--notice-shift) * -1));
+    transition:
+      opacity var(--motion-structure) var(--ease-out),
+      transform var(--motion-structure) var(--ease-out);
+  }
+
+  .transfer:global(.shown) {
+    opacity: 1;
+    transform: none;
+  }
+
+  .transfer:global(.still) {
+    transition: none;
+  }
+
+  .transfer.leaving {
+    opacity: 0;
+    transform: translateY(calc(var(--notice-shift) * -1));
+    pointer-events: none;
+    transition:
+      opacity var(--motion-context) var(--ease-out),
+      transform var(--motion-context) var(--ease-out);
+  }
+
+  .transfer-text {
+    min-width: 0;
+  }
+
+  .transfer .description {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--termru-font-mono);
+    font-size: var(--termru-text-meta-size);
+    line-height: var(--termru-text-meta-lh);
+  }
+
+  .cancel {
+    min-height: 28px;
+    padding: 0 var(--termru-space-10);
+    border-radius: var(--termru-radius-sm);
+    background: var(--termru-raised-2);
+    font-size: var(--termru-text-secondary-size);
+  }
+
+  /* The bar: a 3 px line in the accent; the track is the hairline. */
+  .bar {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 3px;
+    border: none;
+    border-radius: 2px;
+    background: var(--termru-border);
+    overflow: hidden;
+  }
+
+  .fill {
+    display: block;
+    height: 100%;
+    background: var(--termru-accent);
+    transform-origin: left center;
+    transition: transform var(--motion-fast) linear;
+  }
+
+  .indeterminate .fill {
+    opacity: 0.6;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    button.cancel:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--termru-text) 12%, var(--termru-raised-2));
+    }
   }
 
   .notice {

@@ -26,6 +26,10 @@ export const channels: { cmd: string; channel: ChannelFake }[] = [];
 
 export class ChannelFake<T = unknown> {
   onmessage: (update: T) => void = () => {};
+
+  constructor(onmessage?: (update: T) => void) {
+    if (onmessage) this.onmessage = onmessage;
+  }
 }
 
 export { ChannelFake as Channel };

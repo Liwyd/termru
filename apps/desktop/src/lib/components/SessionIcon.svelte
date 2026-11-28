@@ -19,6 +19,7 @@
     | 'search'
     | 'more'
     | 'forward'
+    | 'files'
     | 'alert';
 
   let { name, size = 16 }: { name: IconName; size?: number } = $props();
@@ -80,6 +81,10 @@
   {:else if name === 'forward'}
     <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8" />
     <path d="M13.5 10.5h-10M6 8l-2.5 2.5L6 13" />
+  {:else if name === 'files'}
+    <path
+      d="M2 4.8A1.3 1.3 0 0 1 3.3 3.5h2.7l1.4 1.5h5.3A1.3 1.3 0 0 1 14 6.3v5.9a1.3 1.3 0 0 1-1.3 1.3H3.3A1.3 1.3 0 0 1 2 12.2z"
+    />
   {:else if name === 'alert'}
     <path d="M8 2.2 14 12.8H2z" />
     <path d="M8 6.5v2.8M8 11.1v.1" />

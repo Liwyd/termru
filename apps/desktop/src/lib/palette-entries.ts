@@ -10,7 +10,7 @@ import { intents } from './stores/intents.svelte';
 import type { PaletteEntry } from './stores/palette.svelte';
 import { prefs } from './stores/prefs.svelte';
 import { route } from './stores/route.svelte';
-import { sessions } from './stores/sessions.svelte';
+import { sessions, type Pane } from './stores/sessions.svelte';
 import { sync } from './stores/sync.svelte';
 import type { Host, ThemePreference } from './types';
 
@@ -22,6 +22,8 @@ export interface PaletteDeps {
   connect: (host: Host) => void;
   /** Goes to the session that is already running for a host. */
   openRunning: (host: Host) => void;
+  /** Shows the files of a pane's session (or its terminal again) and goes to the Sessions page. */
+  showFiles: (pane: Pane) => void;
   setTheme: (theme: ThemePreference) => void;
 }
 
@@ -190,6 +192,27 @@ export function buildPaletteEntries(deps: PaletteDeps): PaletteEntry[] {
       add(commandEntry('tab.previous'));
     }
     add(commandEntry('tab.close'));
+  }
+
+  // --- The files of the sessions that are connected -------------------------
+  for (const candidate of sessions.tabs) {
+    for (const each of candidate.panes) {
+      if (!sessions.canOpenFiles(each) || !each.host) continue;
+      const here = candidate.id === sessions.activeId && each.id === sessions.activePane?.id;
+      add({
+        id: `files:${each.id}`,
+        title:
+          each.view === 'files'
+            ? `Show the terminal of ${each.host.name}`
+            : `Open files for ${each.host.name}`,
+        group: 'Session',
+        detail: candidate.panes.length > 1 ? `${candidate.title} · pane` : candidate.title,
+        keywords: 'sftp files browser upload download transfer folder',
+        verb: each.view === 'files' ? 'Show' : 'Open',
+        searchOnly: !here,
+        run: () => deps.showFiles(each),
+      });
+    }
   }
 
   // --- Library and folders -------------------------------------------------

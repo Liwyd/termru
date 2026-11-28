@@ -7,6 +7,7 @@
 //!   allows; see the `auth` module
 //! * OpenSSH-compatible known-hosts verification (TOFU + changed-key refusal)
 //! * interactive PTY channel with resize and bounded replay buffering
+//! * SFTP over the connection of a live session (`sftp`), without a second login
 
 mod auth;
 pub mod config;
@@ -18,6 +19,7 @@ pub mod known_hosts;
 pub mod reconnect;
 pub mod replay;
 pub mod session;
+pub mod sftp;
 pub mod ssh_config;
 
 pub use config::{
@@ -32,3 +34,4 @@ pub use known_hosts::{Evaluation, HostKeyEntry, KnownHosts};
 pub use reconnect::{GiveUpReason, ReconnectDecision, ReconnectPolicy};
 pub use replay::ReplayRing;
 pub use session::{ErrorCategory, Session, SessionEvent, SessionOptions, SessionStatus};
+pub use sftp::{Cancel, EntryKind, Listing, SftpClient, SftpEntry, SftpError};

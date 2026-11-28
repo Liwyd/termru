@@ -33,7 +33,7 @@ This authoritative file tracks the remaining roadmap items and operational rules
 ### Obsidian redesign, part 2: Sessions and overlays
 - [x] Sessions page to the mockup (`~/.claude/plans/obsidian`): tab strip and tools in one 46 px row, forwards and synced-settings chips, split right / down, duplicate, detach, More; 12 px panes, 6 px gaps that are the dividers, 1 px champagne focus line, 34 px header, 28 px footer with the state, Reconnect and the forwards; empty state with the palette chord.
 - [x] Every menu, dialog, notice and the find bar on raised surfaces (12 / 14 px, one shadow), one champagne primary action, danger confirms in the error colour (`danger-fill`), a dialog opened or closed by a key does not animate.
-- [ ] Files / SFTP button of the Sessions toolbar: there is no SFTP yet (the mockup has one).
+- [x] Files / SFTP button of the Sessions toolbar (Phase 6a, below).
 - [ ] Look at the page on a real desktop session (WebKitGTK, WebView2, WKWebView): the rounded clip of the WebGL terminal, the divider bar and the focus line have only been checked in headless Chrome with the DOM renderer (`--disable-3d-apis`).
 
 ### Editor, folders and identities pages (Phase 4b, frames 4 and 5)
@@ -89,7 +89,7 @@ This authoritative file tracks the remaining roadmap items and operational rules
 
 ### Obsidian redesign, part 3: the host editor, Folders, Identities, Sync, Preferences
 - [x] Editor: section index with scroll-spy, grouped fields, the credential status in Sign-in, the approval strip, the connection preview beside the groups, a sticky footer; Folders and Identities with the shared inspector; Sync status panel; Preferences with a section index and the palette's go-to-section intents.
-- [ ] Files / the host key row of the Hosts inspector, and a Files action anywhere: still no SFTP.
+- [ ] Files / the host key row of the Hosts inspector: the pane exists now (Phase 6a), but the inspector still has no **Files** action (it would open the host's session first, then its files) and no host key row.
 - [ ] Editor: the section index follows the scroll by measuring headings (no `IntersectionObserver`): check it on a long page in WebKitGTK, WebView2 and WKWebView.
 - [ ] Identities: the algorithm of every row is read from its key file (one `identity_public_key` per identity, cached); with hundreds of identities that is hundreds of reads at first open (the first 100 rows are read).
 - [x] Folders: the page keeps its own tree (the sidebar's is navigation, this one manages and is the only one when the sidebar is the icon rail), and the two are one selection (review pass, below). Both still offer New folder.
@@ -117,11 +117,22 @@ This authoritative file tracks the remaining roadmap items and operational rules
 - [ ] O2: the Sessions page to the brief (one 46 px row of tabs and tools, rounded panes with 6 px gaps, focused pane outline, find bar, menus, paste and close confirmations). Today it runs on the new tokens with its old layout.
 - [x] O3: the host editor (a section index, sentence-case groups, a sticky footer), Folders and Identities as list plus inspector, Sync as a calm status page, Preferences as grouped rows with a section index; the `section-label` / `wp-label` rule is gone. See the CHANGELOG.
 - [ ] O4: the final pass (the remaining copy, the empty and error states of the five pages at 760 px, the real-webview check).
-- [ ] Hosts inspector: no **Files** action (there is no SFTP) and no **host key** row (no command reads `known_hosts` for one host: add `host_key_info(id)` to show the fingerprint the engine would check).
+- [ ] Hosts inspector: no **Files** action (the pane exists, see Phase 6a; the action would connect first) and no **host key** row (no command reads `known_hosts` for one host: add `host_key_info(id)` to show the fingerprint the engine would check).
 - [ ] The light theme's text colours (`text-3`, `accent-text`, `live-text`, `warn-text`, `err-text`) are darker than the approved light palette so every text pair holds 4.5:1; fills are as approved. Decide whether to keep that or lighten the surfaces.
 - [ ] Look at the sidebar, the rail, the palette and the inspector on a real desktop session (WebKitGTK, WebView2, WKWebView): `@container` queries, `color-mix()` and variable fonts have only been checked in headless Chrome and jsdom.
 - [ ] The sidebar is a list of buttons, not a roving tree: with many folders it is many Tab stops (the folders scroll inside it). An arrow-key roving would make the nav one stop.
 - [ ] A stored terminal font of "IBM Plex Mono" (the old default) is kept; only new installs get Geist Mono at 13 px.
+
+### Files / SFTP (Phase 6a)
+- [x] `russh-sftp` 4.0 behind `termru-ssh::sftp`; SFTP opens a channel on the **connection the session already has** (`Session::open_sftp`: same login, same jump route, same verified host key; no second connection, no new prompt). Commands `sftp_list`, `sftp_stat`, `sftp_mkdir`, `sftp_rename`, `sftp_delete`, `sftp_upload`, `sftp_download`, `sftp_cancel`; transfers stream in 256 KiB chunks through a hidden partial file and report about ten times a second on a channel; nothing is replaced without `overwrite` (`exists` is a question for the UI). Dependency review in `docs/security/dependency-review.md`.
+- [x] The Files pane (toolbar button, More menu, terminal context menu, palette "Open files for <host>"): breadcrumb and typed path, list with sizes and dates, keyboard (arrows, Enter, Backspace, F2, Delete, Ctrl+Shift+N, F5, Ctrl+L, type-ahead), context menu, inline rename and new folder, delete with the second question for a folder that has things in it, overwrite question, drop from the system, progress notices with Cancel, loading / empty / error / offline states. `&files` in the dev mock.
+- [ ] **Upload and download of folders** (recursive, with one progress and a skipped-file report): folders are reported and skipped today.
+- [ ] Multi-select in the list (delete, download and move several at once), and drag and drop **between** folders of the list (move) and out of the window (download).
+- [ ] Resume of an interrupted transfer; a cleanup of `.termru-*.part` files that a killed app can leave behind.
+- [ ] Names that are not valid UTF-8 (`russh-sftp`'s `raw-string` feature) and a folder of more than 10 000 entries (windowing and a filter box).
+- [ ] The Hosts inspector's Files action (connect, then open the pane) and a persisted "start in Files" per host.
+- [x] The SFTP section of `tests/sshd.rs` (7 tests: list, upload, download, rename, delete, mkdir with content checks, conflicts, cancellation, links and a folder without access, no SFTP on the server, a session that ended, a jump host, refused names) ran here against OpenSSH: the whole suite is 67 of 67. `cargo test -p termru-ssh` runs it in CI with the others; no workflow change was needed.
+- [ ] Try the pane in a real window (WebKitGTK drag and drop of files from the system: the position scaling in `onFileDrag` and the folder-row hit test were only exercised with the mock, the save dialog, a 1 GB transfer over a slow link, a server with `MaxSessions 1`); the unit tests of `state/sftp.rs` and `app_error.rs` ran here (`cargo test -p termru-desktop --lib`, 167 passed); an app-layer SFTP test through `SessionManager` (like `tests/sessions_e2e.rs`) is not written.
 
 ### Dependency maintenance
 - [ ] Evaluate migrating `chrono` (RUSTSEC-2026-0543, unmaintained, ignored in `deny.toml`) to `jiff` or `time` before 2027-03-01; keep the stored epoch-ms / RFC 3339 wire formats and the `tokio-postgres` mapping working (see `docs/security/dependency-review.md`).

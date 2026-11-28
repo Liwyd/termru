@@ -47,6 +47,17 @@
  *                    shows one (use with `&demo&v2` on `#sessions`)
  *   &palette[=text]  the command palette opens on start (with `text` typed in)
  *   &import          the "Import from SSH config" dialog opens on start
+ *   &files[=denied|empty|transfer|conflict|many]
+ *                    the files pane (SFTP) opens on startup, on the connected
+ *                    relay-edge session (implies `demo`; use it on `#sessions`):
+ *                    the home folder of a fake `/home/ops` (a symlink to a
+ *                    folder, one to a file, a broken one, a folder that may not
+ *                    be read). `denied`: the pane starts inside that folder (the
+ *                    permission-denied state); `empty`: inside an empty folder;
+ *                    `transfer`: two uploads are running (one stays in progress
+ *                    for a while, with its notice and Cancel); `conflict`: an
+ *                    upload finds a file of the same name (the overwrite
+ *                    question); `many`: a folder with 600 files
  *   &long            the worst realistic data on top of the fixtures: names
  *                    at the 128 character limit, a folder five levels deep with
  *                    long names, long identity names and comments, a 2 000
@@ -61,12 +72,16 @@
 
 import type {
   EventCallback,
+  FileDrop,
   InvokeArgs,
   OpenFileOptions,
+  OpenFilesOptions,
+  SaveFileOptions,
   UnlistenFn,
   WindowHandle,
 } from '../ipc-backend';
 import { execFieldsOf, hasExecFields } from '../forwards';
+import { MOCK_PICKED_FILES, MOCK_RATE, MockFileError, MockFs, mockLocalSize } from './mock-files';
 import { resolveRoute } from '../jump';
 import { isIpv4Literal, isIpv6, isLoopbackBind } from '../validation';
 import type {
@@ -93,6 +108,7 @@ import type {
   SyncStatus,
   Tag,
   ThemePreference,
+  TransferUpdate,
   WorkspaceDoc,
 } from '../types';
 
@@ -137,6 +153,8 @@ export interface MockFlags {
   menu: boolean;
   /** The command palette opens on start, with this text typed (empty: none), or null. */
   palette: string | null;
+  /** The files pane opens on start (`home`, or a state to start in), or null. */
+  files: 'home' | 'denied' | 'empty' | 'transfer' | 'conflict' | 'many' | null;
 }
 
 function readFlags(): MockFlags {
@@ -145,7 +163,7 @@ function readFlags(): MockFlags {
   return {
     empty: params.has('empty'),
     error: params.has('error'),
-    demo: params.has('demo'),
+    demo: params.has('demo') || params.has('files'),
     edit: params.has('edit') ? params.get('edit') || 'staging-api' : null,
     folder: params.get('folder') || null,
     identity: params.get('identity') || null,
@@ -176,15 +194,29 @@ function readFlags(): MockFlags {
     importConfig: params.has('import'),
     menu: params.has('menu'),
     palette: params.has('palette') ? (params.get('palette') ?? '') : null,
+    files: params.has('files') ? filesFlag(params.get('files')) : null,
   };
+}
+
+function filesFlag(value: string | null): NonNullable<MockFlags['files']> {
+  switch (value) {
+    case 'denied':
+    case 'empty':
+    case 'transfer':
+    case 'conflict':
+    case 'many':
+      return value;
+    default:
+      return 'home';
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Errors
 
 /** What a rejected Tauri command carries: the serialized `CommandError`. */
-function commandError(message: string): never {
-  throw { message };
+function commandError(message: string, code?: string): never {
+  throw code ? { message, code } : { message };
 }
 
 // ---------------------------------------------------------------------------
@@ -807,8 +839,8 @@ let state: MockState = seed(flags);
 // Channels and events
 
 /** What the session code needs from a channel argument. */
-interface ChannelLike {
-  onmessage: (update: SessionUpdate) => void;
+interface ChannelLike<T = SessionUpdate> {
+  onmessage: (update: T) => void;
 }
 
 let nextChannelId = 1;
@@ -1186,6 +1218,10 @@ function closeSession(session: MockSession): void {
   for (const timer of session.timers) clearTimeout(timer);
   session.timers.clear();
   sessions.delete(session.id);
+  trees.delete(session.id);
+  for (const [id, transfer] of [...transfersRunning]) {
+    if (transfer.sessionId === session.id) transfersRunning.delete(id);
+  }
 }
 
 /** Absolute path of `cd <target>` from `cwd` (`~` is the home directory). */
@@ -1294,6 +1330,7 @@ function scheduleStartup(): void {
     flags.review !== null ||
     flags.importConfig ||
     flags.palette !== null ||
+    flags.files !== null ||
     flags.menu;
   if (startupScheduled || !acts) return;
   startupScheduled = true;
@@ -1301,6 +1338,7 @@ function scheduleStartup(): void {
   setTimeout(() => {
     void (async () => {
       if (flags.demo) await connectRestoredPanes();
+      if (flags.files !== null) await openFilesOnStart(flags.files);
       if (flags.edit !== null) await openEditor(flags.edit);
       if (flags.connect !== null) await openConnect(flags.connect);
       if (flags.review !== null) await openReview(flags.review);
@@ -1360,6 +1398,33 @@ async function connectRestoredPanes(): Promise<void> {
     }
   }
   await hosts.refreshRecents();
+}
+
+/**
+ * `?files`: the files pane of the relay-edge session (the tab with one pane)
+ * opens, in the state the flag asks for.
+ */
+async function openFilesOnStart(mode: NonNullable<MockFlags['files']>): Promise<void> {
+  const [{ sessions: store }, { filesFor }, { transfers }] = await Promise.all([
+    import('../stores/sessions.svelte'),
+    import('../stores/files.svelte'),
+    import('../stores/transfers.svelte'),
+  ]);
+  const tab = store.tabs.find((candidate) => candidate.panes.length === 1) ?? store.active;
+  const pane = tab?.panes[0];
+  if (!tab || !pane?.sessionId) return;
+  store.setActive(tab.id);
+  store.setView(pane, 'files');
+  const sessionId = pane.sessionId;
+  const model = filesFor(pane.id, () => pane.sessionId);
+  if (mode === 'denied') await model.open('/home/ops/private');
+  else if (mode === 'empty') await model.open('/home/ops/backups');
+  else if (mode === 'many') await model.open('/home/ops/shards');
+  else await model.open('');
+  if (mode === 'transfer') void transfers.upload(sessionId, '/home/ops', MOCK_PICKED_FILES);
+  if (mode === 'conflict') {
+    void transfers.upload(sessionId, '/home/ops', ['/home/demo/Documents/report-q3.pdf']);
+  }
 }
 
 /** `?folder` and `?identity`: the folders and identities pages start on that entry. */
@@ -1673,6 +1738,84 @@ function keyInfoFor(identity: Identity, keyPath: string): PublicKeyInfo {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Files
+
+/** The fake file system of each session (made when it is first asked). */
+const trees = new Map<string, MockFs>();
+
+/** What a transfer needs from its channel. */
+/** The transfers that are moving bytes, by the id the "backend" gave. */
+const transfersRunning = new Map<string, { sessionId: string; cancel: () => void }>();
+let nextTransferId = 1;
+
+/** Runs a file command against the session's fake file system; a failure carries its `code`. */
+function withFiles<T>(args: Args, run: (fs: MockFs, session: MockSession) => T): T {
+  const session = sessionOf(arg<string>(args, 'sessionId'));
+  let tree = trees.get(session.id);
+  if (!tree) {
+    tree = new MockFs({ many: flags.files === 'many' });
+    trees.set(session.id, tree);
+  }
+  try {
+    return run(tree, session);
+  } catch (error) {
+    if (error instanceof MockFileError) return commandError(error.message, error.code);
+    throw error;
+  }
+}
+
+/**
+ * Moves `size` bytes at the mock's pace, reporting about ten times a second
+ * like the backend, and ends with `done` (and `finish`) or, when asked to,
+ * `cancelled`. Returns the id of the transfer.
+ */
+function startTransfer(
+  session: MockSession,
+  channel: ChannelLike<TransferUpdate>,
+  size: number,
+  finish: () => void,
+): string {
+  const id = `mock-transfer-${nextTransferId++}`;
+  let done = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = (): void => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      session.timers.delete(timer);
+    }
+    timer = undefined;
+    transfersRunning.delete(id);
+  };
+  const step = (): void => {
+    done = Math.min(size, done + MOCK_RATE / 10);
+    if (done >= size) {
+      stop();
+      finish();
+      channel.onmessage({ kind: 'done', bytes: size });
+      return;
+    }
+    channel.onmessage({ kind: 'progress', done, total: size });
+    schedule();
+  };
+  const schedule = (): void => {
+    timer = setTimeout(() => {
+      if (timer !== undefined) session.timers.delete(timer);
+      step();
+    }, 100);
+    session.timers.add(timer);
+  };
+  transfersRunning.set(id, {
+    sessionId: session.id,
+    cancel: () => {
+      stop();
+      channel.onmessage({ kind: 'cancelled' });
+    },
+  });
+  schedule();
+  return id;
+}
+
 const handlers: Record<string, Handler> = {
   app_info: () => ({ name: 'termru-desktop', version: '0.2.0-mock' }),
 
@@ -1884,6 +2027,66 @@ const handlers: Record<string, Handler> = {
     const source = sessionOf(arg<string>(args, 'id'));
     // A duplicate re-uses what the original was opened with, hop secrets included.
     return openSession(source.hostId, arg<ChannelLike>(args, 'channel'), undefined, true).id;
+  },
+  // Files (SFTP): a fake /home/ops, and transfers that take a few seconds
+  sftp_list: (args) => withFiles(args, (fs) => fs.list(arg<string>(args, 'path'))),
+  sftp_stat: (args) => withFiles(args, (fs) => fs.stat(arg<string>(args, 'path'))),
+  sftp_mkdir: (args) =>
+    withFiles(args, (fs) => {
+      fs.mkdir(arg<string>(args, 'path'));
+      return null;
+    }),
+  sftp_rename: (args) =>
+    withFiles(args, (fs) => {
+      fs.rename(
+        arg<string>(args, 'from'),
+        arg<string>(args, 'to'),
+        arg<boolean>(args, 'overwrite') === true,
+      );
+      return null;
+    }),
+  sftp_delete: (args) =>
+    withFiles(args, (fs) => ({
+      removed: fs.remove(arg<string>(args, 'path'), arg<boolean>(args, 'recursive') === true),
+    })),
+  sftp_upload: (args) =>
+    withFiles(args, (fs, session) => {
+      const local = arg<string>(args, 'localPath');
+      const remote = fs.canonical(arg<string>(args, 'remotePath'));
+      // A local path that ends in a slash stands for a folder (the mock has no disk).
+      if (local.endsWith('/')) {
+        const folder = local.replace(/\/+$/, '').split('/').pop();
+        return commandError(`${folder} is a folder; only files can be transferred`, 'is_folder');
+      }
+      fs.checkUploadTarget(remote, arg<boolean>(args, 'overwrite') === true);
+      const size = mockLocalSize(local);
+      return startTransfer(session, arg<ChannelLike<TransferUpdate>>(args, 'channel'), size, () =>
+        fs.put(remote, size),
+      );
+    }),
+  sftp_download: (args) =>
+    withFiles(args, (fs, session) => {
+      const remote = fs.canonical(arg<string>(args, 'remotePath'));
+      const node = fs.get(remote);
+      if (!node) return commandError(`No such file or directory: ${remote}`, 'not_found');
+      if (node.kind === 'dir') {
+        return commandError(
+          `${remote.split('/').pop()} is a folder; only files can be transferred`,
+          'is_folder',
+        );
+      }
+      return startTransfer(
+        session,
+        arg<ChannelLike<TransferUpdate>>(args, 'channel'),
+        node.size,
+        () => {},
+      );
+    }),
+  sftp_cancel: (args) => {
+    const running = transfersRunning.get(arg<string>(args, 'transferId'));
+    if (!running) return false;
+    running.cancel();
+    return true;
   },
   session_close: (args) => {
     closeSession(sessionOf(arg<string>(args, 'id')));
@@ -2111,6 +2314,45 @@ export async function openFile(_options: OpenFileOptions = {}): Promise<string |
   return '/home/demo/.ssh/id_ed25519';
 }
 
+/** The mock of the multi-file picker: two files of the demo user. */
+export async function openFiles(_options: OpenFilesOptions = {}): Promise<string[]> {
+  await Promise.resolve();
+  return [...MOCK_PICKED_FILES];
+}
+
+/** The mock of the save dialog: the file goes to the Downloads folder of the demo user. */
+export async function saveFile(options: SaveFileOptions = {}): Promise<string | null> {
+  await Promise.resolve();
+  return `/home/demo/Downloads/${options.defaultName ?? 'download'}`;
+}
+
+/**
+ * The mock of the drag and drop of files from the system. A browser tab has
+ * no such event, so the dev console (and the tests) send one:
+ * `window.dispatchEvent(new CustomEvent('termru-mock-drop', { detail: { paths, x, y } }))`;
+ * `termru-mock-hover` (`{ x, y }`) and `termru-mock-leave` do the rest.
+ */
+export async function onFileDrag(handlers: {
+  hover: (x: number, y: number) => void;
+  leave: () => void;
+  drop: (drop: FileDrop) => void;
+}): Promise<() => void> {
+  const hover = (event: Event): void => {
+    const { x, y } = (event as CustomEvent<{ x: number; y: number }>).detail;
+    handlers.hover(x, y);
+  };
+  const leave = (): void => handlers.leave();
+  const drop = (event: Event): void => handlers.drop((event as CustomEvent<FileDrop>).detail);
+  window.addEventListener('termru-mock-hover', hover);
+  window.addEventListener('termru-mock-leave', leave);
+  window.addEventListener('termru-mock-drop', drop);
+  return () => {
+    window.removeEventListener('termru-mock-hover', hover);
+    window.removeEventListener('termru-mock-leave', leave);
+    window.removeEventListener('termru-mock-drop', drop);
+  };
+}
+
 /** The addresses the mock "opened in the browser" (for the harness and tests). */
 export const openedUrls: string[] = [];
 
@@ -2162,7 +2404,9 @@ export function resetMock(next: Partial<MockFlags> = {}): void {
     importConfig: false,
     menu: false,
     palette: null,
+    files: null,
     ...next,
   };
+  trees.clear();
   state = seed(flags);
 }

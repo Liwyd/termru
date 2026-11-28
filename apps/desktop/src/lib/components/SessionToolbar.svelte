@@ -34,6 +34,9 @@
   const rightChord = $derived(acceleratorLabel(acceleratorFor('pane.splitRight', bindings)));
   const downChord = $derived(acceleratorLabel(acceleratorFor('pane.splitDown', bindings)));
 
+  /** The pane shows the files of its session instead of the terminal. */
+  const filesOpen = $derived(pane?.view === 'files');
+
   const splitReason = 'A tab holds at most 16 panes';
   const needsSession = (what: string) => `${what} needs a connected session`;
 
@@ -66,6 +69,12 @@
   const entries = $derived.by((): MenuEntry[] => {
     const again = reconnectState(pane);
     const list: MenuEntry[] = [
+      {
+        id: 'files',
+        label: filesOpen ? 'Show the terminal' : 'Open files',
+        disabled: !filesOpen && !connected,
+        reason: needsSession('Files'),
+      },
       { id: 'reconnect', label: 'Reconnect', disabled: !again.can, reason: again.reason },
       {
         id: 'find',
@@ -106,6 +115,9 @@
   function choose(id: string): void {
     if (!pane) return;
     switch (id) {
+      case 'files':
+        sessions.toggleFiles(pane);
+        break;
       case 'reconnect':
         void connectFlow.reconnect(pane);
         break;
@@ -153,6 +165,24 @@
   {/if}
   <ForwardsIndicator {pane} />
 
+  <button
+    type="button"
+    class="tool sx-press"
+    class:on={filesOpen}
+    aria-label="Files"
+    aria-pressed={filesOpen}
+    aria-disabled={connected || filesOpen ? undefined : 'true'}
+    title={filesOpen
+      ? 'Show the terminal'
+      : connected
+        ? 'Browse the files of this server (SFTP)'
+        : needsSession('Files')}
+    onclick={() => {
+      if (pane && (connected || filesOpen)) sessions.toggleFiles(pane);
+    }}
+  >
+    <SessionIcon name="files" />
+  </button>
   <button
     type="button"
     class="tool sx-press"
@@ -289,7 +319,8 @@
     }
   }
 
-  .tool[aria-expanded='true'] {
+  .tool[aria-expanded='true'],
+  .tool.on {
     background: var(--termru-raised);
     color: var(--termru-text);
   }

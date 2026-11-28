@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Channel } from './ipc-backend';
-import type { Host, SessionStatus, SessionUpdate } from './types';
+import type { Host, SessionStatus, SessionUpdate, TransferUpdate } from './types';
 
 // ipc.ts talks to the seam; here the seam is the mock backend itself.
 vi.mock('./ipc-backend', async () => {
@@ -18,6 +18,9 @@ vi.mock('./ipc-backend', async () => {
     Channel: mock.Channel,
     listen: mock.listen,
     openFile: mock.openFile,
+    openFiles: mock.openFiles,
+    saveFile: mock.saveFile,
+    onFileDrag: mock.onFileDrag,
     openUrl: mock.openUrl,
     currentWindow: mock.currentWindow,
   };
@@ -46,6 +49,13 @@ function recordingChannel(): { channel: Channel<SessionUpdate>; updates: Session
   const updates: SessionUpdate[] = [];
   const channel = new mockIpc.Channel<SessionUpdate>((update) => updates.push(update));
   return { channel: channel as unknown as Channel<SessionUpdate>, updates };
+}
+
+/** A channel that records what a transfer sends. */
+function transferChannel(): { channel: Channel<TransferUpdate>; updates: TransferUpdate[] } {
+  const updates: TransferUpdate[] = [];
+  const channel = new mockIpc.Channel<TransferUpdate>((update) => updates.push(update));
+  return { channel: channel as unknown as Channel<TransferUpdate>, updates };
 }
 
 function decode(updates: SessionUpdate[]): string {
@@ -165,6 +175,29 @@ describe('mock backend: command coverage', () => {
     sessionList: () => api.sessionList(),
     hostKeyPromptResolve: () => api.hostKeyPromptResolve('none', true),
     authPromptResolve: () => api.authPromptResolve('none', ['x']),
+    sftpList: async () => api.sftpList(await openProbeSession(), ''),
+    sftpStat: async () => api.sftpStat(await openProbeSession(), '~/report-q3.pdf'),
+    sftpMkdir: async () => api.sftpMkdir(await openProbeSession(), '~/probe-folder'),
+    sftpRename: async () =>
+      api.sftpRename(await openProbeSession(), '~/deploy-notes.md', '~/deploy-notes-2.md'),
+    sftpDelete: async () => api.sftpDelete(await openProbeSession(), '~/data.csv'),
+    sftpUpload: async () =>
+      api.sftpUpload(
+        await openProbeSession(),
+        '/home/demo/Documents/notes.md',
+        '/home/ops/notes.md',
+        false,
+        transferChannel().channel,
+      ),
+    sftpDownload: async () =>
+      api.sftpDownload(
+        await openProbeSession(),
+        '/home/ops/report-q3.pdf',
+        '/home/demo/Downloads/report-q3.pdf',
+        false,
+        transferChannel().channel,
+      ),
+    sftpCancel: () => api.sftpCancel('no-such-transfer'),
     layoutSave: () => api.layoutSave({ version: 1, windows: [] }),
     layoutLoad: () => api.layoutLoad(),
     sessionAttach: async () =>
@@ -387,6 +420,174 @@ describe('mock backend: sessions', () => {
     await api.sessionOpen(host.id, { cols: 80, rows: 24, secrets: {} }, second.channel);
     await vi.advanceTimersByTimeAsync(2000);
     expect(decode(second.updates)).toContain('journalctl');
+  });
+});
+
+describe('mock backend: files', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mockIpc.resetMock();
+  });
+  afterEach(() => {
+    mockIpc.resetMock();
+    vi.useRealTimers();
+  });
+
+  async function session(): Promise<string> {
+    const [host] = await api.hostList();
+    return api.sessionOpen(
+      host.id,
+      { cols: 80, rows: 24, secrets: {} },
+      recordingChannel().channel,
+    );
+  }
+
+  /** What a rejected command carries. */
+  async function failure(promise: Promise<unknown>): Promise<{ message: string; code?: string }> {
+    return promise.then(
+      () => {
+        throw new Error('expected a rejection');
+      },
+      (error: { message: string; code?: string }) => error,
+    );
+  }
+
+  it('lists /home/ops with the folders first, links and permission failures', async () => {
+    const id = await session();
+    const home = await api.sftpList(id, '');
+    expect(home.path).toBe('/home/ops');
+    const names = home.entries.map((entry) => entry.name);
+    expect(names.slice(0, 4)).toEqual(['.ssh', 'backups', 'current', 'logs']);
+    expect(home.entries.find((entry) => entry.name === 'current')).toMatchObject({
+      kind: 'symlink',
+      link_target: 'projects/atlas',
+      link_kind: 'dir',
+    });
+    expect(home.entries.find((entry) => entry.name === 'latest.log')?.link_kind).toBe('file');
+    expect(home.entries.find((entry) => entry.name === 'stale')).toMatchObject({
+      kind: 'symlink',
+      link_target: '/var/old-release',
+    });
+    expect(home.entries.find((entry) => entry.name === 'stale')?.link_kind).toBeUndefined();
+    expect((await api.sftpList(id, '~/projects')).path).toBe('/home/ops/projects');
+    expect(await failure(api.sftpList(id, '/home/ops/private'))).toMatchObject({
+      code: 'permission_denied',
+    });
+    expect(await failure(api.sftpList(id, '/nowhere'))).toMatchObject({ code: 'not_found' });
+  });
+
+  it('answers a name that is taken with `exists`, and a folder with `exists_dir`', async () => {
+    const id = await session();
+    await api.sftpMkdir(id, '/home/ops/fresh');
+    expect(await failure(api.sftpMkdir(id, '/home/ops/fresh'))).toMatchObject({
+      code: 'exists_dir',
+    });
+    await expect(
+      api.sftpRename(id, '/home/ops/data.csv', '/home/ops/fresh', true),
+    ).rejects.toMatchObject({
+      code: 'exists_dir',
+    });
+    expect(
+      await failure(api.sftpRename(id, '/home/ops/data.csv', '/home/ops/deploy-notes.md')),
+    ).toMatchObject({
+      code: 'exists',
+    });
+    await api.sftpRename(id, '/home/ops/data.csv', '/home/ops/deploy-notes.md', true);
+    expect(await failure(api.sftpStat(id, '/home/ops/data.csv'))).toMatchObject({
+      code: 'not_found',
+    });
+  });
+
+  it('deletes a folder only when it is empty or the call says recursive', async () => {
+    const id = await session();
+    expect(await failure(api.sftpDelete(id, '/home/ops/projects'))).toMatchObject({
+      code: 'not_empty',
+    });
+    const done = await api.sftpDelete(id, '/home/ops/projects', true);
+    expect(done.removed).toBeGreaterThan(3);
+    expect(await failure(api.sftpDelete(id, '/'))).toMatchObject({ code: 'invalid_path' });
+    expect((await api.sftpDelete(id, '/home/ops/backups')).removed).toBe(1);
+  });
+
+  it('uploads at the pace of the mock, reporting progress, and the file arrives', async () => {
+    const id = await session();
+    const { channel, updates } = transferChannel();
+    const transfer = await api.sftpUpload(
+      id,
+      '/home/demo/Documents/notes.md',
+      '/home/ops/notes.md',
+      false,
+      channel,
+    );
+    expect(transfer).toMatch(/^mock-transfer-/);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(updates[0]).toMatchObject({ kind: 'progress' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(updates.at(-1)).toMatchObject({ kind: 'done' });
+    expect((await api.sftpStat(id, '/home/ops/notes.md')).kind).toBe('file');
+    // The same upload again is a question until it may replace.
+    await expect(
+      api.sftpUpload(id, '/home/demo/Documents/notes.md', '/home/ops/notes.md', false, channel),
+    ).rejects.toMatchObject({ code: 'exists' });
+    await expect(
+      api.sftpUpload(id, '/home/demo/Documents/notes.md', '/home/ops/notes.md', true, channel),
+    ).resolves.toMatch(/^mock-transfer-/);
+  });
+
+  it('refuses a local folder with `is_folder`', async () => {
+    const id = await session();
+    await expect(
+      api.sftpUpload(
+        id,
+        '/home/demo/Projects/',
+        '/home/ops/Projects',
+        false,
+        transferChannel().channel,
+      ),
+    ).rejects.toMatchObject({ code: 'is_folder' });
+  });
+
+  it('cancels a transfer: the last update is `cancelled` and nothing arrives', async () => {
+    const id = await session();
+    const { channel, updates } = transferChannel();
+    const transfer = await api.sftpUpload(
+      id,
+      '/home/demo/Documents/site-backup.zip',
+      '/home/ops/site-backup.zip',
+      false,
+      channel,
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await api.sftpCancel(transfer)).toBe(true);
+    expect(updates.at(-1)).toEqual({ kind: 'cancelled' });
+    expect(await api.sftpCancel(transfer)).toBe(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(updates.at(-1)).toEqual({ kind: 'cancelled' });
+    expect(await failure(api.sftpStat(id, '/home/ops/site-backup.zip'))).toMatchObject({
+      code: 'not_found',
+    });
+  });
+
+  it('downloads an existing file and refuses a folder', async () => {
+    const id = await session();
+    const { channel, updates } = transferChannel();
+    await api.sftpDownload(
+      id,
+      '/home/ops/report-q3.pdf',
+      '/home/demo/Downloads/r.pdf',
+      true,
+      channel,
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(updates.at(-1)).toMatchObject({ kind: 'done', bytes: 1_884_000 });
+    await expect(
+      api.sftpDownload(id, '/home/ops/logs', '/home/demo/Downloads/logs', true, channel),
+    ).rejects.toMatchObject({ code: 'is_folder' });
+  });
+
+  it('hands out the picked files and the save destination', async () => {
+    expect(await mockIpc.openFiles()).toHaveLength(2);
+    expect(await mockIpc.saveFile({ defaultName: 'a.txt' })).toBe('/home/demo/Downloads/a.txt');
   });
 });
 

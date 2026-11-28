@@ -12,6 +12,7 @@ import {
   type TreeNode,
 } from '../pane-tree';
 import { disposeTerminal } from '../terminal/registry';
+import { disposeFiles } from './files.svelte';
 import { clearWriteQueue } from '../terminal/write-queue';
 import { errorMessage, hosts } from './hosts.svelte';
 import { route } from './route.svelte';
@@ -93,6 +94,13 @@ export interface Pane {
    * approved the synced values (ADR 0010).
    */
   execPending?: boolean;
+  /**
+   * What the pane shows of its session: the terminal (the default), or the
+   * files of the server (SFTP, on the same connection). The terminal keeps
+   * running behind the files. Never persisted: a restored pane starts on
+   * its terminal.
+   */
+  view?: 'terminal' | 'files';
 }
 
 /** What the connect dialog collected for the jump hosts of a route. */
@@ -279,6 +287,7 @@ export class SessionStore {
       // The copy reports its own forwards (and its own missing approval).
       forwards: [],
       execPending: false,
+      view: 'terminal',
     };
     // The duplicate gets its own tab: the original keeps its panes (and
     // their sessions).
@@ -393,6 +402,27 @@ export class SessionStore {
     this.activeId = tab.id;
   }
 
+  /** True when the pane has a connected session whose files can be opened. */
+  canOpenFiles(pane: Pane): boolean {
+    const stored = this.paneById(pane.id) ?? pane;
+    return stored.host !== null && stored.status.state === 'ready' && stored.sessionId !== null;
+  }
+
+  /** Shows the files of the pane's session, or its terminal again. */
+  setView(pane: Pane, view: 'terminal' | 'files'): void {
+    const stored = this.paneById(pane.id);
+    if (!stored) return;
+    if (view === 'files' && !this.canOpenFiles(stored)) return;
+    stored.view = view;
+    this.focusPane(stored);
+  }
+
+  /** Switches between the terminal and the files of a pane. */
+  toggleFiles(pane: Pane): void {
+    const stored = this.paneById(pane.id) ?? pane;
+    this.setView(stored, stored.view === 'files' ? 'terminal' : 'files');
+  }
+
   /** Records the grid a terminal settled on (the pane header shows it). */
   setPaneSize(paneId: string, cols: number, rows: number): void {
     const pane = this.paneById(paneId);
@@ -455,6 +485,7 @@ export class SessionStore {
     // The pane is really removed: only now does its terminal go away.
     this.#clearWatchdog(pane.id);
     disposeTerminal(pane.id);
+    disposeFiles(pane.id);
     const root = removeNode(tab.root, pane.id);
     const panes = tab.panes.filter((entry) => entry.id !== pane.id);
     if (!root || panes.length === 0) {
@@ -545,6 +576,7 @@ export class SessionStore {
     for (const pane of stored.panes) {
       this.#clearWatchdog(pane.id);
       disposeTerminal(pane.id);
+      disposeFiles(pane.id);
     }
     this.#removeTab(tab.id);
   }
@@ -773,6 +805,7 @@ export class SessionStore {
       }
       this.#clearWatchdog(pane.id);
       disposeTerminal(pane.id);
+      disposeFiles(pane.id);
     }
 
     const movedIds = new Set(moved.map((pane) => pane.id));

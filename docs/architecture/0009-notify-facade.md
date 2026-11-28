@@ -66,6 +66,23 @@ bundle). That approval has not been given, so the notices stay native Svelte.
     notice. It has no policy. Swapping the drawing (or adopting a library after
     approval) means changing that file, not the 40 call sites.
 
+## Addendum: transfers in progress (Phase 6a)
+
+A file transfer is a notice that lasts as long as the work and carries a number,
+which the rules above (a timer, two slots, a queue) do not fit. A copy entry
+marked `transfer: true` is therefore kept **in its own list**
+(`notices.transfers`, drawn by `Toasts.svelte` at the bottom right above the
+status bar): no timer, not counted in `MAX_VISIBLE`, shown whatever
+`routine_notices` says, at most `MAX_TRANSFERS_VISIBLE` (4) at a time. The handle
+gains `update({ bytesDone, bytesTotal })`; the sentence is built by the facade
+from those numbers (`name · 3.2 MB of 12 MB`), so a caller still never passes
+text. Its button (`cancel-transfer`) calls the registered handler with the
+entity id (the transfer) and does **not** dismiss the notice: the transfer ends,
+and its owner dismisses it and shows what it came to (`files.uploaded`,
+`files.transfer-failed`, `files.transfer-cancelled`) through the ordinary
+queue. `addAction` registers a handler without replacing the others. The bar is
+a native `<progress>` in a labelled group, not a live region.
+
 ## Consequences
 
 * Adding a notice means adding a key and its copy. That is a small cost on

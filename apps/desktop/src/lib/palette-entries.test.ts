@@ -88,6 +88,7 @@ function deps(): PaletteDeps {
     run: vi.fn(),
     connect: vi.fn(),
     openRunning: vi.fn(),
+    showFiles: vi.fn(),
     setTheme: vi.fn(),
   };
 }
@@ -215,7 +216,41 @@ describe('palette entries', () => {
       'tab.next',
       'tab.previous',
       'tab.close',
+      // The files of every connected pane: the one in front first in the list.
+      'files:pane-atlas-prod-0',
+      'files:pane-atlas-prod-1',
+      'files:pane-relay-edge-0',
     ]);
+  });
+
+  it('offers "Open files for <host>" for every connected pane, and only for those', () => {
+    sessions.tabs = [
+      tabFor('atlas-prod', { state: 'ready' }, 2),
+      tabFor('relay-edge', { state: 'connecting' }),
+    ];
+    sessions.activeId = 'tab-atlas-prod';
+    const d = deps();
+    const files = buildPaletteEntries(d).filter((entry) => entry.id.startsWith('files:'));
+    expect(files.map((entry) => entry.title)).toEqual([
+      'Open files for atlas-prod',
+      'Open files for atlas-prod',
+    ]);
+    // Only the pane in front is in the start list; the rest are found by typing.
+    expect(files.map((entry) => entry.searchOnly)).toEqual([false, true]);
+    expect(files[0].keywords).toContain('sftp');
+    files[0].run();
+    expect(d.showFiles).toHaveBeenCalledWith(expect.objectContaining({ id: 'pane-atlas-prod-0' }));
+  });
+
+  it('offers the way back to the terminal for a pane that shows its files', () => {
+    const tab = tabFor('atlas-prod');
+    tab.panes[0].view = 'files';
+    sessions.tabs = [tab];
+    sessions.activeId = tab.id;
+    const entry = buildPaletteEntries(deps()).find((candidate) =>
+      candidate.id.startsWith('files:'),
+    );
+    expect(entry?.title).toBe('Show the terminal of atlas-prod');
   });
 
   it('leaves out duplicate and detach for a session that is not connected', () => {

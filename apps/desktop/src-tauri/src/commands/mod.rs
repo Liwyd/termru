@@ -5,6 +5,7 @@ pub mod layout;
 pub mod prefs;
 pub mod secrets;
 pub mod sessions;
+pub mod sftp;
 pub mod ssh_import;
 pub mod sync;
 pub mod windows;

@@ -21,6 +21,8 @@ import { hosts } from './stores/hosts.svelte';
 import { palette, commandEntries } from './stores/palette.svelte';
 import { prefs } from './stores/prefs.svelte';
 import { route } from './stores/route.svelte';
+import { filePrompts } from './stores/file-prompts.svelte';
+import { resetFiles } from './stores/files.svelte';
 import { sessions, type Pane, type Tab } from './stores/sessions.svelte';
 import { shortcuts } from './stores/shortcuts.svelte';
 import { sync } from './stores/sync.svelte';
@@ -51,6 +53,9 @@ vi.mock('@tauri-apps/api/event', () => ({
     bus.handlers.set(name, handler);
     return () => bus.handlers.delete(name);
   },
+}));
+vi.mock('@tauri-apps/api/webview', () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
 vi.mock('@xterm/xterm', () => import('./test-support/xterm-mock'));
 vi.mock('@xterm/addon-fit', () => import('./test-support/xterm-mock'));
@@ -200,6 +205,40 @@ async function visit(id: Parameters<typeof route.go>[0]): Promise<void> {
   await tick();
 }
 
+/** A connected session whose pane shows its files. */
+async function openFiles(): Promise<Pane> {
+  await start();
+  const tab = sessions.open(HOSTS[0], {});
+  const stored = sessions.tabs.find((entry) => entry.id === tab.id) as Tab;
+  const pane = sessions.activePaneOf(stored) as Pane;
+  pane.sessionId = 's1';
+  sessions.applyStatus(pane, { state: 'ready' });
+  sessions.setView(pane, 'files');
+  return pane;
+}
+
+const entry = (name: string, kind = 'file', over: object = {}) => ({
+  name,
+  path: `/home/ops/${name}`,
+  kind,
+  size: 2048,
+  modified: 1_764_000_000,
+  mode: 0o644,
+  ...over,
+});
+
+const FILES = {
+  path: '/home/ops',
+  entries: [
+    entry('projects', 'dir'),
+    entry('current', 'symlink', { link_target: 'projects', link_kind: 'dir' }),
+    entry('stale', 'symlink', { link_target: '/gone' }),
+    entry('notes.txt'),
+  ],
+  truncated: false,
+  total: 4,
+};
+
 /** Fails with the rule, its impact and the offending nodes. */
 async function expectAccessible(): Promise<void> {
   const failures = await axeViolations(document);
@@ -224,6 +263,8 @@ beforeEach(() => {
   palette.hide();
   shortcuts.cancel();
   notices.reset();
+  filePrompts.cancelAll();
+  resetFiles();
   pasteGate.pending = null;
   hosts.hosts = [];
   hosts.loaded = false;
@@ -299,6 +340,83 @@ describe('axe: every route', () => {
     pane.sessionId = 's1';
     sessions.applyStatus(pane, { state: 'ready' });
     await visit('sessions');
+    await expectAccessible();
+  });
+
+  it('Sessions, the files of a session', async () => {
+    answers.set('sftp_list', FILES);
+    await openFiles();
+    await visit('sessions');
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('[role="row"][data-entry-path]')).toHaveLength(4),
+    );
+    await expectAccessible();
+  });
+
+  it('Sessions, the files of an empty folder and of one that fails', async () => {
+    answers.set('sftp_list', { path: '/home/ops/empty', entries: [], truncated: false, total: 0 });
+    await openFiles();
+    await visit('sessions');
+    await vi.waitFor(() => expect(document.querySelector('.blank')).not.toBeNull());
+    await expectAccessible();
+    // The same pane, now in each of its states of failure.
+    for (const code of ['permission_denied', 'not_found', 'connection_lost', 'unavailable']) {
+      resetFiles();
+      answers.set('sftp_list', () => {
+        throw { code, message: code };
+      });
+      const pane = sessions.activePane as Pane;
+      sessions.setView(pane, 'terminal');
+      flushSync();
+      sessions.setView(pane, 'files');
+      flushSync();
+      await vi.waitFor(() => expect(document.querySelector('.state')).not.toBeNull());
+      await expectAccessible();
+    }
+  });
+
+  it('Sessions, the files while it loads and while the session is not connected', async () => {
+    answers.set('sftp_list', () => new Promise(() => {}));
+    const pane = await openFiles();
+    await visit('sessions');
+    await vi.waitFor(() => expect(document.querySelector('.loading')).not.toBeNull());
+    await expectAccessible();
+    sessions.applyStatus(pane, {
+      state: 'reconnecting',
+      attempt: 1,
+      delay_ms: 1000,
+      last_error: 'x',
+    } as never);
+    flushSync();
+    await tick();
+    expect(document.querySelector('.state-title')?.textContent).toBe('Reconnecting…');
+    await expectAccessible();
+  });
+
+  it('Sessions, a name being typed in the files', async () => {
+    answers.set('sftp_list', FILES);
+    await openFiles();
+    await visit('sessions');
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('[role="row"][data-entry-path]')).toHaveLength(4),
+    );
+    const grid = document.querySelector('[role="grid"]') as HTMLElement;
+    grid.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'N', ctrlKey: true, shiftKey: true, bubbles: true }),
+    );
+    flushSync();
+    await tick();
+    const field = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Name of the new folder"]',
+    );
+    expect(field).not.toBeNull();
+    type(field as HTMLInputElement, 'a/b');
+    (field as HTMLInputElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+    flushSync();
+    await tick();
+    expect(expectErrorsWired()).toBe(1);
     await expectAccessible();
   });
 
@@ -793,6 +911,69 @@ describe('axe: dialogs and layers', () => {
     flushSync();
     await tick();
     expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+    await expectAccessible();
+  });
+
+  it('the questions of the files: delete, and a file that is in the way', async () => {
+    answers.set('sftp_list', FILES);
+    await openFiles();
+    await visit('sessions');
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('[role="row"][data-entry-path]')).toHaveLength(4),
+    );
+    void filePrompts.confirm({
+      title: 'Delete “notes.txt”?',
+      body: 'The file is removed from the server. This cannot be undone.',
+      confirmLabel: 'Delete file',
+    });
+    flushSync();
+    await tick();
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+    await expectAccessible();
+    filePrompts.cancelAll();
+    flushSync();
+    await tick();
+    void filePrompts.conflict({
+      name: 'notes.txt',
+      place: '/home/ops',
+      action: 'upload',
+      batch: true,
+    });
+    flushSync();
+    await tick();
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('already exists');
+    await expectAccessible();
+  });
+
+  it('the menu of a file, and the transfers in progress', async () => {
+    answers.set('sftp_list', FILES);
+    await openFiles();
+    await visit('sessions');
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('[role="row"][data-entry-path]')).toHaveLength(4),
+    );
+    const row = document.querySelector('[role="row"][data-entry-path]') as HTMLElement;
+    row.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 90, clientY: 70 }),
+    );
+    flushSync();
+    await tick();
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    await expectAccessible();
+    notify({
+      key: 'files.uploading',
+      entityId: 't1',
+      values: { name: 'site-backup.zip', bytesDone: 2048, bytesTotal: 8192 },
+      action: 'cancel-transfer',
+    });
+    notify({
+      key: 'files.downloading',
+      entityId: 't2',
+      values: { name: 'big.iso', bytesTotal: 0 },
+    });
+    flushSync();
+    await tick();
+    expect(document.querySelectorAll('.transfer')).toHaveLength(2);
     await expectAccessible();
   });
 

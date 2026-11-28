@@ -30,6 +30,7 @@
  * accepts free text from a session.
  */
 
+import { formatSize, percent } from './files/format';
 import { prefs } from './stores/prefs.svelte';
 
 export type NoticeKind = 'success' | 'info' | 'warning' | 'error';
@@ -107,7 +108,24 @@ export type NoticeKey =
   | 'sync.failed'
   | 'sync.kept-local'
   | 'sync.took-server'
-  | 'sync.resolve-failed';
+  | 'sync.resolve-failed'
+  // Files (SFTP)
+  | 'files.uploading'
+  | 'files.downloading'
+  | 'files.uploaded'
+  | 'files.downloaded'
+  | 'files.uploaded-many'
+  | 'files.downloaded-many'
+  | 'files.transfer-failed'
+  | 'files.transfers-failed'
+  | 'files.transfer-cancelled'
+  | 'files.list-failed'
+  | 'files.mkdir-failed'
+  | 'files.rename-failed'
+  | 'files.delete-failed'
+  | 'files.deleted'
+  | 'files.folder-unsupported'
+  | 'files.path-copied';
 
 /** The values a notice's copy can use. Everything is cleaned before use. */
 export interface NoticeValues {
@@ -125,10 +143,13 @@ export interface NoticeValues {
   pushed?: number;
   received?: number;
   conflicts?: number;
+  /** The bytes a transfer has moved and the bytes it will move in all. */
+  bytesDone?: number;
+  bytesTotal?: number;
 }
 
 /** What the button of a notice does. The handlers are registered by the app. */
-export type NoticeActionId = 'retry-sync' | 'review-host-exec';
+export type NoticeActionId = 'retry-sync' | 'review-host-exec' | 'cancel-transfer';
 
 export interface Notice {
   key: NoticeKey;
@@ -144,6 +165,30 @@ export interface Notice {
 export interface NoticeHandle {
   readonly id: number;
   dismiss(): void;
+  /**
+   * Changes the numbers of a transfer notice (`bytesDone`, `bytesTotal`);
+   * a notice of any other kind has none and ignores it.
+   */
+  update(values: NoticeValues): void;
+}
+
+/**
+ * A transfer in progress, as the adapter renders it. Transfers are not
+ * notices in the sense of the queue: they do not time out, are not counted in
+ * `MAX_VISIBLE`, and each stays until its transfer ends.
+ */
+export interface ActiveTransfer {
+  id: number;
+  key: NoticeKey;
+  title: string;
+  /** The sentence under the title: the file and how much of it is done. */
+  description: string;
+  done: number;
+  total: number;
+  /** 0 to 100. */
+  percent: number;
+  action: { id: NoticeActionId; label: string } | null;
+  leaving: boolean;
 }
 
 /** One notice as the adapter renders it. */
@@ -165,6 +210,11 @@ interface Copy {
   description?: (values: NoticeValues) => string;
   /** Shown even when routine notices are off (a preview of the notice). */
   always?: boolean;
+  /**
+   * A transfer in progress: drawn with a bar in its own list, kept until it
+   * ends, shown whatever the routine-notices preference says.
+   */
+  transfer?: boolean;
 }
 
 /** Notices on screen at once (Doc C.04: at most two). */
@@ -180,7 +230,11 @@ export const EXIT_MS = 160;
 const LABELS: Record<NoticeActionId, string> = {
   'retry-sync': 'Retry',
   'review-host-exec': 'Review',
+  'cancel-transfer': 'Cancel',
 };
+
+/** Transfer notices on screen at once; a further one waits for a slot. */
+export const MAX_TRANSFERS_VISIBLE = 4;
 
 const name = (values: NoticeValues): string => values.name ?? 'This item';
 const detail = (values: NoticeValues): string => values.detail ?? 'No reason was given';
@@ -454,7 +508,93 @@ const COPY: Record<NoticeKey, Copy> = {
     title: 'Could not resolve the conflict',
     description: detail,
   },
+
+  'files.uploading': {
+    kind: 'info',
+    title: 'Uploading',
+    description: (v) => progressLine(v),
+    transfer: true,
+  },
+  'files.downloading': {
+    kind: 'info',
+    title: 'Downloading',
+    description: (v) => progressLine(v),
+    transfer: true,
+  },
+  'files.uploaded': {
+    kind: 'success',
+    title: 'Uploaded',
+    description: (v) => dot(name(v), v.place ?? ''),
+  },
+  'files.downloaded': {
+    kind: 'success',
+    title: 'Downloaded',
+    description: (v) => dot(name(v), v.place ?? ''),
+  },
+  'files.uploaded-many': {
+    kind: 'success',
+    title: 'Uploaded',
+    description: (v) => dot(plural(v.count ?? 0, 'file'), v.place ?? ''),
+  },
+  'files.downloaded-many': {
+    kind: 'success',
+    title: 'Downloaded',
+    description: (v) => dot(plural(v.count ?? 0, 'file'), v.place ?? ''),
+  },
+  'files.transfer-failed': {
+    kind: 'error',
+    title: 'Transfer failed',
+    description: (v) => dot(name(v), detail(v)),
+  },
+  'files.transfers-failed': {
+    kind: 'error',
+    title: 'Some transfers failed',
+    description: (v) => dot(`${plural(v.skipped ?? 0, 'file')} not transferred`, detail(v)),
+  },
+  'files.transfer-cancelled': {
+    kind: 'info',
+    title: 'Transfer cancelled',
+    description: name,
+  },
+  'files.list-failed': {
+    kind: 'error',
+    title: 'Could not open the folder',
+    description: detail,
+  },
+  'files.mkdir-failed': {
+    kind: 'error',
+    title: 'Could not create the folder',
+    description: detail,
+  },
+  'files.rename-failed': { kind: 'error', title: 'Could not rename', description: detail },
+  'files.delete-failed': { kind: 'error', title: 'Could not delete', description: detail },
+  'files.deleted': {
+    kind: 'success',
+    title: 'Deleted',
+    description: (v) => (v.count && v.count > 1 ? plural(v.count, 'item') : name(v)),
+  },
+  'files.folder-unsupported': {
+    kind: 'warning',
+    title: 'Folders are not transferred yet',
+    description: (v) =>
+      v.count && v.count > 1
+        ? `${plural(v.count, 'folder')} skipped. Upload and download work on files.`
+        : `${name(v)} was skipped. Upload and download work on files.`,
+  },
+  'files.path-copied': {
+    kind: 'success',
+    title: 'Path copied',
+    description: (v) => v.place ?? '',
+  },
 };
+
+/** `report.pdf · 3.2 MB of 12 MB`. */
+function progressLine(values: NoticeValues): string {
+  const total = values.bytesTotal ?? 0;
+  const done = Math.min(values.bytesDone ?? 0, total || (values.bytesDone ?? 0));
+  const size = total > 0 ? `${formatSize(done)} of ${formatSize(total)}` : formatSize(done);
+  return dot(name(values), size);
+}
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
@@ -480,6 +620,13 @@ function cleanCount(raw: unknown): number | undefined {
     : undefined;
 }
 
+/** A byte count: whole, not negative, within what a number holds exactly. */
+function cleanBytes(raw: unknown): number | undefined {
+  return typeof raw === 'number' && Number.isFinite(raw)
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.trunc(raw)))
+    : undefined;
+}
+
 /** The values with every field cleaned; a field that is not text is dropped. */
 export function cleanValues(values: NoticeValues | undefined): NoticeValues {
   const out: NoticeValues = {};
@@ -492,6 +639,10 @@ export function cleanValues(values: NoticeValues | undefined): NoticeValues {
   if (detailText) out.detail = detailText;
   for (const field of ['count', 'skipped', 'pushed', 'received', 'conflicts'] as const) {
     const value = cleanCount(values[field]);
+    if (value !== undefined) out[field] = value;
+  }
+  for (const field of ['bytesDone', 'bytesTotal'] as const) {
+    const value = cleanBytes(values[field]);
     if (value !== undefined) out[field] = value;
   }
   return out;
@@ -517,6 +668,17 @@ interface Entry extends ActiveNotice {
   duration: number;
 }
 
+interface TransferEntry {
+  id: number;
+  key: NoticeKey;
+  copy: Copy;
+  values: NoticeValues;
+  signature: string;
+  entityId?: string;
+  action: { id: NoticeActionId; label: string } | null;
+  leaving: boolean;
+}
+
 interface Timing {
   timer: ReturnType<typeof setTimeout> | null;
   remaining: number;
@@ -525,17 +687,21 @@ interface Timing {
   holds: number;
 }
 
-const NO_HANDLE: NoticeHandle = { id: 0, dismiss() {} };
+const NO_HANDLE: NoticeHandle = { id: 0, dismiss() {}, update() {} };
 
 class NoticeCenter {
   /** The notices on screen, oldest first. */
   visible = $state.raw<ActiveNotice[]>([]);
+  /** The transfers in progress that are on screen, in the order they started. */
+  transfers = $state.raw<ActiveTransfer[]>([]);
 
   /** Waiting for a slot, in the order they will appear. */
   #queue: Entry[] = [];
   /** On screen (a notice that is leaving included), in the order they appeared. */
   #shown: Entry[] = [];
   #entries = new Map<number, Entry>();
+  /** Transfers: on screen first, then the ones waiting for a slot. */
+  #transfers: TransferEntry[] = [];
   #timing = new Map<number, Timing>();
   #next = 1;
   #hidden = false;
@@ -558,6 +724,13 @@ class NoticeCenter {
 
   /** Runs the action of a notice and dismisses it. */
   runAction(id: number): void {
+    // The button of a transfer (Cancel) does not remove the notice: the
+    // transfer ends, and its owner dismisses it.
+    const transfer = this.#transfers.find((candidate) => candidate.id === id);
+    if (transfer?.action) {
+      this.#actions[transfer.action.id]?.(transfer.entityId);
+      return;
+    }
     const entry = this.#entries.get(id);
     const action = entry?.action;
     if (!entry || !action) return;
@@ -570,6 +743,7 @@ class NoticeCenter {
     const copy = COPY[notice.key] as Copy | undefined;
     // Not in the whitelist: nothing is shown.
     if (!copy) return NO_HANDLE;
+    if (copy.transfer) return this.#showTransfer(notice, copy);
     if (isRoutine(copy.kind) && !copy.always && !prefs.prefs.routine_notices) return NO_HANDLE;
 
     const values = cleanValues(notice.values);
@@ -610,6 +784,7 @@ class NoticeCenter {
   }
 
   dismiss(id: number): void {
+    if (this.#dismissTransfer(id)) return;
     const entry = this.#entries.get(id);
     if (!entry) return;
     const queued = this.#queue.indexOf(entry);
@@ -644,6 +819,8 @@ class NoticeCenter {
     this.#queue = [];
     this.#shown = [];
     this.visible = [];
+    this.#transfers = [];
+    this.transfers = [];
   }
 
   /** Pointer or keyboard focus is on a notice: its timer waits. */
@@ -664,6 +841,87 @@ class NoticeCenter {
   /** How many notices wait for a slot (for tests and the adapter). */
   get queued(): number {
     return this.#queue.length;
+  }
+
+  /** Adds the handler of a notice button without touching the others. */
+  addAction(id: NoticeActionId, handler: (entityId?: string) => void): void {
+    this.#actions = { ...this.#actions, [id]: handler };
+  }
+
+  #showTransfer(notice: Notice, copy: Copy): NoticeHandle {
+    const values = cleanValues(notice.values);
+    const signature = notice.entityId
+      ? `${notice.key}#${notice.entityId}`
+      : signatureOf(notice, values);
+    // The same transfer again is the same notice.
+    const existing = this.#transfers.find(
+      (entry) => entry.signature === signature && !entry.leaving,
+    );
+    if (existing) {
+      this.#updateTransfer(existing, values);
+      return this.#transferHandle(existing.id);
+    }
+    const entry: TransferEntry = {
+      id: this.#next++,
+      key: notice.key,
+      copy,
+      values,
+      signature,
+      entityId: notice.entityId,
+      action: notice.action ? { id: notice.action, label: LABELS[notice.action] } : null,
+      leaving: false,
+    };
+    this.#transfers.push(entry);
+    this.#publishTransfers();
+    return this.#transferHandle(entry.id);
+  }
+
+  #updateTransfer(entry: TransferEntry, values: NoticeValues): void {
+    entry.values = { ...entry.values, ...values };
+    this.#publishTransfers();
+  }
+
+  #transferHandle(id: number): NoticeHandle {
+    return {
+      id,
+      dismiss: () => this.dismiss(id),
+      update: (values) => {
+        const entry = this.#transfers.find((candidate) => candidate.id === id);
+        if (entry && !entry.leaving) this.#updateTransfer(entry, cleanValues(values));
+      },
+    };
+  }
+
+  /** Removes a transfer notice (with its exit); false when `id` is not one. */
+  #dismissTransfer(id: number): boolean {
+    const entry = this.#transfers.find((candidate) => candidate.id === id);
+    if (!entry) return false;
+    if (entry.leaving) return true;
+    entry.leaving = true;
+    this.#publishTransfers();
+    setTimeout(() => {
+      this.#transfers = this.#transfers.filter((candidate) => candidate.id !== id);
+      this.#publishTransfers();
+    }, EXIT_MS);
+    return true;
+  }
+
+  #publishTransfers(): void {
+    this.transfers = this.#transfers.slice(0, MAX_TRANSFERS_VISIBLE).map((entry) => {
+      const total = entry.values.bytesTotal ?? 0;
+      const done = entry.values.bytesDone ?? 0;
+      return {
+        id: entry.id,
+        key: entry.key,
+        title: entry.copy.title,
+        description: entry.copy.description ? entry.copy.description(entry.values) : '',
+        done,
+        total,
+        percent: percent(done, total),
+        action: entry.action,
+        leaving: entry.leaving,
+      };
+    });
   }
 
   /** Puts a new notice on screen, queues it, or makes room for a failure. */
@@ -737,7 +995,7 @@ class NoticeCenter {
   }
 
   #handle(id: number): NoticeHandle {
-    return { id, dismiss: () => this.dismiss(id) };
+    return { id, dismiss: () => this.dismiss(id), update() {} };
   }
 
   #clearTimer(id: number): void {

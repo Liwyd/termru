@@ -22,7 +22,7 @@ import { Channel as TauriChannel, invoke as tauriInvoke } from '@tauri-apps/api/
 import type { InvokeArgs } from '@tauri-apps/api/core';
 import { listen as tauriListen } from '@tauri-apps/api/event';
 import type { EventCallback, UnlistenFn } from '@tauri-apps/api/event';
-import { open as tauriOpen } from '@tauri-apps/plugin-dialog';
+import { open as tauriOpen, save as tauriSave } from '@tauri-apps/plugin-dialog';
 import { openUrl as tauriOpenUrl } from '@tauri-apps/plugin-opener';
 
 export type { EventCallback, InvokeArgs, UnlistenFn };
@@ -42,6 +42,27 @@ export interface WindowHandle {
 /** The options of the single-file picker. */
 export interface OpenFileOptions {
   title?: string;
+}
+
+/** The options of the multi-file picker (uploads). */
+export interface OpenFilesOptions {
+  title?: string;
+}
+
+/** The options of the save dialog (the destination of a download). */
+export interface SaveFileOptions {
+  title?: string;
+  /** The file name the dialog starts with (the file's own name). */
+  defaultName?: string;
+}
+
+/** Files dropped on the window from the system: where, and what. */
+export interface FileDrop {
+  /** Absolute local paths (files and folders). */
+  paths: string[];
+  /** CSS pixels from the top left of the window. */
+  x: number;
+  y: number;
 }
 
 /** What `dev/mock-ipc.ts` provides; it mirrors the exports below. */
@@ -116,6 +137,47 @@ export function listen<T>(event: string, handler: EventCallback<T>): Promise<Unl
 export function openFile(options: OpenFileOptions = {}): Promise<string | null> {
   if (mock) return mock.openFile(options);
   return tauriOpen({ multiple: false, directory: false, title: options.title });
+}
+
+/** Opens the native picker for several files; an empty list when cancelled. */
+export async function openFiles(options: OpenFilesOptions = {}): Promise<string[]> {
+  if (mock) return mock.openFiles(options);
+  const picked = await tauriOpen({ multiple: true, directory: false, title: options.title });
+  return Array.isArray(picked) ? picked : picked ? [picked] : [];
+}
+
+/** Opens the native save dialog; `null` when cancelled. */
+export function saveFile(options: SaveFileOptions = {}): Promise<string | null> {
+  if (mock) return mock.saveFile(options);
+  return tauriSave({ title: options.title, defaultPath: options.defaultName });
+}
+
+/**
+ * Calls `handler` while files are dragged over the window (`hover`, with the
+ * position, to light up the pane under it), when they leave (`leave`) and
+ * when they are dropped (`drop`, with their paths). Resolves to the function
+ * that stops listening. The positions are CSS pixels.
+ */
+export async function onFileDrag(handlers: {
+  hover: (x: number, y: number) => void;
+  leave: () => void;
+  drop: (drop: FileDrop) => void;
+}): Promise<() => void> {
+  if (mock) return mock.onFileDrag(handlers);
+  const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+  const scale = (): number => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
+  return getCurrentWebview().onDragDropEvent((event) => {
+    const payload = event.payload;
+    if (payload.type === 'leave') {
+      handlers.leave();
+      return;
+    }
+    // The position is in physical pixels.
+    const x = payload.position.x / scale();
+    const y = payload.position.y / scale();
+    if (payload.type === 'drop') handlers.drop({ paths: payload.paths, x, y });
+    else handlers.hover(x, y);
+  });
 }
 
 /**

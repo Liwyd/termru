@@ -1,6 +1,6 @@
 use serde::Serialize;
 use termru_core::error::CoreError;
-use termru_ssh::SshError;
+use termru_ssh::{SftpError, SshError};
 use termru_store::StoreError;
 
 /// Error type returned from Tauri commands. Message-first: it is shown
@@ -9,12 +9,25 @@ use termru_store::StoreError;
 #[derive(Debug, Clone, Serialize)]
 pub struct CommandError {
     pub message: String,
+    /// A stable name of the failure for the commands whose caller branches
+    /// on it (a file that already exists is a question, not an error).
+    /// Absent for every other command, which keeps their JSON as it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 impl CommandError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            code: None,
+        }
+    }
+
+    pub fn with_code(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            code: Some(code.to_string()),
         }
     }
 
@@ -46,5 +59,35 @@ impl From<StoreError> for CommandError {
 impl From<SshError> for CommandError {
     fn from(error: SshError) -> Self {
         Self::new(error.to_string())
+    }
+}
+
+impl From<SftpError> for CommandError {
+    fn from(error: SftpError) -> Self {
+        Self::with_code(error.code(), error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plain_error_serializes_as_it_always_did() {
+        let json = serde_json::to_string(&CommandError::new("nope")).expect("json");
+        assert_eq!(json, r#"{"message":"nope"}"#);
+    }
+
+    #[test]
+    fn a_file_error_carries_its_code() {
+        let error = CommandError::from(SftpError::Exists {
+            path: "/home/ops/a.txt".into(),
+            is_dir: false,
+        });
+        let json = serde_json::to_string(&error).expect("json");
+        assert_eq!(
+            json,
+            r#"{"message":"/home/ops/a.txt already exists","code":"exists"}"#
+        );
     }
 }

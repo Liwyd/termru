@@ -16,6 +16,10 @@
 //! connection classification, binary output preservation, clean exit
 //! classification, bounded automatic reconnect give-up.
 //!
+//! Phase 6a adds the SFTP section at the end: list, upload, download, rename,
+//! delete and mkdir through the connection of a session (also through a jump
+//! host), conflicts, cancellation and a server without SFTP.
+//!
 //! Phase 5a adds (see the last section): jump chains through two and three
 //! private servers, local/remote/dynamic port forwards, environment
 //! variables, the startup command, agent forwarding and the read-only extra
@@ -3194,4 +3198,515 @@ async fn a_key_that_contradicts_the_system_file_still_blocks() {
             .contains(&pubkey_line(&pub_of(&server.decoy_key))),
         "the system file is never rewritten"
     );
+}
+
+// ------------------------------------------------------------------ SFTP --
+
+/// A server that offers the `sftp` subsystem (a stock sshd does; the default
+/// harness config has no `Subsystem` line, which is the "no SFTP" case).
+fn start_sftp_server() -> Option<TestServer> {
+    TestServer::start_with("Subsystem sftp internal-sftp\n", |_| {})
+}
+
+/// Deterministic, incompressible-looking bytes: a mistake in chunking or
+/// ordering cannot hide behind repeated content.
+fn pattern(len: usize, seed: u8) -> Vec<u8> {
+    let mut state = u32::from(seed) + 0x9e37_79b9;
+    (0..len)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect()
+}
+
+fn running_as_root() -> bool {
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim() == "0")
+        .unwrap_or(false)
+}
+
+/// The cancellation signal of a transfer that is never cancelled.
+fn never() -> (watch::Sender<bool>, termru_ssh::Cancel) {
+    watch::channel(false)
+}
+
+fn leftovers(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .expect("read dir")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".termru-"))
+        .collect()
+}
+
+/// Lists, uploads, downloads, renames, deletes and makes folders on a real
+/// server, through the connection the session already has: one login, one
+/// host-key question, and the bytes on disk are the bytes that were sent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sftp_round_trip_on_the_connection_of_the_session() {
+    let Some(server) = start_sftp_server() else {
+        return;
+    };
+    let prompt = RecordingPrompt::new(true);
+    let params = server.params(prompt.clone(), server.client_auth());
+    let (session, _col, _rx) = ready(params).await;
+    let sftp = session.open_sftp().await.expect("SFTP opens");
+
+    // The home folder: an absolute, canonical path.
+    let home = sftp.list("").await.expect("list home");
+    assert!(home.path.starts_with('/'), "home is {:?}", home.path);
+    assert_eq!(sftp.list("~").await.expect("list ~").path, home.path);
+
+    // A working folder, made through SFTP; the server's disk shows it.
+    let work = server.dir.join("files");
+    let work_str = work.to_string_lossy().into_owned();
+    sftp.mkdir(&work_str).await.expect("mkdir");
+    assert!(work.is_dir());
+    let again = sftp.mkdir(&work_str).await.expect_err("it exists now");
+    assert_eq!(again.code(), "exists_dir", "{again}");
+
+    // Upload: more than one chunk and not a multiple of one.
+    let local_dir = server.dir.join("local");
+    std::fs::create_dir_all(&local_dir).expect("local dir");
+    let source = local_dir.join("data.bin");
+    let content = pattern(termru_ssh::sftp::CHUNK_SIZE * 3 + 4321, 1);
+    std::fs::write(&source, &content).expect("write source");
+    let remote = format!("{work_str}/data.bin");
+    let reports = Arc::new(Mutex::new(Vec::<(u64, u64)>::new()));
+    let sink = reports.clone();
+    let (_keep, cancel) = never();
+    let sent = sftp
+        .upload(
+            &source,
+            &remote,
+            false,
+            "t1",
+            move |done, total| sink.lock().expect("reports").push((done, total)),
+            cancel,
+        )
+        .await
+        .expect("upload");
+    assert_eq!(sent, content.len() as u64);
+    assert_eq!(
+        std::fs::read(work.join("data.bin")).expect("remote"),
+        content
+    );
+    assert!(leftovers(&work).is_empty(), "{:?}", leftovers(&work));
+    {
+        let reports = reports.lock().expect("reports");
+        assert!(!reports.is_empty(), "progress was reported");
+        assert!(
+            reports
+                .iter()
+                .all(|(_, total)| *total == content.len() as u64)
+        );
+        assert!(reports.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+    }
+
+    // A second upload to the same name is a question, not a replacement.
+    std::fs::write(&source, pattern(1000, 2)).expect("rewrite source");
+    let (_keep, cancel) = never();
+    let conflict = sftp
+        .upload(&source, &remote, false, "t2", |_, _| {}, cancel)
+        .await
+        .expect_err("the target exists");
+    assert_eq!(conflict.code(), "exists", "{conflict}");
+    assert_eq!(
+        std::fs::read(work.join("data.bin")).expect("remote"),
+        content
+    );
+    // ...and with the owner's say-so it replaces the file completely.
+    let (_keep, cancel) = never();
+    sftp.upload(&source, &remote, true, "t3", |_, _| {}, cancel)
+        .await
+        .expect("overwrite");
+    assert_eq!(
+        std::fs::read(work.join("data.bin")).expect("remote"),
+        pattern(1000, 2)
+    );
+    assert!(leftovers(&work).is_empty());
+
+    // Listing: the file, with its size, and a folder before it.
+    sftp.mkdir(&format!("{work_str}/sub"))
+        .await
+        .expect("mkdir sub");
+    let listing = sftp.list(&work_str).await.expect("list");
+    let names: Vec<&str> = listing.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["sub", "data.bin"], "folders first");
+    let file = &listing.entries[1];
+    assert_eq!(file.size, 1000);
+    assert_eq!(file.kind, termru_ssh::EntryKind::File);
+    assert_eq!(file.path, remote);
+    assert!(file.modified.is_some());
+    assert!(!listing.truncated);
+
+    // Download: the same bytes come back, to a file that did not exist.
+    let big = format!("{work_str}/big.bin");
+    let big_content = pattern(termru_ssh::sftp::CHUNK_SIZE * 2 + 7, 3);
+    std::fs::write(work.join("big.bin"), &big_content).expect("remote big");
+    let dest = local_dir.join("downloaded.bin");
+    let received = Arc::new(Mutex::new(Vec::<(u64, u64)>::new()));
+    let sink = received.clone();
+    let (_keep, cancel) = never();
+    let bytes = sftp
+        .download(
+            &big,
+            &dest,
+            false,
+            "t4",
+            move |done, total| sink.lock().expect("received").push((done, total)),
+            cancel,
+        )
+        .await
+        .expect("download");
+    assert_eq!(bytes, big_content.len() as u64);
+    assert_eq!(std::fs::read(&dest).expect("downloaded"), big_content);
+    assert!(
+        leftovers(&local_dir).is_empty(),
+        "{:?}",
+        leftovers(&local_dir)
+    );
+    assert!(!received.lock().expect("received").is_empty());
+    let (_keep, cancel) = never();
+    let again = sftp
+        .download(&big, &dest, false, "t5", |_, _| {}, cancel)
+        .await
+        .expect_err("the local file exists");
+    assert_eq!(again.code(), "exists", "{again}");
+    let (_keep, cancel) = never();
+    sftp.download(&big, &dest, true, "t6", |_, _| {}, cancel)
+        .await
+        .expect("overwrite locally");
+
+    // Rename: to a free name, then onto a taken one (a question again).
+    sftp.rename(&remote, &format!("{work_str}/renamed.bin"), false)
+        .await
+        .expect("rename");
+    assert!(!work.join("data.bin").exists() && work.join("renamed.bin").exists());
+    let taken = sftp
+        .rename(&big, &format!("{work_str}/renamed.bin"), false)
+        .await
+        .expect_err("the name is taken");
+    assert_eq!(taken.code(), "exists", "{taken}");
+    sftp.rename(&big, &format!("{work_str}/renamed.bin"), true)
+        .await
+        .expect("replace");
+    assert_eq!(
+        std::fs::read(work.join("renamed.bin")).expect("remote"),
+        big_content
+    );
+    let into_folder = sftp
+        .rename(
+            &format!("{work_str}/renamed.bin"),
+            &format!("{work_str}/sub"),
+            true,
+        )
+        .await
+        .expect_err("a folder is never replaced");
+    assert_eq!(into_folder.code(), "exists_dir", "{into_folder}");
+
+    // Delete: a file; a folder with something in it needs the flag.
+    std::fs::create_dir_all(work.join("tree/a/b")).expect("tree");
+    std::fs::write(work.join("tree/a/b/deep.txt"), b"x").expect("deep");
+    std::fs::write(work.join("tree/top.txt"), b"y").expect("top");
+    let not_empty = sftp
+        .remove(&format!("{work_str}/tree"), false)
+        .await
+        .expect_err("not empty");
+    assert_eq!(not_empty.code(), "not_empty", "{not_empty}");
+    assert!(work.join("tree/top.txt").exists(), "nothing was removed");
+    let removed = sftp
+        .remove(&format!("{work_str}/tree"), true)
+        .await
+        .expect("recursive");
+    assert_eq!(removed, 5, "two files and three folders");
+    assert!(!work.join("tree").exists());
+    sftp.remove(&format!("{work_str}/renamed.bin"), false)
+        .await
+        .expect("remove file");
+    sftp.remove(&format!("{work_str}/sub"), false)
+        .await
+        .expect("remove empty folder");
+    let missing = sftp
+        .remove(&format!("{work_str}/renamed.bin"), false)
+        .await
+        .expect_err("gone");
+    assert_eq!(missing.code(), "not_found", "{missing}");
+    let root = sftp.remove("/", true).await.expect_err("never the root");
+    assert_eq!(root.code(), "invalid_path", "{root}");
+
+    // The session's own connection did all of it.
+    assert_eq!(prompt.seen().len(), 1, "one host-key question in all");
+    let log = server.sshd_log();
+    assert_eq!(
+        log.matches("Accepted publickey").count(),
+        1,
+        "one login in all: {log}"
+    );
+    session.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sftp_lists_links_and_reports_a_folder_that_may_not_be_read() {
+    let Some(server) = start_sftp_server() else {
+        return;
+    };
+    let params = server.params(RecordingPrompt::new(true), server.client_auth());
+    let (session, _col, _rx) = ready(params).await;
+    let sftp = session.open_sftp().await.expect("SFTP opens");
+
+    let work = server.dir.join("links");
+    std::fs::create_dir_all(work.join("real")).expect("real folder");
+    std::fs::write(work.join("note.txt"), b"hello").expect("note");
+    std::os::unix::fs::symlink("real", work.join("to-folder")).expect("link to folder");
+    std::os::unix::fs::symlink("note.txt", work.join("to-file")).expect("link to file");
+    std::os::unix::fs::symlink("nowhere", work.join("broken")).expect("broken link");
+    let work_str = work.to_string_lossy().into_owned();
+
+    let listing = sftp.list(&work_str).await.expect("list");
+    let find = |name: &str| {
+        listing
+            .entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .unwrap_or_else(|| panic!("{name} is listed: {listing:?}"))
+    };
+    let folder = find("to-folder");
+    assert_eq!(folder.kind, termru_ssh::EntryKind::Symlink);
+    assert_eq!(folder.link_target.as_deref(), Some("real"));
+    assert_eq!(folder.link_kind, Some(termru_ssh::EntryKind::Dir));
+    assert_eq!(find("to-file").link_kind, Some(termru_ssh::EntryKind::File));
+    assert_eq!(find("broken").link_target.as_deref(), Some("nowhere"));
+    assert_eq!(
+        find("broken").link_kind,
+        None,
+        "a broken link points at nothing"
+    );
+    // A link to a folder sorts with the folders.
+    assert!(
+        listing.entries.iter().position(|e| e.name == "to-folder")
+            < listing.entries.iter().position(|e| e.name == "note.txt")
+    );
+    // The link itself is what stat says; the folder it points to opens.
+    let stat = sftp
+        .stat(&format!("{work_str}/to-folder"))
+        .await
+        .expect("stat");
+    assert_eq!(stat.kind, termru_ssh::EntryKind::Symlink);
+    assert!(sftp.list(&format!("{work_str}/to-folder")).await.is_ok());
+
+    if !running_as_root() {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = work.join("locked");
+        std::fs::create_dir_all(&locked).expect("locked");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))
+            .expect("chmod 000");
+        let error = sftp
+            .list(&locked.to_string_lossy())
+            .await
+            .expect_err("no access");
+        assert_eq!(error.code(), "permission_denied", "{error}");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod back");
+    }
+    let error = sftp
+        .list(&format!("{work_str}/does-not-exist"))
+        .await
+        .expect_err("missing");
+    assert_eq!(error.code(), "not_found", "{error}");
+    session.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sftp_a_cancelled_transfer_leaves_nothing_behind() {
+    let Some(server) = start_sftp_server() else {
+        return;
+    };
+    let params = server.params(RecordingPrompt::new(true), server.client_auth());
+    let (session, _col, _rx) = ready(params).await;
+    let sftp = session.open_sftp().await.expect("SFTP opens");
+
+    let work = server.dir.join("cancel");
+    std::fs::create_dir_all(&work).expect("work");
+    let source = server.dir.join("large.bin");
+    std::fs::write(&source, pattern(termru_ssh::sftp::CHUNK_SIZE * 40, 9)).expect("large");
+    let remote = format!("{}/large.bin", work.display());
+
+    let (stop, cancel) = watch::channel(false);
+    let error = sftp
+        .upload(
+            &source,
+            &remote,
+            false,
+            "t9",
+            // The first report asks to stop; the transfer must notice.
+            move |_, _| {
+                let _ = stop.send(true);
+            },
+            cancel,
+        )
+        .await
+        .expect_err("cancelled");
+    assert_eq!(error.code(), "cancelled", "{error}");
+    assert!(
+        !work.join("large.bin").exists(),
+        "no half file under the real name"
+    );
+    assert!(
+        leftovers(&work).is_empty(),
+        "no hidden partial: {:?}",
+        leftovers(&work)
+    );
+
+    // A download that is cancelled leaves nothing locally either.
+    std::fs::write(
+        work.join("remote.bin"),
+        pattern(termru_ssh::sftp::CHUNK_SIZE * 40, 5),
+    )
+    .expect("remote");
+    let dest = server.dir.join("got.bin");
+    let (stop, cancel) = watch::channel(false);
+    let error = sftp
+        .download(
+            &format!("{}/remote.bin", work.display()),
+            &dest,
+            false,
+            "t10",
+            move |_, _| {
+                let _ = stop.send(true);
+            },
+            cancel,
+        )
+        .await
+        .expect_err("cancelled");
+    assert_eq!(error.code(), "cancelled", "{error}");
+    assert!(!dest.exists());
+    assert!(
+        leftovers(&server.dir).is_empty(),
+        "{:?}",
+        leftovers(&server.dir)
+    );
+    session.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sftp_says_so_when_the_server_has_no_sftp() {
+    // The default harness config has no `Subsystem` line.
+    let Some(server) = TestServer::start() else {
+        return;
+    };
+    let params = server.params(RecordingPrompt::new(true), server.client_auth());
+    let (session, _col, _rx) = ready(params).await;
+    let error = session.open_sftp().await.expect_err("no subsystem");
+    assert_eq!(error.code(), "unavailable", "{error}");
+    // The shell of the session is untouched by the refusal.
+    session
+        .write(b"echo STILL_UP\n".to_vec())
+        .await
+        .expect("write");
+    session.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sftp_after_the_session_ended_is_a_lost_connection() {
+    let Some(server) = start_sftp_server() else {
+        return;
+    };
+    let params = server.params(RecordingPrompt::new(true), server.client_auth());
+    let (session, mut col, mut rx) = ready(params).await;
+    session.close().await.expect("close");
+    col.until_status(&mut rx, "Closed", |s| {
+        matches!(s, SessionStatus::Closed { .. })
+    })
+    .await;
+    let error = session.open_sftp().await.expect_err("the session is over");
+    assert_eq!(error.code(), "connection_lost", "{error}");
+    // The actor drops its queue right after it announces the end.
+    for _ in 0..40 {
+        if session.is_closed() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(session.is_closed());
+}
+
+/// The file pane of a session behind a jump host rides the same route: the
+/// target is reached through the bastion, and no second login happens
+/// anywhere for the files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sftp_through_a_jump_host_uses_the_sessions_route() {
+    let (Some(jump), Some(target)) = (TestServer::start(), start_sftp_server()) else {
+        return;
+    };
+    let prompt = RecordingPrompt::new(true);
+    let mut params = target.params(prompt.clone(), target.client_auth());
+    params.setup.jump = vec![hop("bastion", &jump, prompt.clone())];
+    let (session, _col, _rx) = ready(params).await;
+    let jump_logins = jump.sshd_log().matches("Accepted publickey").count();
+    let target_logins = target.sshd_log().matches("Accepted publickey").count();
+
+    let sftp = session
+        .open_sftp()
+        .await
+        .expect("SFTP opens through the hop");
+    let work = target.dir.join("hop-files");
+    std::fs::create_dir_all(&work).expect("work");
+    std::fs::write(work.join("hello.txt"), b"through the bastion").expect("file");
+    let listing = sftp.list(&work.to_string_lossy()).await.expect("list");
+    assert_eq!(listing.entries.len(), 1);
+    assert_eq!(listing.entries[0].name, "hello.txt");
+
+    // Neither server saw another login, and no host-key question came back.
+    assert_eq!(
+        jump.sshd_log().matches("Accepted publickey").count(),
+        jump_logins
+    );
+    assert_eq!(
+        target.sshd_log().matches("Accepted publickey").count(),
+        target_logins
+    );
+    assert_eq!(
+        prompt.seen().len(),
+        2,
+        "one question per hop, none for the files"
+    );
+    session.close().await.expect("close");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sftp_refuses_names_and_paths_that_cannot_be_right() {
+    let Some(server) = start_sftp_server() else {
+        return;
+    };
+    let params = server.params(RecordingPrompt::new(true), server.client_auth());
+    let (session, _col, _rx) = ready(params).await;
+    let sftp = session.open_sftp().await.expect("SFTP opens");
+    let base = server.dir.to_string_lossy().into_owned();
+    assert!(sftp.list(&base).await.is_ok(), "the folder itself lists");
+    let nul = sftp.list(&format!("{base}/a\0b")).await.expect_err("NUL");
+    assert_eq!(nul.code(), "invalid_path");
+    for name in [".", "..", "a/b", ""] {
+        let path = format!("{base}/{name}");
+        let error = sftp.mkdir(&path).await;
+        assert!(error.is_err(), "{path:?} must be refused");
+    }
+    // Uploading a folder is refused with a reason, not attempted.
+    let (_keep, cancel) = never();
+    let error = sftp
+        .upload(
+            &server.dir,
+            &format!("{base}/x"),
+            false,
+            "t11",
+            |_, _| {},
+            cancel,
+        )
+        .await
+        .expect_err("a folder");
+    assert_eq!(error.code(), "is_folder", "{error}");
+    session.close().await.expect("close");
 }

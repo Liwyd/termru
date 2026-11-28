@@ -126,6 +126,35 @@ See [ADR 0010](architecture/0010-data-model-v2.md) and ADR 0002.
 * **The jump, forward and import code was exercised against OpenSSH `sshd`
   only** (private instances, no PAM, no real firewall between the hops).
 
+## Files (SFTP)
+
+* **Files only.** Upload and download move regular files. A folder dropped on
+  the pane (or picked) is reported ("Folders are not transferred yet") and
+  skipped; a folder cannot be downloaded (its menu entry says why). Deleting a
+  folder, with everything in it, is possible (after two questions).
+* **One selection, no multi-select.** Rename, delete and download work on the
+  entry that is selected; several files are uploaded at once (the picker, a
+  drop), several are not deleted at once.
+* **A name that is not valid UTF-8 shows with a replacement character** and
+  cannot be opened, renamed or deleted from the pane (the SFTP crate is used
+  without its `raw-string` feature). A folder lists its first 10 000 entries
+  and says how many it holds.
+* **Times have a resolution of one second and the 32-bit range of SFTP v3**
+  (until 2106); sizes are 64-bit. Permissions are shown, not edited.
+* **A transfer does not resume.** A cancelled or failed transfer leaves
+  nothing behind (the data goes to a hidden `.termru-<id>.part` file next to
+  the target, which is renamed when the transfer is complete); doing it again
+  starts over. A connection that drops while a transfer runs ends it with an
+  error; a hard kill of the app (or of the connection) can leave that hidden
+  partial file behind.
+* **A server that disables the `sftp` subsystem has no files.** The pane says
+  so; it does not fall back to `scp` or to a shell. A server that forces a
+  chroot or `internal-sftp` shows what that account sees.
+* **The channel is the session's.** The files go through the connection of the
+  session, so a session that is reconnecting has no files until it is back (the
+  pane says so and reads the folder again); `MaxSessions` on the server counts
+  the SFTP channel next to the terminal's.
+
 ## Authentication
 
 See [ADR 0008](architecture/0008-authentication.md).
