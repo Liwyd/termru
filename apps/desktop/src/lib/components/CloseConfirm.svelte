@@ -1,5 +1,6 @@
 <script lang="ts">
   import { sessions, type CloseRequest } from '../stores/sessions.svelte';
+  import { isLocalTab } from '../terminal/session-view';
   import SessionDialog from './SessionDialog.svelte';
 
   /**
@@ -25,6 +26,13 @@
   const copy = $derived.by(() => {
     if (!shown) return { title: '', body: '', confirm: 'Close' };
     if (shown.kind === 'pane') {
+      if (pane?.local) {
+        return {
+          title: 'Close this pane?',
+          body: 'This ends the local shell. Programs running in it may stop. The other panes keep running.',
+          confirm: 'Close pane',
+        };
+      }
       return {
         title: 'Close this pane?',
         body: `This ends its SSH session${pane?.host ? ` to ${pane.host.name}` : ''}. The other panes keep running.`,
@@ -32,6 +40,16 @@
       };
     }
     const name = tab?.title ?? 'this tab';
+    if (tab && isLocalTab(tab)) {
+      return {
+        title: `Close “${name}”?`,
+        body:
+          shown.live > 1
+            ? `This ends its ${shown.live} local shells. Programs running in them may stop.`
+            : 'This ends the local shell. Programs running in it may stop.',
+        confirm: shown.live > 1 ? 'Close shells' : 'Close shell',
+      };
+    }
     if (shown.live > 1) {
       return {
         title: `Close “${name}”?`,

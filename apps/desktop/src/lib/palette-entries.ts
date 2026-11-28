@@ -12,6 +12,7 @@ import { prefs } from './stores/prefs.svelte';
 import { route } from './stores/route.svelte';
 import { sessions, type Pane } from './stores/sessions.svelte';
 import { sync } from './stores/sync.svelte';
+import { hasSession, isLocalTab, tabHealth } from './terminal/session-view';
 import type { Host, ThemePreference } from './types';
 
 /** What the entries do that is not a command of the registry. */
@@ -53,6 +54,7 @@ const PREFERENCE_SECTIONS: { id: string; title: string; keywords: string }[] = [
 /** The section a command belongs to in the palette (default: its own group). */
 const SECTION: Partial<Record<CommandId, string>> = {
   'host.new': 'Create',
+  'tab.newLocal': 'Create',
   'host.import': 'Create',
   'folder.new': 'Create',
   'identity.new': 'Create',
@@ -110,7 +112,10 @@ export function buildPaletteEntries(deps: PaletteDeps): PaletteEntry[] {
       id: `live:${tab.id}`,
       title: `Go to ${tab.title}`,
       group: 'Live',
-      detail: `${tab.panes.length} ${tab.panes.length === 1 ? 'pane' : 'panes'} · ${live ? 'connected' : 'not connected'}`,
+      detail: `${tab.panes.length} ${tab.panes.length === 1 ? 'pane' : 'panes'} · ${
+        // A shell here is running, starting or exited; a connection is up or not.
+        isLocalTab(tab) ? tabHealth(tab).word.toLowerCase() : live ? 'connected' : 'not connected'
+      }`,
       verb: 'Open',
       run: () => {
         sessions.setActive(tab.id);
@@ -166,6 +171,13 @@ export function buildPaletteEntries(deps: PaletteDeps): PaletteEntry[] {
   for (const id of ['host.new', 'host.import', 'folder.new', 'identity.new'] as const) {
     add(commandEntry(id));
   }
+  // A shell on this computer: always there, it asks for nothing.
+  const local = commandEntry('tab.newLocal');
+  add({
+    ...local,
+    verb: 'Open',
+    keywords: `local shell terminal console bash zsh powershell ${local.keywords ?? ''}`.trim(),
+  });
 
   // --- The session you are looking at -------------------------------------
   const tab = sessions.active;
@@ -177,7 +189,7 @@ export function buildPaletteEntries(deps: PaletteDeps): PaletteEntry[] {
       add(commandEntry('pane.splitRight'));
       add(commandEntry('pane.splitDown'));
     }
-    if (pane.host) add(commandEntry('pane.find'));
+    if (hasSession(pane)) add(commandEntry('pane.find'));
     if (connected) {
       add(commandEntry('tab.duplicate'));
       add(commandEntry('tab.detach'));

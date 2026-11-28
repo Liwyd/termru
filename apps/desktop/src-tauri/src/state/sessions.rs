@@ -1,4 +1,11 @@
-//! Ownership and lifecycle of live SSH sessions.
+//! Ownership and lifecycle of live sessions: SSH connections and local shells.
+//!
+//! A session is one of two kinds ([`Origin`]): an SSH connection to a saved
+//! host, or a shell on this machine (see [`local`]). Both feed the same
+//! replay ring and views, so everything above the transport (the terminal,
+//! the panes, the tabs, replay, detach/attach) works for either; what only
+//! an SSH session has (a host, reconnects, forwards, SFTP) is `None` or an
+//! error for a local one.
 //!
 //! Invariants:
 //! * the manager is the **single owner** of every session (one map, shared by
@@ -43,6 +50,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use termru_core::ForwardKind;
 use termru_core::ids::HostId;
+use termru_pty::{PtyEvent, PtySession};
 use termru_ssh::{
     ConnectParams, ErrorCategory, ForwardState, ForwardStatus, ReconnectPolicy, ReplayRing,
     Session, SessionEvent, SessionOptions, SessionStatus,
@@ -52,6 +60,9 @@ use tokio::sync::{Notify, mpsc, watch};
 
 use super::prompts::SessionDirectory;
 use crate::app_error::CommandError;
+
+mod local;
+pub use local::{LocalOpened, open_local};
 
 /// Per-session event buffer between the SSH engine and the forwarder.
 const EVENT_BUFFER: usize = 256;
@@ -233,7 +244,15 @@ impl From<&SessionStatus> for SessionStatusDto {
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionInfo {
     pub id: String,
-    pub host_id: HostId,
+    /// The saved host of an SSH session; a local shell has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<HostId>,
+    /// The session is a shell on this machine.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
+    /// The program of a local session (`zsh`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
     pub status: SessionStatusDto,
     /// The forwards that are up (or failed) right now, by `id`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -304,7 +323,12 @@ fn session_info(id: &str, entry: &Managed) -> SessionInfo {
     let stream = lock_stream(&entry.stream);
     SessionInfo {
         id: id.to_string(),
-        host_id: entry.host_id,
+        host_id: entry.origin.host_id(),
+        local: matches!(entry.origin, Origin::Local { .. }),
+        shell: match &entry.origin {
+            Origin::Local { shell } => Some(shell.clone()),
+            Origin::Ssh { .. } => None,
+        },
         status: stream.status.clone(),
         forwards: stream.forwards.values().cloned().collect(),
         exec_pending: stream.exec_pending,
@@ -317,11 +341,76 @@ fn lock_stream(stream: &Mutex<Stream>) -> MutexGuard<'_, Stream> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// What a session is a session *of*.
+enum Origin {
+    /// A connection to a saved host; `params` re-run it (retry, duplicate).
+    Ssh {
+        host_id: HostId,
+        /// Boxed: much larger than a local session's entry.
+        params: Box<ConnectParams>,
+    },
+    /// A shell on this machine. It has nothing to reconnect to: when the
+    /// shell ends, the session ends.
+    Local { shell: String },
+}
+
+impl Origin {
+    fn host_id(&self) -> Option<HostId> {
+        match self {
+            Self::Ssh { host_id, .. } => Some(*host_id),
+            Self::Local { .. } => None,
+        }
+    }
+}
+
+/// The running transport of a session: the one thing the manager needs from
+/// both kinds (input, resize, close). SSH-only things (SFTP) are reached
+/// through [`SessionManager::engine_session`], which a local shell answers
+/// with `None`.
+#[derive(Clone)]
+enum Live {
+    Ssh(Session),
+    Local(PtySession),
+}
+
+impl Live {
+    fn try_write(&self, data: Vec<u8>) -> Result<(), CommandError> {
+        match self {
+            Self::Ssh(session) => Ok(session.try_write(data)?),
+            Self::Local(pty) => Ok(pty.try_write(data)?),
+        }
+    }
+
+    async fn write(&self, data: Vec<u8>) -> Result<(), CommandError> {
+        match self {
+            Self::Ssh(session) => Ok(session.write(data).await?),
+            Self::Local(pty) => Ok(pty.write(data).await?),
+        }
+    }
+
+    fn try_resize(&self, cols: u16, rows: u16) -> Result<(), CommandError> {
+        match self {
+            Self::Ssh(session) => Ok(session.try_resize(cols, rows)?),
+            Self::Local(pty) => Ok(pty.try_resize(cols, rows)?),
+        }
+    }
+
+    async fn close(&self) {
+        match self {
+            Self::Ssh(session) => {
+                let _ = session.close().await;
+            }
+            Self::Local(pty) => {
+                let _ = pty.close().await;
+            }
+        }
+    }
+}
+
 struct Managed {
-    host_id: HostId,
+    origin: Origin,
     cancel: watch::Sender<bool>,
-    session: Option<Session>,
-    params: ConnectParams,
+    session: Option<Live>,
     /// `true` while the background connection task for this entry runs; a
     /// retry may never start a second task on the same entry.
     task_alive: bool,
@@ -440,12 +529,51 @@ impl SessionManager {
         self.lock().insert(
             id,
             Managed {
-                host_id,
+                origin: Origin::Ssh {
+                    host_id,
+                    params: Box::new(params),
+                },
                 cancel,
                 session: None,
-                params,
                 task_alive: true,
                 geometry: (80, 24),
+                stream: Arc::new(Mutex::new(stream)),
+            },
+        );
+        cancel_rx
+    }
+
+    /// Registers a local shell that is already running: it is `ready` from the
+    /// start (there is nothing to connect). The returned receiver ends the
+    /// session's pump when the session is closed.
+    pub fn register_local(
+        &self,
+        id: &str,
+        shell: &str,
+        pty: PtySession,
+        window: &str,
+        view: Channel<SessionUpdate>,
+        (cols, rows): (u16, u16),
+    ) -> watch::Receiver<bool> {
+        let (cancel, cancel_rx) = watch::channel(false);
+        let stream = Stream {
+            status: SessionStatusDto::Ready,
+            forwards: BTreeMap::new(),
+            exec_pending: false,
+            ring: ReplayRing::new(REPLAY_LIMIT),
+            views: vec![Self::new_view(window, view)],
+            views_changed: Arc::new(Notify::new()),
+        };
+        self.lock().insert(
+            id.to_string(),
+            Managed {
+                origin: Origin::Local {
+                    shell: shell.to_string(),
+                },
+                cancel,
+                session: Some(Live::Local(pty)),
+                task_alive: true,
+                geometry: (cols, rows),
                 stream: Arc::new(Mutex::new(stream)),
             },
         );
@@ -509,8 +637,14 @@ impl SessionManager {
         // The caller starts the new connection task right away: claiming the
         // entry here (under the lock) keeps a second retry out, and keeps the
         // entry from being treated as finished while the task runs.
+        let Origin::Ssh { params, .. } = &entry.origin else {
+            return Err(CommandError::new(
+                "a local terminal cannot be reconnected; open a new one instead",
+            ));
+        };
+        let params = ConnectParams::clone(params);
         entry.task_alive = true;
-        Ok((entry.params.clone(), entry.cancel.subscribe()))
+        Ok((params, entry.cancel.subscribe()))
     }
 
     /// Adds a view to a session without touching its transport (used when a
@@ -648,7 +782,25 @@ impl SessionManager {
 
     pub fn set_session(&self, id: &str, session: Option<Session>) {
         if let Some(entry) = self.lock().get_mut(id) {
-            entry.session = session;
+            entry.session = session.map(Live::Ssh);
+        }
+    }
+
+    /// Forgets the process of a local session that ended (the entry stays, so
+    /// the pane can say how it ended).
+    fn clear_local(&self, id: &str) {
+        if let Some(entry) = self.lock().get_mut(id) {
+            if matches!(entry.session, Some(Live::Local(_))) {
+                entry.session = None;
+            }
+        }
+    }
+
+    /// The program of a local session, `None` for SSH or an unknown id.
+    pub fn local_shell(&self, id: &str) -> Option<String> {
+        match &self.lock().get(id)?.origin {
+            Origin::Local { shell } => Some(shell.clone()),
+            Origin::Ssh { .. } => None,
         }
     }
 
@@ -678,12 +830,16 @@ impl SessionManager {
         out
     }
 
+    /// The connection parameters of an SSH session (a local one has none).
     pub fn params(&self, id: &str) -> Option<ConnectParams> {
-        self.lock().get(id).map(|entry| entry.params.clone())
+        match &self.lock().get(id)?.origin {
+            Origin::Ssh { params, .. } => Some(ConnectParams::clone(params)),
+            Origin::Local { .. } => None,
+        }
     }
 
     pub fn host_id(&self, id: &str) -> Option<HostId> {
-        self.lock().get(id).map(|entry| entry.host_id)
+        self.lock().get(id)?.origin.host_id()
     }
 
     fn is_cancelled(&self, id: &str) -> bool {
@@ -714,7 +870,7 @@ impl SessionManager {
         let _ = entry.cancel.send(true);
         self.ended(id);
         if let Some(session) = entry.session {
-            let _ = session.close().await;
+            session.close().await;
         }
         Ok(())
     }
@@ -728,7 +884,7 @@ impl SessionManager {
             let _ = entry.cancel.send(true);
             self.ended(id);
             if let Some(session) = entry.session {
-                let _ = session.close().await;
+                session.close().await;
             }
         }
     }
@@ -738,16 +894,13 @@ impl SessionManager {
     /// A full queue (the remote stopped reading input) is reported as an
     /// error instead of waiting.
     pub fn try_write(&self, id: &str, data: Vec<u8>) -> Result<(), CommandError> {
-        self.live_session(id)?.try_write(data)?;
-        Ok(())
+        self.live_session(id)?.try_write(data)
     }
 
     /// Like [`SessionManager::try_write`], but waits while the input queue is
     /// full.
     pub async fn write(&self, id: &str, data: Vec<u8>) -> Result<(), CommandError> {
-        let session = self.live_session(id)?;
-        session.write(data).await?;
-        Ok(())
+        self.live_session(id)?.write(data).await
     }
 
     /// Records the terminal size and applies it when the session is up.
@@ -777,10 +930,14 @@ impl SessionManager {
     /// connects or reconnects, and for an id nobody knows). The file pane
     /// opens its SFTP channel on it.
     pub fn engine_session(&self, id: &str) -> Option<Session> {
-        self.lock().get(id).and_then(|entry| entry.session.clone())
+        match self.lock().get(id)?.session.as_ref()? {
+            Live::Ssh(session) => Some(session.clone()),
+            // A local shell has no SFTP: its files are the user's own.
+            Live::Local(_) => None,
+        }
     }
 
-    fn live_session(&self, id: &str) -> Result<Session, CommandError> {
+    fn live_session(&self, id: &str) -> Result<Live, CommandError> {
         let guard = self.lock();
         let entry = guard
             .get(id)
@@ -1107,6 +1264,40 @@ fn banner_to_terminal(text: &str) -> Vec<u8> {
     out
 }
 
+/// An event stream whose output chunks [`coalesce`] can merge: SSH events and
+/// local-shell events alike.
+trait Chunk: Sized {
+    fn from_data(bytes: Vec<u8>) -> Self;
+    /// The bytes when the event is output; the event itself otherwise.
+    fn into_data(self) -> Result<Vec<u8>, Self>;
+}
+
+impl Chunk for SessionEvent {
+    fn from_data(bytes: Vec<u8>) -> Self {
+        Self::Data(bytes)
+    }
+
+    fn into_data(self) -> Result<Vec<u8>, Self> {
+        match self {
+            Self::Data(bytes) => Ok(bytes),
+            other => Err(other),
+        }
+    }
+}
+
+impl Chunk for PtyEvent {
+    fn from_data(bytes: Vec<u8>) -> Self {
+        Self::Data(bytes)
+    }
+
+    fn into_data(self) -> Result<Vec<u8>, Self> {
+        match self {
+            Self::Data(bytes) => Ok(bytes),
+            other => Err(other),
+        }
+    }
+}
+
 /// Merges consecutive output chunks into one update of at most
 /// [`COALESCE_LIMIT`] bytes.
 ///
@@ -1115,10 +1306,7 @@ fn banner_to_terminal(text: &str) -> Vec<u8> {
 /// [`COALESCE_WINDOW`] to add more; a small chunk (a keystroke echo) is
 /// forwarded immediately. Returns the merged bytes and the first event that
 /// is not output (it must be handled next, in order).
-async fn coalesce(
-    first: Vec<u8>,
-    ev_rx: &mut mpsc::Receiver<SessionEvent>,
-) -> (Vec<u8>, Option<SessionEvent>) {
+async fn coalesce<E: Chunk>(first: Vec<u8>, ev_rx: &mut mpsc::Receiver<E>) -> (Vec<u8>, Option<E>) {
     let mut merged = first;
     let deadline = tokio::time::Instant::now() + COALESCE_WINDOW;
     while merged.len() < COALESCE_LIMIT {
@@ -1135,12 +1323,13 @@ async fn coalesce(
                 }
             }
         };
-        match next {
-            SessionEvent::Data(more) if merged.len() + more.len() <= COALESCE_LIMIT => {
+        match next.into_data() {
+            Ok(more) if merged.len() + more.len() <= COALESCE_LIMIT => {
                 merged.extend_from_slice(&more);
             }
             // Over the limit, or not output at all: handled next, in order.
-            other => return (merged, Some(other)),
+            Ok(more) => return (merged, Some(E::from_data(more))),
+            Err(other) => return (merged, Some(other)),
         }
     }
     (merged, None)

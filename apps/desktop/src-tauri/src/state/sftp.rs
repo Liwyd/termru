@@ -106,6 +106,13 @@ impl SftpManager {
         sessions: &SessionManager,
         session_id: &str,
     ) -> Result<SftpClient, SftpError> {
+        if sessions.local_shell(session_id).is_some() {
+            // The UI does not offer files for a local shell: this only answers
+            // a caller that asks anyway.
+            return Err(SftpError::InvalidPath(
+                "a local terminal has no files to browse over SFTP".to_string(),
+            ));
+        }
         let Some(session) = sessions.engine_session(session_id) else {
             // Connecting, reconnecting, or gone: there is no connection to use.
             return Err(SftpError::ConnectionLost);

@@ -14,6 +14,19 @@ import type { Pane, Tab } from '../stores/sessions.svelte';
  */
 export type StatusTone = 'ready' | 'busy' | 'failed' | 'closed' | 'idle';
 
+/**
+ * The pane carries a session: an SSH connection to a host, or a shell on this
+ * computer. A pane without one is empty and waits for the user to pick a host.
+ */
+export function hasSession(pane: Pick<Pane, 'host' | 'local'>): boolean {
+  return pane.host !== null || pane.local === true;
+}
+
+/** The pane is a shell on this computer: no host, no reconnect, no forwards, no files. */
+export function isLocalPane(pane: Pick<Pane, 'local'>): boolean {
+  return pane.local === true;
+}
+
 export function statusTone(status: SessionStatus): StatusTone {
   switch (status.state) {
     case 'ready':
@@ -30,16 +43,29 @@ export function statusTone(status: SessionStatus): StatusTone {
 }
 
 /** The tone of a pane: a restored pane that was never connected is idle, not broken. */
-export function paneTone(pane: Pick<Pane, 'status' | 'restored' | 'host'>): StatusTone {
-  if (!pane.host) return 'idle';
+export function paneTone(pane: Pick<Pane, 'status' | 'restored' | 'host' | 'local'>): StatusTone {
+  if (!hasSession(pane)) return 'idle';
   const tone = statusTone(pane.status);
   return tone === 'closed' && pane.restored ? 'idle' : tone;
 }
 
 /** The one-word status of a pane (colour is never the only signal). */
-export function statusLabel(pane: Pick<Pane, 'status' | 'restored' | 'host'>): string {
-  if (!pane.host) return 'Empty';
+export function statusLabel(pane: Pick<Pane, 'status' | 'restored' | 'host' | 'local'>): string {
+  if (!hasSession(pane)) return 'Empty';
   const status = pane.status;
+  // A local shell is running or it has exited: it never connects or drops.
+  if (isLocalPane(pane)) {
+    switch (status.state) {
+      case 'ready':
+        return 'Running';
+      case 'failed':
+        return 'Failed';
+      case 'closed':
+        return 'Exited';
+      default:
+        return 'Starting';
+    }
+  }
   switch (status.state) {
     case 'ready':
       return 'Connected';
@@ -62,15 +88,16 @@ export function statusLabel(pane: Pick<Pane, 'status' | 'restored' | 'host'>): s
  * footer of the pane shows after the state, so the last output stays whole.
  */
 export function paneReason(
-  pane: Pick<Pane, 'status' | 'host' | 'restored' | 'errorMessage' | 'exitCode'>,
+  pane: Pick<Pane, 'status' | 'host' | 'local' | 'restored' | 'errorMessage' | 'exitCode'>,
 ): string | null {
-  if (!pane.host || pane.restored) return null;
+  if (!hasSession(pane) || pane.restored) return null;
   const status = pane.status;
   const text = (value: string | null | undefined): string | null => value?.trim() || null;
   switch (status.state) {
     case 'failed':
       return text(status.message) ?? text(pane.errorMessage);
     case 'closed':
+      if (isLocalPane(pane)) return exitedWords(pane);
       if (pane.exitCode !== null && pane.exitCode !== undefined) {
         return `Process exited with code ${pane.exitCode}`;
       }
@@ -80,6 +107,19 @@ export function paneReason(
     default:
       return null;
   }
+}
+
+/**
+ * How a local shell ended: `Exited (code 0)`, `Exited (signal Hangup)`. The
+ * backend's reason for a local session is already `code N` or `signal X`;
+ * the exit code that arrived first wins.
+ */
+function exitedWords(pane: Pick<Pane, 'status' | 'exitCode'>): string {
+  if (pane.exitCode !== null && pane.exitCode !== undefined) {
+    return `Exited (code ${pane.exitCode})`;
+  }
+  const reason = pane.status.state === 'closed' ? pane.status.reason.trim() : '';
+  return reason ? `Exited (${reason})` : 'Exited';
 }
 
 /** What a tab says about its sessions: the worst of its panes, as a tone and a word. */
@@ -100,7 +140,7 @@ const SEVERITY: Record<StatusTone, number> = { ready: 0, busy: 1, idle: 2, close
  * tab strip and the sidebar's Live list both say it with this.
  */
 export function tabHealth(tab: Pick<Tab, 'panes'>): TabHealth {
-  const panes = tab.panes.filter((pane) => pane.host !== null);
+  const panes = tab.panes.filter((pane) => hasSession(pane));
   if (panes.length === 0) return { tone: 'idle', word: 'Empty', count: 0, of: 0 };
   let worst = panes[0];
   for (const pane of panes) {
@@ -113,8 +153,14 @@ export function tabHealth(tab: Pick<Tab, 'panes'>): TabHealth {
 }
 
 /** The pane carries a connected session that takes input. */
-export function isInputReady(pane: Pick<Pane, 'status' | 'host' | 'dead'>): boolean {
-  return pane.host !== null && pane.status.state === 'ready' && !pane.dead;
+export function isInputReady(pane: Pick<Pane, 'status' | 'host' | 'local' | 'dead'>): boolean {
+  return hasSession(pane) && pane.status.state === 'ready' && !pane.dead;
+}
+
+/** Every pane with a session in the tab is a local shell (and there is one). */
+export function isLocalTab(tab: Pick<Tab, 'panes'>): boolean {
+  const withSession = tab.panes.filter((pane) => hasSession(pane));
+  return withSession.length > 0 && withSession.every((pane) => isLocalPane(pane));
 }
 
 export const ENCODING_LABEL = 'UTF-8';
@@ -127,10 +173,18 @@ export const ENCODING_LABEL = 'UTF-8';
 export function inputLine(
   pane: Pick<
     Pane,
-    'status' | 'host' | 'dead' | 'restored' | 'awaitingReconnect' | 'errorMessage' | 'exitCode'
+    | 'status'
+    | 'host'
+    | 'local'
+    | 'dead'
+    | 'restored'
+    | 'awaitingReconnect'
+    | 'errorMessage'
+    | 'exitCode'
   >,
 ): string {
-  if (!pane.host) return 'No session';
+  if (!hasSession(pane)) return 'No session';
+  if (isLocalPane(pane)) return localInputLine(pane);
   if (isInputReady(pane)) return `Ready · ${ENCODING_LABEL}`;
   const reason = paneReason(pane);
   const status = pane.status;
@@ -152,17 +206,40 @@ export function inputLine(
   }
 }
 
+/** The footer of a local shell: `Running · UTF-8`, `Exited (code 0) · input off`. */
+function localInputLine(
+  pane: Pick<Pane, 'status' | 'host' | 'local' | 'dead' | 'exitCode' | 'errorMessage'>,
+): string {
+  if (isInputReady(pane)) return `Running · ${ENCODING_LABEL}`;
+  switch (pane.status.state) {
+    case 'failed':
+      return `Failed · ${pane.status.message.trim() || 'the shell could not start'}`;
+    case 'closed':
+      return `${exitedWords(pane)} · input off`;
+    default:
+      return 'Starting · input off';
+  }
+}
+
 /**
  * Whether Reconnect applies to a pane, and why not when it does not: it is
  * for a session that is over (closed, failed or dead), not one that is
- * connected or still connecting.
+ * connected or still connecting. A local shell has nothing to reconnect to:
+ * for it the same button starts a new shell in the pane (`reconnectLabel`).
  */
-export function reconnectState(pane: Pick<Pane, 'status' | 'host' | 'dead'> | null): {
+export function reconnectState(pane: Pick<Pane, 'status' | 'host' | 'local' | 'dead'> | null): {
   can: boolean;
   reason: string;
 } {
-  if (!pane?.host) return { can: false, reason: 'There is no session to reconnect' };
+  if (!pane || !hasSession(pane)) {
+    return { can: false, reason: 'There is no session to reconnect' };
+  }
   const state = pane.status.state;
+  if (isLocalPane(pane)) {
+    return pane.dead || state === 'failed' || state === 'closed'
+      ? { can: true, reason: 'Start a new shell in this pane' }
+      : { can: false, reason: 'The shell is running' };
+  }
   if (pane.dead || state === 'failed' || state === 'closed') {
     return { can: true, reason: 'Connect this session again' };
   }
@@ -172,14 +249,22 @@ export function reconnectState(pane: Pick<Pane, 'status' | 'host' | 'dead'> | nu
   };
 }
 
+/** The name of the action that brings a pane back: a new shell, or the connection. */
+export function reconnectLabel(pane: Pick<Pane, 'local'> | null): string {
+  return pane?.local === true ? 'Restart' : 'Reconnect';
+}
+
 /** `132 × 32`, or an empty string until the grid is measured. */
 export function sizeLabel(cols: number, rows: number): string {
   return cols > 0 && rows > 0 ? `${cols} × ${rows}` : '';
 }
 
-/** The shell segment of the pane header: the remote's own title when it set one. */
-export function shellLabel(pane: Pick<Pane, 'terminalTitle'>): string {
-  return pane.terminalTitle ?? 'shell';
+/**
+ * The shell segment of the pane header: the shell's own title when it set one,
+ * else the program of a local shell (`zsh`).
+ */
+export function shellLabel(pane: Pick<Pane, 'terminalTitle' | 'shell'>): string {
+  return pane.terminalTitle ?? pane.shell ?? 'shell';
 }
 
 /** `ops@192.0.2.10:22` (an IPv6 address is bracketed so the port is clear). */

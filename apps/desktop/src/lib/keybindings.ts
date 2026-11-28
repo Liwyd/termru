@@ -21,6 +21,7 @@
 export type CommandId =
   | 'palette.open'
   | 'tab.new'
+  | 'tab.newLocal'
   | 'tab.close'
   | 'tab.next'
   | 'tab.previous'
@@ -156,6 +157,16 @@ export const COMMANDS: Command[] = [
     title: 'New tab',
     accelerator: 'Mod+T',
     pcAccelerator: 'Mod+Shift+T',
+    group: 'Tabs',
+  },
+  {
+    // A shell on this computer. Ctrl+Shift+T is "New tab", so this is the same
+    // key with Alt on Linux and Windows. On macOS Option+letter types another
+    // character, so there it is Cmd+Shift+T (free: "New tab" is Cmd+T).
+    id: 'tab.newLocal',
+    title: 'Open local terminal',
+    accelerator: 'Mod+Shift+T',
+    pcAccelerator: 'Mod+Alt+Shift+T',
     group: 'Tabs',
   },
   {

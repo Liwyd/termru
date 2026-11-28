@@ -45,6 +45,13 @@
  *                    (implies `approval`)
  *   &menu            the forwards menu of the toolbar opens as soon as a session
  *                    shows one (use with `&demo&v2` on `#sessions`)
+ *   &local[=split]   a local terminal tab opens on start: a fake shell on "this
+ *                    computer" (`ali@workstation ~ $`) that echoes what is typed
+ *                    and knows echo, pwd, whoami, hostname, ls, date, clear and
+ *                    exit (`exit` ends it: "Exited (code 0)", then Restart).
+ *                    `split`: a tab with a connected SSH pane and a local pane
+ *                    side by side
+ *   &plus            the + menu of the tab strip opens (use on `#sessions`)
  *   &palette[=text]  the command palette opens on start (with `text` typed in)
  *   &import          the "Import from SSH config" dialog opens on start
  *   &files[=denied|empty|transfer|conflict|many]
@@ -151,6 +158,10 @@ export interface MockFlags {
   importConfig: boolean;
   /** The forwards menu of the Sessions toolbar opens once there is one. */
   menu: boolean;
+  /** A local terminal opens on start: a tab of its own, or in a split with an SSH pane. */
+  local: 'tab' | 'split' | null;
+  /** The + menu of the Sessions tab strip opens on start. */
+  plus: boolean;
   /** The command palette opens on start, with this text typed (empty: none), or null. */
   palette: string | null;
   /** The files pane opens on start (`home`, or a state to start in), or null. */
@@ -193,6 +204,8 @@ function readFlags(): MockFlags {
     review: params.has('review') ? params.get('review') || 'atlas-prod' : null,
     importConfig: params.has('import'),
     menu: params.has('menu'),
+    local: params.has('local') ? (params.get('local') === 'split' ? 'split' : 'tab') : null,
+    plus: params.has('plus'),
     palette: params.has('palette') ? (params.get('palette') ?? '') : null,
     files: params.has('files') ? filesFlag(params.get('files')) : null,
   };
@@ -977,6 +990,8 @@ interface MockSession {
   forwards: ForwardUpdate[];
   /** The session runs without the synced exec-like fields (not approved here). */
   execPending: boolean;
+  /** A shell on this computer: no host (`hostId` is empty). */
+  local?: { shell: string };
 }
 
 const sessions = new Map<string, MockSession>();
@@ -1144,10 +1159,10 @@ function sessionOf(id: string): MockSession {
   return session;
 }
 
-function createSession(host: Host, variant: SessionVariant): MockSession {
+function createSession(host: Host | null, variant: SessionVariant): MockSession {
   const session: MockSession = {
     id: `mock-session-${nextSessionId++}`,
-    hostId: host.id,
+    hostId: host?.id ?? '',
     variant,
     status: { state: 'connecting' },
     views: [],
@@ -1224,6 +1239,78 @@ function closeSession(session: MockSession): void {
   }
 }
 
+// ---- the fake local shell ---------------------------------------------------
+
+/** The prompt of the fake local shell: `ali@workstation ~ $ `. */
+const LOCAL_PROMPT = `${ansi('1;32', 'ali@workstation')} ${ansi('34', '~')} $ `;
+
+/** A shell on "this computer", running from the start: it prints its prompt and waits. */
+function openLocalSession(view: ChannelLike): MockSession {
+  const session = createSession(null, 'generic');
+  session.local = { shell: 'zsh' };
+  session.views.push(view);
+  later(session, 40, () => setStatus(session, { state: 'ready' }));
+  later(session, 70, () => sendData(session, LOCAL_PROMPT));
+  return session;
+}
+
+/** The output of a command typed into the fake local shell. */
+function runLocalCommand(input: string): string {
+  const [name = '', ...rest] = input.trim().split(/\s+/);
+  switch (name) {
+    case '':
+      return '';
+    case 'echo':
+      return `${rest.join(' ')}\r\n`;
+    case 'pwd':
+      return '/home/ali\r\n';
+    case 'whoami':
+      return 'ali\r\n';
+    case 'hostname':
+      return 'workstation\r\n';
+    case 'date':
+      return `${new Date().toUTCString()}\r\n`;
+    case 'clear':
+      return '\x1b[2J\x1b[H';
+    case 'ls':
+      return [ansi('34', 'Documents/'), ansi('34', 'projects/'), 'notes.md'].join('  ') + '\r\n';
+    default:
+      return `zsh: command not found: ${name}\r\n`;
+  }
+}
+
+/** The typed bytes of `session_write` for the fake local shell. */
+function typeIntoLocal(session: MockSession, bytes: number[]): void {
+  if (session.status.state !== 'ready') return;
+  const text = new TextDecoder()
+    .decode(new Uint8Array(bytes))
+    .replace(/\x1b\[[0-9;]*[A-Za-z~]/g, '');
+  for (const char of text) {
+    if (char === '\r' || char === '\n') {
+      const command = session.line;
+      session.line = '';
+      sendData(session, '\r\n');
+      if (command.trim() === 'exit') {
+        send(session, { kind: 'exit', code: 0 });
+        setStatus(session, { state: 'closed', reason: 'code 0' });
+        return;
+      }
+      sendData(session, runLocalCommand(command) + LOCAL_PROMPT);
+    } else if (char === '\x7f' || char === '\b') {
+      if (session.line.length > 0) {
+        session.line = session.line.slice(0, -1);
+        sendData(session, '\b \b');
+      }
+    } else if (char === '\x03') {
+      session.line = '';
+      sendData(session, `^C\r\n${LOCAL_PROMPT}`);
+    } else if (char >= ' ') {
+      session.line += char;
+      sendData(session, char);
+    }
+  }
+}
+
 /** Absolute path of `cd <target>` from `cwd` (`~` is the home directory). */
 function resolvePath(cwd: string, target: string): string {
   if (target === '' || target === '~') return '~';
@@ -1273,6 +1360,7 @@ function runCommand(session: MockSession, host: Host, input: string): string {
 
 /** The typed bytes of `session_write`: echo them like a shell would. */
 function typeInto(session: MockSession, bytes: number[]): void {
+  if (session.local) return typeIntoLocal(session, bytes);
   const host = hostOf(session.hostId);
   // Arrow keys and other escape sequences are not echoed.
   const text = new TextDecoder()
@@ -1331,6 +1419,8 @@ function scheduleStartup(): void {
     flags.importConfig ||
     flags.palette !== null ||
     flags.files !== null ||
+    flags.local !== null ||
+    flags.plus ||
     flags.menu;
   if (startupScheduled || !acts) return;
   startupScheduled = true;
@@ -1338,6 +1428,8 @@ function scheduleStartup(): void {
   setTimeout(() => {
     void (async () => {
       if (flags.demo) await connectRestoredPanes();
+      if (flags.local !== null) await openLocalTerminalOnStart(flags.local);
+      if (flags.plus) openPlusMenu();
       if (flags.files !== null) await openFilesOnStart(flags.files);
       if (flags.edit !== null) await openEditor(flags.edit);
       if (flags.connect !== null) await openConnect(flags.connect);
@@ -1441,6 +1533,42 @@ async function selectEntities(): Promise<void> {
     const found = hosts.identities.find((identity) => identity.name === flags.identity);
     if (found) identities.selectedId = found.id;
   }
+}
+
+/**
+ * `?local`: a local terminal tab, shown on the Sessions page. `split`: the
+ * first host's session with a local pane beside it, in one tab.
+ */
+async function openLocalTerminalOnStart(kind: 'tab' | 'split'): Promise<void> {
+  const [{ startLocalTerminal }, { sessions: store }, { hosts }] = await Promise.all([
+    import('../stores/new-session'),
+    import('../stores/sessions.svelte'),
+    import('../stores/hosts.svelte'),
+  ]);
+  const first = hosts.sortedAll[0];
+  if (kind === 'split' && first) {
+    const tab = store.open(first, {});
+    const stored = store.tabs.find((entry) => entry.id === tab.id) ?? tab;
+    const empty = store.splitActive('columns');
+    if (empty) store.connectLocalPane(empty);
+    store.focusPane(stored.panes[0]);
+    const { route } = await import('../stores/route.svelte');
+    route.go('sessions');
+    return;
+  }
+  startLocalTerminal();
+}
+
+/** `?plus`: opens the + menu of the tab strip, once the Sessions page has it. */
+function openPlusMenu(): void {
+  const open = (tries: number): void => {
+    const button = document.querySelector<HTMLButtonElement>('nav [aria-label="New session"]');
+    // Once the page has settled: the terminal takes the focus when it mounts,
+    // and a menu opened before that would close again.
+    if (button) setTimeout(() => button.click(), 1200);
+    else if (tries > 0) setTimeout(() => open(tries - 1), 100);
+  };
+  open(30);
 }
 
 /** `?palette`: presses the palette chord of the platform, then types the text. */
@@ -1752,6 +1880,7 @@ let nextTransferId = 1;
 /** Runs a file command against the session's fake file system; a failure carries its `code`. */
 function withFiles<T>(args: Args, run: (fs: MockFs, session: MockSession) => T): T {
   const session = sessionOf(arg<string>(args, 'sessionId'));
+  if (session.local) return commandError('a local terminal has no files to browse over SFTP');
   let tree = trees.get(session.id);
   if (!tree) {
     tree = new MockFs({ many: flags.files === 'many' });
@@ -2011,10 +2140,19 @@ const handlers: Record<string, Handler> = {
       options.hop_secrets,
     ).id;
   },
+  session_open_local: (args) => {
+    const geometry = arg<{ cols: number; rows: number }>(args, 'geometry');
+    validateGeometry(geometry.cols, geometry.rows);
+    const session = openLocalSession(arg<ChannelLike>(args, 'channel'));
+    return { id: session.id, shell: 'zsh' };
+  },
   session_retry: (args) => {
     const geometry = arg<{ cols: number; rows: number }>(args, 'geometry');
     validateGeometry(geometry.cols, geometry.rows);
     const session = sessionOf(arg<string>(args, 'id'));
+    if (session.local) {
+      return commandError('a local terminal cannot be reconnected; open a new one instead');
+    }
     session.views.push(arg<ChannelLike>(args, 'channel'));
     for (const timer of session.timers) clearTimeout(timer);
     session.timers.clear();
@@ -2025,6 +2163,8 @@ const handlers: Record<string, Handler> = {
     const geometry = arg<{ cols: number; rows: number }>(args, 'geometry');
     validateGeometry(geometry.cols, geometry.rows);
     const source = sessionOf(arg<string>(args, 'id'));
+    // A copy of a local shell is another shell.
+    if (source.local) return openLocalSession(arg<ChannelLike>(args, 'channel')).id;
     // A duplicate re-uses what the original was opened with, hop secrets included.
     return openSession(source.hostId, arg<ChannelLike>(args, 'channel'), undefined, true).id;
   },
@@ -2109,7 +2249,9 @@ const handlers: Record<string, Handler> = {
   session_list: (): SessionInfo[] =>
     [...sessions.values()].map((session) => ({
       id: session.id,
-      host_id: session.hostId,
+      ...(session.local
+        ? { local: true, shell: session.local.shell }
+        : { host_id: session.hostId }),
       status: session.status,
       ...(session.forwards.length > 0 ? { forwards: session.forwards } : {}),
       ...(session.execPending ? { exec_pending: true } : {}),
@@ -2403,6 +2545,8 @@ export function resetMock(next: Partial<MockFlags> = {}): void {
     review: null,
     importConfig: false,
     menu: false,
+    local: null,
+    plus: false,
     palette: null,
     files: null,
     ...next,

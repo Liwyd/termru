@@ -78,9 +78,14 @@ class ConnectFlow {
    * pane, or one whose authentication failed) asks for it first.
    */
   async reconnect(pane: Pane): Promise<void> {
+    const target = sessions.paneById(pane.id) ?? pane;
+    // A local shell asks for nothing: "reconnecting" it starts a new shell.
+    if (target.local) {
+      sessions.retry(target);
+      return;
+    }
     const host = pane.host;
     if (!host) return;
-    const target = sessions.paneById(pane.id) ?? pane;
     const authFailed = target.lastFailure?.category === 'auth';
     // The backend keeps the credentials of a session it still knows (the
     // jump hosts' too), and reconnects it without them.

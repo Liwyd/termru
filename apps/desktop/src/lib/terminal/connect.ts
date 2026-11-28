@@ -14,6 +14,7 @@ import { Channel } from '../ipc-backend';
 import { errorMessage } from '../stores/hosts.svelte';
 import { sessions, type Pane } from '../stores/sessions.svelte';
 import type { HopSecrets, SessionGeometry, SessionInfo, SessionUpdate } from '../types';
+import { hasSession } from './session-view';
 import { decodeBase64 } from './codec';
 import { fitTerminal, terminalSize, whenFontsReady } from './create';
 import type { TerminalHandle } from './registry';
@@ -57,8 +58,8 @@ export async function startConnection(
   handle: TerminalHandle,
   generation: number,
 ): Promise<void> {
-  // An empty pane has no host: there is nothing to connect to.
-  if (!pane.host) return;
+  // An empty pane has neither a host nor a local shell: nothing to connect to.
+  if (!hasSession(pane)) return;
   // This terminal already connected for this generation: a remount only
   // re-shows it.
   if (handle.generation === generation) return;
@@ -152,6 +153,13 @@ async function openFresh(
   channel: Channel<SessionUpdate>,
   geometry: SessionGeometry,
 ): Promise<Opened> {
+  // A shell on this computer: there is no host, no credentials, and nothing
+  // to duplicate from (a copy of a shell is a new shell).
+  if (pane.local) {
+    const opened = await api.sessionOpenLocal(geometry, channel);
+    pane.shell = opened.shell;
+    return { sessionId: opened.id, created: true };
+  }
   if (!pane.host) throw new Error('the pane has no host');
   if (pane.duplicateFrom) {
     const id = await api.sessionDuplicate(pane.duplicateFrom, geometry, channel);
@@ -205,7 +213,8 @@ async function reopen(
     return { sessionId: previous, created: false };
   }
 
-  if (known && !pane.freshConnect) {
+  // A local shell has nothing to reconnect to: when it ended, a new one starts.
+  if (known && !pane.freshConnect && !pane.local) {
     try {
       // The backend keeps the connection parameters of a stopped session.
       await api.sessionRetry(previous, geometry, channel);

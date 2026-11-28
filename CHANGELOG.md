@@ -9,6 +9,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* **Local terminal**, Phase 6b. A shell on this computer in a tab or a pane,
+  with the terminal, panes, tabs, scrollback replay, find, detach and layout
+  that SSH sessions have. Open it from the **+** menu of the tab strip (**New
+  SSH session…** / **New local terminal**), from the empty Sessions page, from
+  the command palette (**Open local terminal**, found by *local*, *shell* or
+  *terminal*) or with **Ctrl+Alt+Shift+T** (**⌘⇧T** on macOS); it asks for nothing.
+  * It runs your login shell (`$SHELL`, else `/bin/sh`; `-l` on macOS, where an
+    app started from the Dock lacks the login `PATH`; PowerShell or `ComSpec`
+    on Windows) in your home directory, with `TERM=xterm-256color` and
+    `COLORTERM=truecolor`. Splitting a local pane opens another local shell;
+    splitting an SSH pane leaves an empty pane whose picker now starts with
+    **Local terminal**. A tab is named **Local**, its pane header says
+    `Local · zsh` (or the title the shell sets).
+  * The words fit the vocabulary: **Running** and **Exited (code n)** (or
+    **Exited (signal Hangup)**), never Connected or Disconnected. Nothing
+    reconnects by itself: when the shell ends the pane says how, and the one
+    button of its footer is **Restart**, which starts a new shell in the pane.
+    **Files**, forwards, **Copy SSH command** and the approval notice do not
+    apply: Files is off with the reason, the others are not shown. Duplicate
+    opens another local shell. Closing asks like it does for an SSH tab, in
+    words that fit a shell ("This ends the local shell").
+  * The sidebar's **Live** list shows a local tab with a terminal glyph instead
+    of the host dot (same colours for running, exited and failed). A saved
+    layout remembers local panes (`local: true` on the leaf, an additive field)
+    and starts a fresh shell for each when the app opens again.
+  * New crate **`termru-pty`** on `portable-pty` 0.9 (MIT; review in
+    `docs/security/dependency-review.md`): output, input, resize, exit code or
+    signal and close behind the shape of an SSH session, three plain threads per
+    shell (reader, writer, reaper), a hang-up and then `SIGKILL` for a shell that
+    ignores it, the child always reaped, no descriptor left behind. New command
+    `session_open_local`; `session_list` carries `local` and `shell` for a local
+    session (and no `host_id`). Tested against real shells (`/bin/sh`, `cat`,
+    `stty`), including the descriptors and the zombie, and through the app's
+    `SessionManager` (`tests/local_e2e.rs`).
+  * Dev mock: `?mock&local` opens a fake shell (`ali@workstation ~ $`) that
+    echoes what you type and knows `echo`, `pwd`, `whoami`, `hostname`, `ls`,
+    `date`, `clear` and `exit`.
+  * Fixed on the way: two panes with the same name (two local shells, two
+    sessions to one host) were two landmarks with one name for a screen reader;
+    a repeated name now carries its number.
+
 * **Files (SFTP)**, Phase 6a. A session's files open in its pane (toolbar
   **Files** button, **Open files** in the More menu and in the terminal's
   context menu, and **Open files for <host>** in the command palette); the

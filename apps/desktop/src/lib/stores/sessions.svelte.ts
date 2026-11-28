@@ -12,6 +12,7 @@ import {
   type TreeNode,
 } from '../pane-tree';
 import { disposeTerminal } from '../terminal/registry';
+import { hasSession } from '../terminal/session-view';
 import { disposeFiles } from './files.svelte';
 import { clearWriteQueue } from '../terminal/write-queue';
 import { errorMessage, hosts } from './hosts.svelte';
@@ -32,8 +33,15 @@ export interface Pane {
   id: string;
   /** Backend session id, once the connection was started. */
   sessionId: string | null;
-  /** The host of the pane; null while the pane is empty. */
+  /** The host of the pane; null while the pane is empty, and for a local shell. */
   host: Host | null;
+  /**
+   * The pane is a shell on this computer: no host, nothing to reconnect to,
+   * no forwards and no files. Its Restart starts a new shell.
+   */
+  local?: boolean;
+  /** The program of a local shell (`zsh`), once the backend started it. */
+  shell?: string | null;
   title: string;
   status: SessionStatus;
   /** In-memory only; needed to re-open the connection after a failure. */
@@ -134,6 +142,9 @@ export interface CloseRequest {
   /** How many live sessions the close ends. */
   live: number;
 }
+
+/** The name of a tab and a pane that run a shell on this computer. */
+export const LOCAL_TITLE = 'Local';
 
 /** The longest window title kept (a shell can set anything). */
 const MAX_TITLE_LENGTH = 120;
@@ -240,6 +251,56 @@ export class SessionStore {
     };
   }
 
+  /** Creates a pane for a shell on this computer. */
+  #newLocalPane(): Pane {
+    return {
+      ...this.#newPane(null, {}, false),
+      local: true,
+      shell: null,
+      title: LOCAL_TITLE,
+      status: { state: 'connecting' },
+      dead: false,
+    };
+  }
+
+  /** Opens a shell on this computer in a tab of its own. */
+  openLocal(): Tab {
+    const pane = this.#newLocalPane();
+    const tab: Tab = {
+      id: newTabId(),
+      title: LOCAL_TITLE,
+      panes: [pane],
+      activePaneId: pane.id,
+      root: leafTree(pane.id),
+      zoomedPaneId: null,
+    };
+    this.tabs = [...this.tabs, tab];
+    this.scheduleLayoutSave();
+    this.activeId = tab.id;
+    return tab;
+  }
+
+  /** Starts a shell on this computer in an empty pane (the pane picker). */
+  connectLocalPane(pane: Pane): void {
+    const found = this.#resolve(this.tabOfPane(pane.id)?.id ?? '', pane.id);
+    if (!found) return;
+    const { tab, pane: target } = found;
+    target.host = null;
+    target.local = true;
+    target.shell = null;
+    target.title = LOCAL_TITLE;
+    target.status = { state: 'connecting' };
+    target.dead = false;
+    target.errorMessage = null;
+    target.exitCode = null;
+    target.secrets = {};
+    target.hopSecrets = undefined;
+    target.hopRemember = [];
+    target.generation += 1;
+    if (tab.title === 'New pane' || tab.panes.length === 1) tab.title = LOCAL_TITLE;
+    this.scheduleLayoutSave();
+  }
+
   open(host: Host, secrets: SessionSecrets, rememberSecret = false, hops?: HopAnswers): Tab {
     const pane = this.#newPane(host, secrets, rememberSecret, hops);
     const tab: Tab = {
@@ -333,7 +394,8 @@ export class SessionStore {
 
   /**
    * Splits the pane with the focus. The new pane is empty: the user picks
-   * a host for it.
+   * a host for it. Splitting a local shell opens another local shell: there
+   * is nothing to pick.
    */
   splitActive(direction: 'columns' | 'rows'): Pane | null {
     const tab = this.active;
@@ -344,7 +406,7 @@ export class SessionStore {
       notify({ key: 'session.pane-limit', values: { count: MAX_PANES_PER_TAB } });
       return null;
     }
-    const created = this.#newPane(null, {}, false);
+    const created = pane.local ? this.#newLocalPane() : this.#newPane(null, {}, false);
     const root = splitNode(tab.root, pane.id, direction, created.id);
     if (!root) return null;
     tab.root = root;
@@ -503,7 +565,7 @@ export class SessionStore {
 
   /** True while a pane has (or is starting) a session of its own. */
   isLive(pane: Pane): boolean {
-    if (!pane.host) return false;
+    if (!hasSession(pane)) return false;
     const state = pane.status.state;
     return (
       state === 'ready' ||
@@ -669,6 +731,7 @@ export class SessionStore {
             root: toLayoutNode(
               tab.root,
               new Map(tab.panes.map((pane) => [pane.id, pane.host?.id ?? null])),
+              new Set(tab.panes.filter((pane) => pane.local === true).map((pane) => pane.id)),
             ),
             active_pane: tab.activePaneId ?? undefined,
           })),
@@ -712,6 +775,13 @@ export class SessionStore {
       const leaves = layoutLeaves(tabLayout.root);
       const panes: Pane[] = [];
       for (const leaf of leaves) {
+        if (leaf.local) {
+          // A shell on this computer needs nothing from the user: it starts again.
+          const local = this.#newLocalPane();
+          local.id = leaf.pane;
+          panes.push(local);
+          continue;
+        }
         const host = leaf.host_id ? byId.get(leaf.host_id) : undefined;
         if (leaf.host_id && !host) continue; // the host was deleted meanwhile
         const pane = this.#newPane(host ?? null, {}, false);
@@ -760,6 +830,26 @@ export class SessionStore {
     const tab: Tab = {
       id: newTabId(),
       title: host.name,
+      panes: [pane],
+      activePaneId: pane.id,
+      root: leafTree(pane.id),
+      zoomedPaneId: null,
+    };
+    this.tabs = [...this.tabs, tab];
+    this.activeId = tab.id;
+    return tab;
+  }
+
+  /** Creates a view for a local shell owned by another window (see `attachTab`). */
+  attachLocalTab(sessionId: string, shell: string | null): Tab {
+    const pane: Pane = {
+      ...this.#newLocalPane(),
+      shell,
+      attachTo: sessionId,
+    };
+    const tab: Tab = {
+      id: newTabId(),
+      title: LOCAL_TITLE,
       panes: [pane],
       activePaneId: pane.id,
       root: leafTree(pane.id),

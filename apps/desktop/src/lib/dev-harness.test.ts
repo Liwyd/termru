@@ -160,6 +160,8 @@ describe('mock backend: command coverage', () => {
         recordingChannel().channel,
       );
     },
+    sessionOpenLocal: () =>
+      api.sessionOpenLocal({ cols: 80, rows: 24 }, recordingChannel().channel),
     sessionRetry: async () => {
       const id = await openProbeSession();
       return api.sessionRetry(id, { cols: 80, rows: 24 }, recordingChannel().channel);
@@ -380,6 +382,63 @@ describe('mock backend: sessions', () => {
     expect(answer.startsWith('\r\n')).toBe(true);
     expect(answer).toContain('/srv/atlas');
     expect(answer.endsWith('$ ')).toBe(true);
+  });
+
+  describe('the fake local shell', () => {
+    async function openLocal() {
+      const { channel, updates } = recordingChannel();
+      const opened = await api.sessionOpenLocal({ cols: 80, rows: 24 }, channel);
+      await vi.advanceTimersByTimeAsync(500);
+      return { ...opened, updates };
+    }
+
+    it('is a running shell with a prompt and no host', async () => {
+      const { id, shell, updates } = await openLocal();
+      expect(shell).toBe('zsh');
+      expect(states(updates)).toEqual(['ready']);
+      expect(decode(updates)).toContain('ali@workstation');
+      expect(decode(updates).endsWith('$ ')).toBe(true);
+      const [info] = await api.sessionList();
+      expect(info).toEqual({ id, local: true, shell: 'zsh', status: { state: 'ready' } });
+      expect(info).not.toHaveProperty('host_id');
+    });
+
+    it('echoes typed input, answers commands and ends on exit', async () => {
+      const { id, updates } = await openLocal();
+      updates.length = 0;
+      await api.sessionWrite(id, [...new TextEncoder().encode('echo hi there')]);
+      expect(decode(updates)).toBe('echo hi there');
+      updates.length = 0;
+      await api.sessionWrite(id, [13]);
+      expect(decode(updates)).toContain('hi there\r\n');
+      expect(decode(updates).endsWith('$ ')).toBe(true);
+
+      updates.length = 0;
+      await api.sessionWrite(id, [...new TextEncoder().encode('exit\r')]);
+      expect(updates).toContainEqual({ kind: 'exit', code: 0 });
+      expect(states(updates)).toEqual(['closed']);
+      expect((await api.sessionList())[0].status).toEqual({ state: 'closed', reason: 'code 0' });
+    });
+
+    it('has nothing to reconnect to and no files', async () => {
+      const { id } = await openLocal();
+      await expect(
+        api.sessionRetry(id, { cols: 80, rows: 24 }, recordingChannel().channel),
+      ).rejects.toThrow(/cannot be reconnected/);
+      await expect(api.sftpList(id, '')).rejects.toThrow(/no files/);
+    });
+
+    it('duplicates into another local shell', async () => {
+      const { id } = await openLocal();
+      const copy = await api.sessionDuplicate(
+        id,
+        { cols: 80, rows: 24 },
+        recordingChannel().channel,
+      );
+      expect(copy).not.toBe(id);
+      const list = await api.sessionList();
+      expect(list.filter((info) => info.local)).toHaveLength(2);
+    });
   });
 
   it('ignores typing in a log stream until Ctrl C', async () => {

@@ -37,6 +37,7 @@ tokio = { workspace = true }
 termru-core = { workspace = true }
 termru-store = { workspace = true }
 termru-ssh = { workspace = true }
+termru-pty = { workspace = true }
 async-trait = "0.1"
 base64 = "0.22"
 # HTTP client for the cloud sync API. The rustls backend with the native

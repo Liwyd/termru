@@ -16,6 +16,7 @@
   import { sessions } from './lib/stores/sessions.svelte';
   import { shortcuts } from './lib/stores/shortcuts.svelte';
   import { sshImport } from './lib/stores/ssh-import.svelte';
+  import { startLocalTerminal } from './lib/stores/new-session';
   import { sync } from './lib/stores/sync.svelte';
   import { terminalUi } from './lib/stores/terminal-ui.svelte';
   import { notify, notices } from './lib/notify.svelte';
@@ -129,6 +130,9 @@
         break;
       case 'tab.new':
         openPalette('hosts');
+        break;
+      case 'tab.newLocal':
+        startLocalTerminal();
         break;
       case 'tab.close':
         // A tab with a live session asks before it goes.
@@ -280,6 +284,12 @@
       const info = sessions_.find((entry) => entry.id === sessionId);
       if (!info) {
         notify({ key: 'session.unavailable' });
+        return;
+      }
+      // A shell on this computer has no host: its window shows the shell.
+      if (info.local) {
+        sessions.attachLocalTab(sessionId, info.shell ?? null);
+        route.go('sessions');
         return;
       }
       const host = hosts.hosts.find((entry) => entry.id === info.host_id);

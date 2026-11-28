@@ -90,8 +90,9 @@ pub struct TabLayout {
     pub active_pane: Option<PaneId>,
 }
 
-/// A pane either displays no session yet (empty) or is bound to a host profile
-/// that the frontend reconnects when the layout is restored.
+/// A pane either displays no session yet (empty), is bound to a host profile
+/// that the frontend reconnects when the layout is restored, or is a shell on
+/// this computer (`local`), which the frontend starts again.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaneNode {
@@ -99,6 +100,10 @@ pub enum PaneNode {
         pane: PaneId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host_id: Option<HostId>,
+        /// A shell on this computer: it has no host. Documents written before
+        /// local shells existed lack the field, and mean `false`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        local: bool,
     },
     Split {
         direction: SplitDirection,
@@ -221,7 +226,32 @@ mod tests {
         PaneNode::Leaf {
             pane: PaneId::new(),
             host_id: host,
+            local: false,
         }
+    }
+
+    /// A document from before local shells has no `local` field; a local leaf
+    /// survives a round trip.
+    #[test]
+    fn local_leaves_round_trip_and_old_documents_still_load() {
+        let old: PaneNode =
+            serde_json::from_str(r#"{"leaf":{"pane":"00000000-0000-0000-0000-000000000001"}}"#)
+                .unwrap();
+        assert!(matches!(old, PaneNode::Leaf { local: false, .. }));
+        let local = PaneNode::Leaf {
+            pane: PaneId::new(),
+            host_id: None,
+            local: true,
+        };
+        let json = serde_json::to_string(&local).unwrap();
+        assert!(json.contains(r#""local":true"#), "{json}");
+        assert_eq!(serde_json::from_str::<PaneNode>(&json).unwrap(), local);
+        // The usual leaf stays as small as before.
+        assert!(
+            !serde_json::to_string(&leaf(None))
+                .unwrap()
+                .contains("local")
+        );
     }
 
     #[test]

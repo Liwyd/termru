@@ -170,7 +170,9 @@
   {#if pane.status.state === 'connecting' || pane.status.state === 'authenticating'}
     <div class="overlay" role="status">
       <span class="spinner" aria-hidden="true"></span>
-      <span>Connecting to {pane.host?.address ?? 'the host'}…</span>
+      <span>
+        {pane.local ? 'Starting the shell…' : `Connecting to ${pane.host?.address ?? 'the host'}…`}
+      </span>
     </div>
   {:else if pane.status.state === 'reconnecting'}
     <div class="chip" role="status">

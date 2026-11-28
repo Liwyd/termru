@@ -9,7 +9,7 @@
   import { chord } from '../terminal/actions';
   import { copyText } from '../terminal/links';
   import { getTerminal } from '../terminal/registry';
-  import { reconnectState, sshCommand } from '../terminal/session-view';
+  import { hasSession, reconnectLabel, reconnectState, sshCommand } from '../terminal/session-view';
   import { execApproval } from '../stores/exec-approval.svelte';
   import ForwardsIndicator from './ForwardsIndicator.svelte';
   import PopMenu from './PopMenu.svelte';
@@ -26,6 +26,8 @@
 
   const pane = $derived(sessions.activePaneOf(tab));
   const host = $derived(pane?.host ?? null);
+  /** The pane runs a shell on this computer: no host, no files, nothing to reconnect. */
+  const local = $derived(pane?.local === true);
   /** Duplicate and Detach work from a session that is connected. */
   const connected = $derived(pane?.status.state === 'ready' && pane.sessionId !== null);
   const full = $derived(tab.panes.length >= 16);
@@ -39,6 +41,9 @@
 
   const splitReason = 'A tab holds at most 16 panes';
   const needsSession = (what: string) => `${what} needs a connected session`;
+  const noFilesHere = 'Files browses a server over SFTP; a local terminal has none';
+  /** Why the Files tool is off, or null when it works (or is just not connected yet). */
+  const filesReason = $derived(local ? noFilesHere : needsSession('Files'));
 
   function splitDown(): void {
     if (!pane || full) return;
@@ -72,25 +77,39 @@
       {
         id: 'files',
         label: filesOpen ? 'Show the terminal' : 'Open files',
-        disabled: !filesOpen && !connected,
-        reason: needsSession('Files'),
+        disabled: local || (!filesOpen && !connected),
+        reason: filesReason,
       },
-      { id: 'reconnect', label: 'Reconnect', disabled: !again.can, reason: again.reason },
+      {
+        id: 'reconnect',
+        label: reconnectLabel(pane),
+        disabled: !again.can,
+        reason: again.reason,
+      },
       {
         id: 'find',
         label: 'Find in terminal',
         hint: chord('Ctrl+Shift+F', '⌘F'),
-        disabled: !pane?.host,
+        disabled: !pane || !hasSession(pane),
         reason: 'No terminal here',
       },
-      { id: 'clear', label: 'Clear scrollback', disabled: !pane?.host, reason: 'No terminal here' },
       {
+        id: 'clear',
+        label: 'Clear scrollback',
+        disabled: !pane || !hasSession(pane),
+        reason: 'No terminal here',
+      },
+    ];
+    // An SSH command to copy needs a host: a local shell has none, so the
+    // entry is not offered at all.
+    if (!local) {
+      list.push({
         id: 'copy-ssh',
         label: 'Copy SSH command',
         disabled: !host,
         reason: 'No host in this pane',
-      },
-    ];
+      });
+    }
     if (pane?.execPending && host) {
       list.push({ id: 'review-settings', label: 'Review synced settings…', separatorBefore: true });
     }
@@ -171,14 +190,14 @@
     class:on={filesOpen}
     aria-label="Files"
     aria-pressed={filesOpen}
-    aria-disabled={connected || filesOpen ? undefined : 'true'}
+    aria-disabled={!local && (connected || filesOpen) ? undefined : 'true'}
     title={filesOpen
       ? 'Show the terminal'
-      : connected
+      : connected && !local
         ? 'Browse the files of this server (SFTP)'
-        : needsSession('Files')}
+        : filesReason}
     onclick={() => {
-      if (pane && (connected || filesOpen)) sessions.toggleFiles(pane);
+      if (pane && !local && (connected || filesOpen)) sessions.toggleFiles(pane);
     }}
   >
     <SessionIcon name="files" />
@@ -209,7 +228,9 @@
     aria-label="Duplicate"
     aria-disabled={connected ? undefined : 'true'}
     title={connected
-      ? 'Open a second session to the same host in a new tab'
+      ? local
+        ? 'Open another local terminal in a new tab'
+        : 'Open a second session to the same host in a new tab'
       : needsSession('Duplicate')}
     onclick={() => {
       if (connected) sessions.duplicate(tab);

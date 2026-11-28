@@ -420,6 +420,32 @@ describe('axe: every route', () => {
     await expectAccessible();
   });
 
+  it('Sessions, a local terminal next to an SSH session, with the + menu open', async () => {
+    await start();
+    const tab = sessions.open(HOSTS[0], {});
+    const stored = sessions.tabs.find((entry) => entry.id === tab.id) as Tab;
+    const ssh = sessions.activePaneOf(stored) as Pane;
+    ssh.sessionId = 's1';
+    sessions.applyStatus(ssh, { state: 'ready' });
+    // A split that holds a local shell, and a tab of its own for another one.
+    const empty = sessions.splitActive('columns') as Pane;
+    sessions.connectLocalPane(empty);
+    const local = sessions.openLocal();
+    const localPane = sessions.activePaneOf(
+      sessions.tabs.find((entry) => entry.id === local.id) as Tab,
+    ) as Pane;
+    localPane.sessionId = 'l1';
+    sessions.applyStatus(localPane, { state: 'ready' });
+    await visit('sessions');
+    await expectAccessible();
+
+    click(document.querySelector('nav [aria-label="New session"]') as HTMLElement);
+    flushSync();
+    await tick();
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('New local terminal');
+    await expectAccessible();
+  });
+
   it('Sessions, nothing open', async () => {
     await start();
     await visit('sessions');

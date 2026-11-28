@@ -69,6 +69,7 @@ mod tests {
                     root: PaneNode::Leaf {
                         pane: PaneId::new(),
                         host_id: Some(HostId::new()),
+                        local: false,
                     },
                     active_pane: None,
                 }],

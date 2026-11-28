@@ -9,7 +9,7 @@
   import { route } from '../stores/route.svelte';
   import { sessions, type Tab } from '../stores/sessions.svelte';
   import { sync } from '../stores/sync.svelte';
-  import { tabHealth, type TabHealth } from '../terminal/session-view';
+  import { isLocalTab, tabHealth, type TabHealth } from '../terminal/session-view';
   import Icon, { type IconName } from './Icon.svelte';
 
   /**
@@ -187,7 +187,15 @@
                 title={tab.title}
                 onclick={() => focusTab(tab)}
               >
-                <span class="dot {health.tone}" aria-hidden="true"></span>
+                {#if isLocalTab(tab)}
+                  <!-- A shell on this computer is not a host: a terminal glyph
+                       takes the place of the dot, in the same colours. -->
+                  <span class="glyph {health.tone}" aria-hidden="true">
+                    <Icon name="terminal" size={13} />
+                  </span>
+                {:else}
+                  <span class="dot {health.tone}" aria-hidden="true"></span>
+                {/if}
                 <span class="txt grow ellipsis">{tab.title}</span>
                 {#if health.tone !== 'ready'}
                   <span class="word txt {health.tone}" aria-hidden="true">{health.word}</span>
@@ -638,6 +646,29 @@
   .dot.idle {
     background: var(--termru-text-3);
     box-shadow: none;
+  }
+
+  .glyph {
+    flex: none;
+    display: inline-flex;
+    /* The dot is 6px with a 3px halo: the glyph takes the width of both. */
+    width: 12px;
+    margin: 0 -3px 0 -3px;
+    justify-content: center;
+    color: var(--termru-live);
+  }
+
+  .glyph.busy,
+  .glyph.closed {
+    color: var(--termru-warn);
+  }
+
+  .glyph.failed {
+    color: var(--termru-err);
+  }
+
+  .glyph.idle {
+    color: var(--termru-text-3);
   }
 
   .word {

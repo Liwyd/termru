@@ -205,9 +205,20 @@ export type SessionUpdate =
    */
   | { kind: 'exec_pending' };
 
+/** What `session_open_local` returns: the session and the shell it runs. */
+export interface LocalOpened {
+  id: string;
+  shell: string;
+}
+
 export interface SessionInfo {
   id: string;
-  host_id: string;
+  /** The saved host of an SSH session; a local shell has none. */
+  host_id?: string;
+  /** The session is a shell on this machine; omitted for SSH. */
+  local?: boolean;
+  /** The program of a local session (`zsh`). */
+  shell?: string;
   status: SessionStatus;
   /** The forwards that are up (or failed) right now; omitted when there are none. */
   forwards?: ForwardUpdate[];
@@ -365,7 +376,8 @@ export interface AuthPromptMessage {
 
 /** Layout persistence (mirrors `termru_core::workspace`). */
 export interface PaneNode {
-  leaf?: { pane: string; host_id: string | null };
+  /** `local`: a shell on this computer (no host); omitted for the others. */
+  leaf?: { pane: string; host_id: string | null; local?: boolean };
   split?: {
     direction: 'columns' | 'rows';
     ratio: number;

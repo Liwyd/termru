@@ -158,6 +158,7 @@ mod tests {
                 root: PaneNode::Leaf {
                     pane: termru_core::ids::PaneId::new(),
                     host_id: None,
+                    local: false,
                 },
                 active_pane: None,
             }],

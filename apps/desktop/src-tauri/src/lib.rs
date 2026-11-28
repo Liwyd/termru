@@ -12,7 +12,7 @@ use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 
 pub use app_error::CommandError;
-pub use state::sessions::spawn_connection;
+pub use state::sessions::{LocalOpened, open_local, spawn_connection};
 pub use state::{
     AppState, AuthPrompts, ForwardUpdate, HostKeyPrompts, SessionInfo, SessionManager,
     SessionStatusDto, SessionUpdate, SftpManager, TransferUpdate,
@@ -107,6 +107,7 @@ fn build() -> tauri::Result<tauri::App> {
             commands::prefs::prefs_get,
             commands::prefs::prefs_set,
             commands::sessions::session_open,
+            commands::sessions::session_open_local,
             commands::sessions::session_retry,
             commands::sessions::session_duplicate,
             commands::sessions::session_close,

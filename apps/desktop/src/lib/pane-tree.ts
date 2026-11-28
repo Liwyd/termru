@@ -139,21 +139,29 @@ export function findSplit(node: TreeNode, splitId: string): TreeNode | null {
  *
  * The host of every leaf is looked up in `hosts`: the layout refers to the
  * hosts by id, so a restored layout can be matched against the local
- * hosts.
+ * hosts. The panes in `locals` are shells on this computer: they have no
+ * host, and are marked so that they are not restored as empty panes.
  */
 export function toLayoutNode(
   node: TreeNode,
   hosts: Map<string, string | null> = new Map(),
+  locals: ReadonlySet<string> = new Set(),
 ): PaneNode {
   if (node.kind === 'leaf') {
-    return { leaf: { pane: node.pane, host_id: hosts.get(node.pane) ?? null } };
+    return {
+      leaf: {
+        pane: node.pane,
+        host_id: hosts.get(node.pane) ?? null,
+        ...(locals.has(node.pane) ? { local: true } : {}),
+      },
+    };
   }
   return {
     split: {
       direction: node.direction,
       ratio: node.ratio,
-      first: toLayoutNode(node.first, hosts),
-      second: toLayoutNode(node.second, hosts),
+      first: toLayoutNode(node.first, hosts, locals),
+      second: toLayoutNode(node.second, hosts, locals),
     },
   };
 }
@@ -180,9 +188,15 @@ export function fromLayoutNode(node: PaneNode): TreeNode {
   };
 }
 
-/** The leaves of a stored layout, with the host they refer to. */
-export function layoutLeaves(node: PaneNode): { pane: string; host_id: string | null }[] {
-  if (node.leaf) return [{ pane: node.leaf.pane, host_id: node.leaf.host_id ?? null }];
+/** The leaves of a stored layout, with the host they refer to (or `local`: a shell here). */
+export function layoutLeaves(
+  node: PaneNode,
+): { pane: string; host_id: string | null; local: boolean }[] {
+  if (node.leaf) {
+    return [
+      { pane: node.leaf.pane, host_id: node.leaf.host_id ?? null, local: node.leaf.local === true },
+    ];
+  }
   const split = node.split;
   if (!split) return [];
   return [...layoutLeaves(split.first), ...layoutLeaves(split.second)];

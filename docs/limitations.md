@@ -155,6 +155,38 @@ See [ADR 0010](architecture/0010-data-model-v2.md) and ADR 0002.
   pane says so and reads the folder again); `MaxSessions` on the server counts
   the SFTP channel next to the terminal's.
 
+## Local terminal
+
+* **A shell on this computer is not sandboxed.** It is your login shell with
+  your privileges and the environment of the app (plus `TERM` and `COLORTERM`),
+  in your home directory; what you type there is as dangerous as in any other
+  terminal. It inherits none of the app's open files (the child closes every
+  descriptor above 2 before it starts a program).
+* **No reconnect, no forwards, no files.** A local shell has no host, so
+  nothing can be reconnected, forwarded or browsed over SFTP; its pane says so
+  where it matters (Files is off with the reason). When the shell ends, the pane
+  stays with `Exited (code n)` and **Restart** starts a new one; the new shell
+  starts in the home directory, not where the old one was.
+* **Closing asks whenever the shell runs**, even at an idle prompt, like an SSH
+  tab does. (Unix could tell whether a program other than the shell is in the
+  foreground; that refinement is not built.)
+* **A background process that outlives the shell** (`sleep 100 &` and then
+  `exit`) keeps running: the pane reports the exit at once (after a 0.3 s wait
+  for the last output) and what that process prints afterwards is not shown.
+  Closing a pane hangs the shell up, and a shell passes that on to its jobs;
+  a shell that ignores the hang-up is killed after 0.75 s (`SIGKILL`), and a
+  killed shell cannot pass anything on, so a job it left in the background may
+  outlive it, as after closing any terminal window.
+* **Windows and macOS are not tested.** The local terminal uses ConPTY on
+  Windows (the default shell: `ComSpec`, else PowerShell) and starts a login
+  shell on macOS (`-l`); neither is exercised by the automated tests, which run
+  on Linux. Treat both as unverified until someone has used them.
+* **Restoring starts new shells.** The saved layout remembers that a pane was a
+  local terminal; at the next start a fresh shell opens in each (the old
+  processes are gone with the app, and so is their scrollback).
+* **A shell can set any window title** (it is shown with control characters
+  removed and cut at 120 characters, like an SSH session's title).
+
 ## Authentication
 
 See [ADR 0008](architecture/0008-authentication.md).

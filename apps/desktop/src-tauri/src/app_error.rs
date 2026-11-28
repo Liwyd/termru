@@ -62,6 +62,12 @@ impl From<SshError> for CommandError {
     }
 }
 
+impl From<termru_pty::PtyError> for CommandError {
+    fn from(error: termru_pty::PtyError) -> Self {
+        Self::new(error.to_string())
+    }
+}
+
 impl From<SftpError> for CommandError {
     fn from(error: SftpError) -> Self {
         Self::with_code(error.code(), error.to_string())

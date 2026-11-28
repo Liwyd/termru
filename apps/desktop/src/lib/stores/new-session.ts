@@ -2,6 +2,7 @@ import { connectFlow } from './connect.svelte';
 import { hosts } from './hosts.svelte';
 import { palette } from './palette.svelte';
 import { route } from './route.svelte';
+import { sessions } from './sessions.svelte';
 
 /**
  * "+ New session": the quick switcher with every host in it, so the next
@@ -21,4 +22,13 @@ export function startNewSession(): void {
       run: () => void connectFlow.request(host),
     })),
   );
+}
+
+/**
+ * "New local terminal": a shell on this computer in a tab of its own, shown
+ * at once. It asks for nothing (no host, no password).
+ */
+export function startLocalTerminal(): void {
+  sessions.openLocal();
+  route.go('sessions');
 }

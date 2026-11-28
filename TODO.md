@@ -134,6 +134,16 @@ This authoritative file tracks the remaining roadmap items and operational rules
 - [x] The SFTP section of `tests/sshd.rs` (7 tests: list, upload, download, rename, delete, mkdir with content checks, conflicts, cancellation, links and a folder without access, no SFTP on the server, a session that ended, a jump host, refused names) ran here against OpenSSH: the whole suite is 67 of 67. `cargo test -p termru-ssh` runs it in CI with the others; no workflow change was needed.
 - [ ] Try the pane in a real window (WebKitGTK drag and drop of files from the system: the position scaling in `onFileDrag` and the folder-row hit test were only exercised with the mock, the save dialog, a 1 GB transfer over a slow link, a server with `MaxSessions 1`); the unit tests of `state/sftp.rs` and `app_error.rs` ran here (`cargo test -p termru-desktop --lib`, 167 passed); an app-layer SFTP test through `SessionManager` (like `tests/sessions_e2e.rs`) is not written.
 
+### Local terminal (Phase 6b)
+- [x] `crates/termru-pty` (`portable-pty` 0.9): `PtySession` (spawn, `try_write` / `write`, `try_resize`, `close`, `is_closed`) and `PtyEvent` (`Data`, `Exit { code, signal }`, `Closed`); reader / writer / reaper threads; hang-up, then `SIGKILL`; reaped, no leaked descriptor (tests: output, exit codes, input to an interactive shell, resize reaching `stty size`, environment and directory, close, a shell that ignores the hang-up, drop, a program that does not exist, descriptors and zombies over 12 sessions).
+- [x] App layer: `Origin::{Ssh, Local}` and `Live::{Ssh, Local}` in `state/sessions.rs`, the local pump in `state/sessions/local.rs` (coalescing shared with SSH through the `Chunk` trait), `session_open_local`, `session_list` with `local` / `shell`, `session_duplicate` of a local session, `retry_handle` refusing a local one, `engine_session` (SFTP) answering `None`; `tests/local_e2e.rs` (4 tests) and unit tests.
+- [x] UI: **+** menu, empty-state button, palette entry, command `tab.newLocal` (Ctrl+Alt+Shift+T / ⌘⇧T; Ctrl+Shift+T was already "New tab"), pane picker, Restart, Running / Exited words, Files off with the reason, sidebar glyph, close wording, layout (`local` leaf) and restore. `&local` in the dev mock.
+- [ ] **Close only when something runs.** Closing a local shell asks like an SSH tab does (always, while it runs). On Unix `tcgetpgrp` on the master (`MasterPty::process_group_leader`) tells whether a foreground job other than the shell runs: an idle prompt could close without a question. Not done: it needs `busy` in `session_list` and an asynchronous `requestClose`.
+- [ ] **Windows (ConPTY) is untested.** `termru-pty` compiles the Windows path of `portable-pty` but CI is Linux only: the default shell, resize, `Ctrl+C` and the exit code there are unverified. macOS is untested as well (`-l` for the login `PATH`).
+- [ ] Local shell choice and options (a profile list: shell, arguments, start directory, environment) and "start in the directory of the focused local pane".
+- [ ] Duplicate and Restart do not keep the directory of the shell they copy (OSC 7 or `/proc/<pid>/cwd` would).
+- [ ] Try it in a real window with a full-screen program (`vim`, `htop`, `tmux`), a paste of 1 MB, `Ctrl+C` and `Ctrl+Z`, and a program that keeps running after the shell exits; only the mock and `/bin/sh` were exercised here.
+
 ### Dependency maintenance
 - [ ] Evaluate migrating `chrono` (RUSTSEC-2026-0543, unmaintained, ignored in `deny.toml`) to `jiff` or `time` before 2027-03-01; keep the stored epoch-ms / RFC 3339 wire formats and the `tokio-postgres` mapping working (see `docs/security/dependency-review.md`).
 
@@ -142,7 +152,7 @@ This authoritative file tracks the remaining roadmap items and operational rules
 ## Operational Rules & Conventions
 
 1. **Core Stack & Architecture:**
-   - Rust 1.99 workspace (`termru-core`, `termru-store`, `termru-ssh`, `termru-desktop`, `termru-cloud-server`).
+   - Rust 1.99 workspace (`termru-core`, `termru-store`, `termru-ssh`, `termru-pty`, `termru-desktop`, `termru-cloud-server`).
    - Tauri 2 stable + Svelte 5 + Vite 8 + TypeScript 5.x + `@xterm/xterm` 6.
    - SQLite locally (rusqlite bundled, WAL mode, foreign keys, versioned migrations) + PostgreSQL for cloud sync.
    - Pure Rust SSH engine (`russh 0.65`) with TOFU host keys and changed-key warnings.

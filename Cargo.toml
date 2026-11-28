@@ -4,6 +4,7 @@ members = [
     "crates/termru-core",
     "crates/termru-store",
     "crates/termru-ssh",
+    "crates/termru-pty",
     "apps/cloud-server",
     "apps/desktop/src-tauri",
 ]
@@ -20,6 +21,7 @@ authors = ["Termru contributors"]
 termru-core = { path = "crates/termru-core" }
 termru-store = { path = "crates/termru-store" }
 termru-ssh = { path = "crates/termru-ssh" }
+termru-pty = { path = "crates/termru-pty" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

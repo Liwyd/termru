@@ -23,6 +23,7 @@
 | `tauri` | 2.12 | Apache-2.0 / MIT | Desktop shell (window management, IPC, webview) | Stable 2.x on purpose; 3.0 is alpha |
 | `russh` | 0.65 | Apache-2.0 | SSH transport (we do not shell out to OpenSSH) | Pure Rust; gives us full control of the host-key UX |
 | `russh-sftp` | 4.0 | Apache-2.0 | The SFTP client of the file pane (`termru-ssh::sftp`) | A protocol layer over a byte stream; reviewed below |
+| `portable-pty` | 0.9 | MIT | Pseudo-terminals for the local terminal (`termru-pty`): opens the pty and starts the shell into it (Unix `openpty`, Windows ConPTY) | The terminal layer of WezTerm; reviewed below |
 | `ssh-key` / `rsa` | 0.7.0-rc.12 / 0.10.0 | Apache-2.0 / MIT | RSA host-key and user-key support inside `russh` | `rsa` 0.10.0 carries the constant-time fix for RUSTSEC-2023-0071 (resolved, see below) |
 | `rusqlite` | 0.41 | MIT | Local persistence (bundled SQLite via `libsqlite3-sys` 0.39) | WAL mode, `0600` file permissions |
 | `chrono` | 0.4 | MIT / Apache-2.0 | Timestamps in the core types, the store, the cloud server (`tokio-postgres`) and the desktop app | **RUSTSEC-2026-0543** (unmaintained) — accepted, see below |
@@ -72,6 +73,48 @@ new crates require); the `wasm-bindgen*` ones are `wasm32` only.
 `jiff` is also the crate the chrono advisory below proposes to migrate to; it
 being in the tree already is a small point in favour of that plan, not a
 commitment.
+
+### Local terminal: `portable-pty` (added 2026-11-28, Phase 6b)
+
+The local terminal runs the user's shell on a pseudo-terminal. Opening a pty,
+making the child a session leader with the pty as its controlling terminal,
+resizing it (`TIOCSWINSZ`) and doing the same through ConPTY on Windows is
+platform code with a lot of sharp edges; `portable-pty` is that, and it is the
+pty layer of WezTerm. Our own code stays free of `unsafe` (the workspace lint
+forbids it): the `unsafe` that this needs lives in the dependency.
+
+| | |
+|---|---|
+| Version | `0.9.0` (2025-02-11), pinned by `Cargo.lock`; requirement `"0.9"` |
+| Licence | MIT (allowed by `deny.toml`) |
+| Source | `github.com/wezterm/wezterm` (the `pty/` directory), maintained by Wez Furlong; about 32 million downloads, 19 million of them in the last 90 days; first release 2019 |
+| Features | none (`serde_support` is off) |
+| What it can do to us | It starts a process: the program we name, with the environment of the app plus `TERM` and `COLORTERM`, in the directory we name. Nothing a remote party sends reaches it: the only input is what the user types into their own terminal. In the forked child, before `exec`, it resets the signal dispositions, calls `setsid`, takes the pty as the controlling terminal and **closes every inherited descriptor above 2**, so the shell does not receive the app's database file, sockets or credential handles |
+| Caveat | Releases are rare (0.8.1 in March 2023, 0.9.0 in February 2025) although the repository is active, and about two dozen `unsafe` blocks (`libc` calls around `fork`/`exec`/`ioctl`) are reviewed here only by reading, not by tooling. Mitigations: the lock file pins the version, Dependabot proposes updates, `unsafe` in the dependency is the only `unsafe` the local terminal has, and the `termru-pty` tests run a real shell (output, exit codes, resize, hang-up, kill, no leaked descriptor, no zombie) on every CI run |
+| Windows | ConPTY is compiled in `portable-pty` but **not exercised by our tests** (CI runs Linux). The Windows path of `termru-pty` is therefore unverified; see `docs/limitations.md` |
+
+`termru-pty` also depends on `nix` 0.28 (feature `signal`), for `SIGKILL` when
+a shell ignores the hang-up. It is the `nix` that `portable-pty` already pulls
+in: no extra package, only a feature switched on.
+
+**What it added to the tree** (`Cargo.lock`, ten packages; every licence is in
+the `deny.toml` allow-list):
+
+| Crate | Version | Licence | Used for |
+|---|---|---|---|
+| `portable-pty` | 0.9.0 | MIT | the pseudo-terminal |
+| `nix` | 0.28.0 | MIT | termios and `ioctl` helpers of `portable-pty` (a second `nix`, next to 0.31.3: `multiple-versions` is `warn`) |
+| `cfg_aliases` | 0.1.1 | MIT | build script of `nix` 0.28 |
+| `filedescriptor` | 0.8.3 | MIT | owned descriptors and `dup` |
+| `serial2` | 0.2.39 | BSD-2-Clause OR Apache-2.0 | serial ports, which `portable-pty` supports and we never open |
+| `downcast-rs` | 1.2.1 | MIT / Apache-2.0 | trait-object downcasting inside `portable-pty` |
+| `shell-words` | 1.1.1 | MIT / Apache-2.0 | splitting a command line |
+| `shared_library` | 0.1.9 | Apache-2.0 / MIT | Windows only (loading `conpty.dll`); not compiled on Linux or macOS |
+| `winreg` | 0.10.1 | MIT | Windows only (registry lookups of the default shell); a second `winreg` next to 0.56.0 |
+| `termru-pty` | 0.2.0 | Apache-2.0 | our crate |
+
+`cargo deny check`: advisories, bans, licences and sources pass; the new
+duplicate-version warnings are `nix` and `winreg`.
 
 ### Known advisories
 

@@ -8,11 +8,12 @@
   import SplitView from '../components/SplitView.svelte';
   import TabBar from '../components/TabBar.svelte';
   import { acceleratorFor, acceleratorLabel, compactChord } from '../keybindings';
+  import type { MenuEntry } from '../menu';
   import { shouldStack } from '../pane-tree';
   import { prefs } from '../stores/prefs.svelte';
   import { route } from '../stores/route.svelte';
   import { sessions } from '../stores/sessions.svelte';
-  import { startNewSession } from '../stores/new-session';
+  import { startLocalTerminal, startNewSession } from '../stores/new-session';
   import { filePrompts } from '../stores/file-prompts.svelte';
   import { terminalUi } from '../stores/terminal-ui.svelte';
   import {
@@ -54,6 +55,38 @@
 
   const bindings = $derived(prefs.prefs.keybindings);
   const paletteChord = $derived(acceleratorFor('palette.open', bindings));
+
+  // --- The + menu: an SSH session or a shell on this computer ---------------
+
+  let plus = $state<{ x: number; y: number; animate: boolean } | null>(null);
+
+  function togglePlus(event: MouseEvent): void {
+    if (plus) {
+      plus = null;
+      return;
+    }
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    // `detail` is 0 for a click made with the keyboard: that opens without motion.
+    plus = { x: box.left, y: box.bottom + 4, animate: event.detail > 0 };
+  }
+
+  const plusEntries = $derived<MenuEntry[]>([
+    {
+      id: 'ssh',
+      label: 'New SSH session…',
+      hint: acceleratorLabel(acceleratorFor('tab.new', bindings)),
+    },
+    {
+      id: 'local',
+      label: 'New local terminal',
+      hint: acceleratorLabel(acceleratorFor('tab.newLocal', bindings)),
+    },
+  ]);
+
+  function choosePlus(id: string): void {
+    if (id === 'local') startLocalTerminal();
+    else startNewSession();
+  }
 </script>
 
 <div class="page" data-sx-page>
@@ -68,8 +101,10 @@
         type="button"
         class="new sx-press"
         aria-label="New session"
+        aria-haspopup="menu"
+        aria-expanded={plus !== null}
         title="New session"
-        onclick={startNewSession}
+        onclick={togglePlus}
       >
         <SessionIcon name="plus" />
       </button>
@@ -93,6 +128,9 @@
           <button type="button" class="primary sx-press" onclick={startNewSession}>
             <SessionIcon name="plus" />
             New session
+          </button>
+          <button type="button" class="ghost sx-press" onclick={startLocalTerminal}>
+            Local terminal
           </button>
           <button type="button" class="ghost sx-press" onclick={() => route.go('hosts')}>
             Open Hosts
@@ -120,6 +158,17 @@
     if (menu) void runTerminalAction(id as TerminalActionId, menu.paneId, menu.link);
   }}
   onclose={closeMenu}
+/>
+
+<PopMenu
+  open={plus !== null}
+  x={plus?.x ?? 0}
+  y={plus?.y ?? 0}
+  animate={plus?.animate ?? true}
+  label="New session"
+  items={plusEntries}
+  onchoose={choosePlus}
+  onclose={() => (plus = null)}
 />
 
 <CloseConfirm />

@@ -7,8 +7,10 @@
   import { terminalUi } from '../stores/terminal-ui.svelte';
   import { focusIsFree } from '../terminal/focus';
   import {
+    hasSession,
     inputLine,
     paneTone,
+    reconnectLabel,
     reconnectState,
     shellLabel,
     sizeLabel,
@@ -70,7 +72,7 @@
   const filesOpen = $derived(pane.host !== null && pane.view === 'files');
 
   const path = $derived(
-    pane.host
+    hasSession(pane)
       ? filesOpen
         ? `${pane.title} · files`
         : `${pane.title} · ${shellLabel(pane)}`
@@ -78,6 +80,7 @@
   );
   /** Where the session is: the tooltip of the header (`user@host:22 · Folder`). */
   const where = $derived.by(() => {
+    if (pane.local) return `${pane.shell ?? 'shell'} on this computer`;
     const host = pane.host;
     if (!host) return 'empty pane';
     const folder = host.group_id
@@ -85,10 +88,21 @@
       : null;
     return folder ? `${sshTarget(host)} · ${folder}` : sshTarget(host);
   });
+  /**
+   * The name of the pane for a screen reader. Panes are landmarks, and two of
+   * them with one name (two local shells, two sessions to one host) would not
+   * tell them apart: a repeated title gets its number.
+   */
+  const landmark = $derived.by(() => {
+    const same = sessions.tabs.flatMap((tab) => tab.panes).filter((p) => p.title === pane.title);
+    if (same.length < 2) return pane.title;
+    const index = same.findIndex((p) => p.id === pane.id);
+    return index < 0 ? pane.title : `${pane.title} ${index + 1}`;
+  });
   const size = $derived(sizeLabel(pane.cols ?? 0, pane.rows ?? 0));
   const footer = $derived(inputLine(pane));
   /** An empty pane is waiting for a host, not in trouble: no tone. */
-  const tone = $derived(pane.host ? paneTone(pane) : 'empty');
+  const tone = $derived(hasSession(pane) ? paneTone(pane) : 'empty');
   const reconnect = $derived(reconnectState(pane));
 
   /** The grid just changed: show it for a moment (not for the first measure). */
@@ -121,7 +135,7 @@
   class="pane"
   class:focused={focused && !single}
   class:single
-  aria-label={pane.title}
+  aria-label={landmark}
   aria-current={focused && !single ? 'true' : undefined}
   data-pane-id={pane.id}
   onpointerdowncapture={() => sessions.focusPane(pane)}
@@ -133,7 +147,7 @@
     <span class="path" title={where}>{path}</span>
     {#if size && !filesOpen}<span class="size" class:recent={sizeShown}>{size}</span>{/if}
     {#if !single}
-      {#if pane.host}
+      {#if hasSession(pane)}
         <button
           type="button"
           class="tool sx-press"
@@ -157,7 +171,7 @@
   </header>
 
   <div class="body">
-    {#if pane.host}
+    {#if hasSession(pane)}
       {#key pane.id}
         <!-- Behind the files the terminal stays mounted (its session and its
              scrollback go on) but takes no keys and is not read out. -->
@@ -176,6 +190,14 @@
     {:else}
       <div class="empty">
         <p class="lead">No session in this pane</p>
+        <button
+          type="button"
+          class="pick local sx-press"
+          onclick={() => sessions.connectLocalPane(pane)}
+        >
+          <span class="name">Local terminal</span>
+          <span class="address">this computer</span>
+        </button>
         {#if hosts.hosts.length > 0}
           <input
             type="search"
@@ -229,7 +251,7 @@
         title={reconnect.reason}
         onclick={() => void connectFlow.reconnect(pane)}
       >
-        Reconnect
+        {reconnectLabel(pane)}
       </button>
     {/if}
   </footer>
@@ -490,6 +512,13 @@
 
   .pick .name {
     flex: none;
+  }
+
+  /* The local terminal heads the list: same row, a rule under it. */
+  .pick.local {
+    width: min(24rem, 90%);
+    min-height: 36px;
+    background: var(--termru-raised);
   }
 
   .address {

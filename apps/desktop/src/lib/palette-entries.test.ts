@@ -179,24 +179,46 @@ describe('palette entries', () => {
     expect(pages.find((entry) => entry.title === 'Go to Preferences')?.accelerator).toBe('Ctrl ,');
   });
 
-  it('offers the actions that create things: host, import, folder, identity', () => {
+  it('offers the actions that create things: host, import, folder, identity, local terminal', () => {
     const d = deps();
     const create = buildPaletteEntries(d).filter((entry) => entry.group === 'Create');
-    expect(ids(create)).toEqual(['host.new', 'host.import', 'folder.new', 'identity.new']);
+    expect(ids(create)).toEqual([
+      'host.new',
+      'host.import',
+      'folder.new',
+      'identity.new',
+      'tab.newLocal',
+    ]);
     expect(create.map((entry) => entry.title)).toEqual([
       'Add host',
       'Import hosts from ~/.ssh/config',
       'New folder',
       'New identity (generate a key)',
+      'Open local terminal',
     ]);
     create[1].run();
     expect(d.run).toHaveBeenCalledWith('host.import');
+    create[4].run();
+    expect(d.run).toHaveBeenCalledWith('tab.newLocal');
+  });
+
+  it('finds the local terminal by what people call it, with or without a session open', () => {
+    for (const word of ['local', 'shell', 'terminal']) {
+      const entries = buildPaletteEntries(deps());
+      const entry = entries.find((candidate) => candidate.id === 'tab.newLocal');
+      expect(`${entry?.title} ${entry?.keywords}`.toLowerCase()).toContain(word);
+    }
+    // The shortcut is the Linux/Windows one in the test environment.
+    expect(
+      buildPaletteEntries(deps()).find((entry) => entry.id === 'tab.newLocal')?.accelerator,
+    ).toBeTruthy();
   });
 
   it('offers the session actions only while a session is open', () => {
+    // (Open local terminal creates a session: it is always there.)
     expect(
       ids(buildPaletteEntries(deps())).filter(
-        (id) => id.startsWith('pane.') || id.startsWith('tab.'),
+        (id) => (id.startsWith('pane.') || id.startsWith('tab.')) && id !== 'tab.newLocal',
       ),
     ).toEqual([]);
 

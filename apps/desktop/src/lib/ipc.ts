@@ -18,6 +18,7 @@ import type {
   Preferences,
   PublicKeyInfo,
   RecentHost,
+  LocalOpened,
   SessionGeometry,
   SessionInfo,
   SessionSecrets,
@@ -106,6 +107,9 @@ export const api = {
     },
     channel: Channel<SessionUpdate>,
   ) => invoke<string>('session_open', { hostId, options, channel }),
+  /** Starts a shell on this machine (the login shell, in the home directory). */
+  sessionOpenLocal: (geometry: SessionGeometry, channel: Channel<SessionUpdate>) =>
+    invoke<LocalOpened>('session_open_local', { geometry, channel }),
   sessionRetry: (id: string, geometry: SessionGeometry, channel: Channel<SessionUpdate>) =>
     invoke<void>('session_retry', { id, geometry, channel }),
   sessionDuplicate: (id: string, geometry: SessionGeometry, channel: Channel<SessionUpdate>) =>

@@ -1,0 +1,30 @@
+[package]
+name = "termru-pty"
+description = "Local pseudo-terminal sessions for Termru (portable-pty): a shell on this machine behind the same event shape as an SSH session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+# Opens the pseudo-terminal and spawns the child into it (ConPTY on Windows).
+# MIT; reviewed in docs/security/dependency-review.md.
+portable-pty = "0.9"
+tokio = { workspace = true }
+thiserror.workspace = true
+tracing.workspace = true
+
+# `SIGKILL` for a shell that ignores the hang-up `portable-pty` sends. The same
+# `nix` that `portable-pty` already depends on (no new package), with the
+# `signal` feature on.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.28", default-features = false, features = ["signal"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util", "macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

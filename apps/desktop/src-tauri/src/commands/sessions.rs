@@ -23,7 +23,7 @@ use termru_ssh::{
 
 use crate::app_error::CommandError;
 use crate::secrets::{SecretKind, SecretStore};
-use crate::state::sessions::spawn_connection;
+use crate::state::sessions::{LocalOpened, open_local, spawn_connection};
 use crate::state::{AppState, ENGINE_PROMPT_TIMEOUT, SessionInfo, SessionUpdate};
 
 const MAX_DIMENSION: u16 = 500;
@@ -525,6 +525,41 @@ pub async fn session_open(
     ))
 }
 
+/// Starts a shell on this machine (the user's login shell, in their home
+/// directory) and returns its session id and shell name. The shell runs from
+/// the moment this returns: its output and its end arrive on `channel`.
+#[tauri::command]
+pub async fn session_open_local(
+    state: State<'_, AppState>,
+    webview: tauri::Webview,
+    geometry: SessionGeometry,
+    channel: Channel<SessionUpdate>,
+) -> Result<LocalOpened, CommandError> {
+    validate_geometry(geometry.cols, geometry.rows)?;
+    start_local(&state, geometry, webview.label().to_string(), channel).await
+}
+
+/// Opens a local shell. Spawning a process is a few milliseconds of blocking
+/// calls (`openpty`, `fork`, `exec`): not for an async worker.
+async fn start_local(
+    state: &AppState,
+    geometry: SessionGeometry,
+    window: String,
+    channel: Channel<SessionUpdate>,
+) -> Result<LocalOpened, CommandError> {
+    let sessions = state.sessions.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        open_local(
+            &sessions,
+            termru_pty::PtyOptions::login_shell(geometry.cols, geometry.rows),
+            &window,
+            channel,
+        )
+    })
+    .await
+    .map_err(|error| CommandError::new(format!("the shell could not be started: {error}")))?
+}
+
 #[tauri::command]
 pub async fn session_retry(
     state: State<'_, AppState>,
@@ -570,6 +605,18 @@ pub async fn session_duplicate(
         .sessions
         .info(&id)
         .ok_or_else(|| CommandError::not_found("session", &id))?;
+    if info.local {
+        // A copy of a local shell is another shell (it starts at home, like
+        // every local shell does).
+        return Ok(
+            start_local(&state, geometry, webview.label().to_string(), channel)
+                .await?
+                .id,
+        );
+    }
+    let host_id = info
+        .host_id
+        .ok_or_else(|| CommandError::not_found("session", &id))?;
     let params = state
         .sessions
         .params(&id)
@@ -577,7 +624,7 @@ pub async fn session_duplicate(
     Ok(start_session(
         &state,
         Launch {
-            host_id: info.host_id,
+            host_id,
             params,
             cols: geometry.cols,
             rows: geometry.rows,
