@@ -23,6 +23,7 @@ COPY apps/cloud-server/Cargo.toml apps/cloud-server/
 RUN sed -i \
       -e '/crates\/termru-store/d' \
       -e '/crates\/termru-ssh/d' \
+      -e '/crates\/termru-pty/d' \
       -e '/apps\/desktop\/src-tauri/d' \
       Cargo.toml \
  && mkdir -p crates/termru-core/src apps/cloud-server/src apps/cloud-server/migrations \
