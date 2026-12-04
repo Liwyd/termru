@@ -966,9 +966,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -5831,7 +5831,7 @@ dependencies = [
 
 [[package]]
 name = "termru-cloud-server"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -5858,7 +5858,7 @@ dependencies = [
 
 [[package]]
 name = "termru-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "serde",
@@ -5870,7 +5870,7 @@ dependencies = [
 
 [[package]]
 name = "termru-desktop"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "android-native-keyring-store",
  "async-trait",
@@ -5902,7 +5902,7 @@ dependencies = [
 
 [[package]]
 name = "termru-pty"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "nix 0.28.0",
  "portable-pty",
@@ -5914,7 +5914,7 @@ dependencies = [
 
 [[package]]
 name = "termru-ssh"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5937,7 +5937,7 @@ dependencies = [
 
 [[package]]
 name = "termru-store"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "rusqlite",

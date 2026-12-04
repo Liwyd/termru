@@ -1,7 +1,10 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.4.0 prepared for publication** (2026-12-04).
-Version 0.3.0 was tagged and published on 2026-11-29. The 0.4.0 release adds
+State of the tree: **0.4.1 prepared for publication** (2026-12-04).
+Version 0.3.0 was tagged and published on 2026-11-29. The first 0.4.0
+publication attempt was cancelled before publishing after the independent CI
+audit found RUSTSEC-2026-0620; 0.4.1 upgrades the affected dependency and
+makes the supply-chain audit a release gate. The 0.4.1 release adds
 session docking, Android foreground SSH and automatic Flatpak packaging.
 
 This file is honest about two kinds of "done": *built and tested by the
@@ -114,8 +117,8 @@ macOS has no package: building and running there is its own task (see below).
   frontend build.
 - [ ] CI runs on Linux only; a Windows job running the engine and pty tests
   would turn "compiles" into "tested".
-- [ ] Publish `v0.4.0` and verify its packages, checksums and cloud image
-  tags `0.4.0` and `latest`; the previous `v0.3.0` release is already live.
+- [ ] Publish `v0.4.1` and verify its packages, checksums and cloud image
+  tags `0.4.1` and `latest`; the previous `v0.3.0` release is already live.
 - [x] Run the cloud-server tests, including v2 host payloads, against a
   local PostgreSQL instance as part of the full Rust suite (2026-12-04).
 

@@ -1,6 +1,6 @@
 # Dependency review
 
-* Date: 2026-10-21 (advisory sections updated 2026-11-27)
+* Date: 2026-10-21 (advisory sections updated 2026-12-04)
 * Scope: the crates and npm packages that carry the most risk or weight in
   Termru. The complete machine-readable inventory is `Cargo.lock` /
   `package-lock.json`; `cargo deny` gates licenses, advisories, sources and
@@ -155,6 +155,16 @@ backends.
 | RUSTSEC-2026-0459 (C SQLite CVE-2026-119375) | `libsqlite3-sys` | `rusqlite` 0.41 (`libsqlite3-sys` 0.39) |
 | RUSTSEC-2026-0592 (stack overflow in `Url::origin()`) | `url` | `url` 2.5.9 |
 | RUSTSEC-2026-0594 (private cookie nonces can repeat after fork) | `cookie` | `cookie` 0.18.3 |
+
+### December 2026 release audit
+
+[RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)
+reports incorrect scalar multiplication in the AVX-512 backend of
+`curve25519-dalek` through 5.0.0. The dependency is upgraded to 5.1.0; no
+advisory exception is added. The original 0.4.0 publication attempt was
+cancelled before publishing assets. Release jobs now require the same
+license, advisory and action-pin checks as ordinary CI. Secret scanning
+remains part of branch CI and is checked separately before publication.
 
 ### Licences
 

@@ -6,7 +6,7 @@ name: Release
 #
 # The pipeline:
 #   1. validates the tag (semver, and the version must match the manifests),
-#   2. runs the tests,
+#   2. runs the tests and supply-chain checks,
 #   3. builds Linux/Windows packages and the Flatpak bundle,
 #   4. builds the cloud server image,
 #   5. writes the checksums and the release assets,
@@ -57,6 +57,26 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: python3 scripts/verify-release-tag.py
+
+  supply-chain:
+    name: Supply chain (deny, action pins)
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+
+      - name: cargo-deny (licenses, advisories, bans, sources)
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2
+        with:
+          arguments: --all-features --locked
+
+      - name: Check the action pins
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/check-action-pins.py
 
   test:
     name: Tests
@@ -155,7 +175,7 @@ jobs:
 
   desktop:
     name: Desktop package (${{ matrix.label }})
-    needs: [verify, test]
+    needs: [verify, test, supply-chain]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -349,7 +369,7 @@ jobs:
 
   cloud-image:
     name: Cloud server image
-    needs: [verify, test]
+    needs: [verify, test, supply-chain]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -380,7 +400,7 @@ jobs:
 
   cloud-image-publish:
     name: Publish the cloud server image
-    needs: [verify, test, desktop, flatpak, cloud-image]
+    needs: [verify, test, supply-chain, desktop, flatpak, cloud-image]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -436,7 +456,7 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [verify, test, desktop, flatpak, cloud-image-publish]
+    needs: [verify, test, supply-chain, desktop, flatpak, cloud-image-publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write

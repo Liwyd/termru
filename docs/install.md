@@ -10,14 +10,14 @@ assets (see [Verifying the download](#verifying-the-download)).
 Set the version you want once:
 
 ```bash
-VERSION=0.4.0
+VERSION=0.4.1
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 ```
 
 ## Debian / Ubuntu (`.deb`)
 
 ```bash
-VERSION=0.4.0
+VERSION=0.4.1
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru_${VERSION}_amd64.deb"
 sudo apt install ./Termru_${VERSION}_amd64.deb
 ```
@@ -35,7 +35,7 @@ sudo apt install --root=$HOME/.local ./Termru_${VERSION}_amd64.deb
 ## Fedora / RHEL / openSUSE (`.rpm`)
 
 ```bash
-VERSION=0.4.0
+VERSION=0.4.1
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru-${VERSION}-1.x86_64.rpm"
 sudo dnf install ./Termru-${VERSION}-1.x86_64.rpm
 ```
@@ -45,7 +45,7 @@ sudo dnf install ./Termru-${VERSION}-1.x86_64.rpm
 No installation, no root rights:
 
 ```bash
-VERSION=0.4.0
+VERSION=0.4.1
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru_${VERSION}_amd64.AppImage"
 chmod +x Termru_${VERSION}_amd64.AppImage
 ./Termru_${VERSION}_amd64.AppImage

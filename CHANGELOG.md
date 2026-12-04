@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.4.0] — 2026-12-04
+## [0.4.1] — 2026-12-04
 
 ### Added
 
@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Updated `curve25519-dalek` to 5.1.0 to address
+  [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html).
+  Release builds now require the dependency audit and action pin check to
+  pass on the validated release commit.
 * Windows release executables launch without a console window. The Windows
   release job checks the executable's PE subsystem.
 * Session layouts use a valid window ID for persistence and restore the
