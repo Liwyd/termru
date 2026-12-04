@@ -23,9 +23,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2.12.4", features = [] }
-# A second launch focuses the running window instead of opening a second
-# instance that would fight over the local database.
-tauri-plugin-single-instance = "2.5.4"
 serde = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }
@@ -37,21 +34,9 @@ tokio = { workspace = true }
 termru-core = { workspace = true }
 termru-store = { workspace = true }
 termru-ssh = { workspace = true }
-termru-pty = { workspace = true }
 async-trait = "0.1"
 base64 = "0.22"
-# HTTP client for the cloud sync API. The rustls backend with the native
-# trust store: a self-hosted server with a private certificate works, and no
-# OpenSSL or cmake is needed to build it.
-reqwest = { version = "0.12", default-features = false, features = [
-    "rustls-tls-native-roots",
-    "json",
-    "charset",
-    "system-proxy",
-] }
 uuid = { workspace = true }
-keyring = "4"
-tauri-plugin-dialog = "2"
 # Opens a link from terminal output in the system browser. The capability
 # (capabilities/default.json) limits it to http, https and mailto.
 tauri-plugin-opener = "2.7.3"
@@ -65,6 +50,26 @@ ssh-key = { version = "0.7.0-rc.12", default-features = false, features = [
     "getrandom",
     "std",
 ] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# A second launch focuses the existing desktop window and database owner.
+tauri-plugin-single-instance = "2.5.4"
+termru-pty = { workspace = true }
+keyring = "4"
+tauri-plugin-dialog = "2"
+# HTTP client for the cloud sync API. The rustls backend with the native
+# trust store: a self-hosted server with a private certificate works, and no
+# OpenSSL or cmake is needed to build it.
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls-native-roots",
+    "json",
+    "charset",
+    "system-proxy",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2"
+keyring-core = "1"
 
 [dev-dependencies]
 tempfile = "3"

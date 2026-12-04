@@ -23,7 +23,9 @@ use termru_ssh::{
 
 use crate::app_error::CommandError;
 use crate::secrets::{SecretKind, SecretStore};
-use crate::state::sessions::{LocalOpened, open_local, spawn_connection};
+use crate::state::sessions::spawn_connection;
+#[cfg(not(target_os = "android"))]
+use crate::state::sessions::{LocalOpened, open_local};
 use crate::state::{AppState, ENGINE_PROMPT_TIMEOUT, SessionInfo, SessionUpdate};
 
 const MAX_DIMENSION: u16 = 500;
@@ -138,6 +140,17 @@ pub(crate) fn build_auth(
     store: &termru_store::Store,
     secrets: &SessionSecrets,
 ) -> Result<Vec<AuthChoice>, CommandError> {
+    #[cfg(target_os = "android")]
+    if matches!(host.auth, AuthMethod::Agent)
+        || host
+            .auth_order
+            .as_ref()
+            .is_some_and(|order| order.contains(&AuthKind::Agent))
+    {
+        return Err(CommandError::new(
+            "SSH agent authentication is unavailable on Android",
+        ));
+    }
     if let Some(order) = &host.auth_order {
         return build_ordered_auth(host, order, store, secrets);
     }
@@ -194,6 +207,7 @@ fn key_choice(
         .identities()
         .get(identity_id)?
         .ok_or_else(|| CommandError::new("identity no longer exists"))?;
+    #[cfg(not(target_os = "android"))]
     let key_path = repos.identities().binding(identity_id)?.ok_or_else(|| {
         CommandError::new(format!(
             "identity \"{}\" has no private key bound on this device",
@@ -207,13 +221,24 @@ fn key_choice(
         Some(passphrase) => Some(passphrase),
         None => SecretStore::get_passphrase(&identity_id.to_string(), &host.id.to_string()),
     };
-    Ok(AuthChoice::PrivateKey {
-        key_path: PathBuf::from(key_path),
-        passphrase: passphrase.map(SecretValue::new),
-        identity: Some(KeyIdentity {
-            id: identity_id.to_string(),
-            name: identity.name,
-        }),
+    let identity = Some(KeyIdentity {
+        id: identity_id.to_string(),
+        name: identity.name,
+    });
+    let passphrase = passphrase.map(SecretValue::new);
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(AuthChoice::PrivateKey {
+            key_path: PathBuf::from(key_path),
+            passphrase,
+            identity,
+        })
+    }
+    #[cfg(target_os = "android")]
+    Ok(AuthChoice::PrivateKeyData {
+        key: crate::android::load_private_key(identity_id)?,
+        passphrase,
+        identity,
     })
 }
 
@@ -433,9 +458,10 @@ fn session_setup(host: &Host, jump: Vec<JumpHop>, exec_approved: bool) -> Sessio
             Vec::new()
         },
         startup_command: host.startup_command.clone().filter(|_| exec_approved),
-        agent_forward: (exec_approved && host.agent_forward).then(|| AgentForward {
-            socket: agent_socket(),
-        }),
+        agent_forward: (cfg!(not(target_os = "android")) && exec_approved && host.agent_forward)
+            .then(|| AgentForward {
+                socket: agent_socket(),
+            }),
     }
 }
 
@@ -528,6 +554,7 @@ pub async fn session_open(
 /// Starts a shell on this machine (the user's login shell, in their home
 /// directory) and returns its session id and shell name. The shell runs from
 /// the moment this returns: its output and its end arrive on `channel`.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn session_open_local(
     state: State<'_, AppState>,
@@ -541,6 +568,7 @@ pub async fn session_open_local(
 
 /// Opens a local shell. Spawning a process is a few milliseconds of blocking
 /// calls (`openpty`, `fork`, `exec`): not for an async worker.
+#[cfg(not(target_os = "android"))]
 async fn start_local(
     state: &AppState,
     geometry: SessionGeometry,
@@ -605,6 +633,7 @@ pub async fn session_duplicate(
         .sessions
         .info(&id)
         .ok_or_else(|| CommandError::not_found("session", &id))?;
+    #[cfg(not(target_os = "android"))]
     if info.local {
         // A copy of a local shell is another shell (it starts at home, like
         // every local shell does).
@@ -739,15 +768,16 @@ pub fn auth_prompt_resolve(
         .map_err(CommandError::new)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod tests {
     use super::*;
     use termru_core::identity::Identity;
     use termru_core::ids::IdentityId;
 
     fn temp_store() -> (tempfile::TempDir, termru_store::Store) {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let store = termru_store::Store::open(&dir.path().join("test.sqlite")).expect("store");
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("temp dir: {error}"));
+        let store = termru_store::Store::open(&dir.path().join("test.sqlite"))
+            .unwrap_or_else(|error| panic!("test store: {error}"));
         (dir, store)
     }
 

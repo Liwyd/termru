@@ -1,0 +1,14 @@
+{
+  "identifier": "android",
+  "description": "Event listeners, channel output and web links for the Android SSH workspace.",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }]
+    }
+  ]
+}

@@ -1,8 +1,12 @@
+#[cfg(target_os = "android")]
+mod android;
 mod app_error;
 mod commands;
+#[cfg(not(target_os = "android"))]
 mod keygen;
 mod secrets;
 mod state;
+#[cfg(not(target_os = "android"))]
 pub mod sync;
 
 use std::sync::OnceLock;
@@ -12,12 +16,18 @@ use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 
 pub use app_error::CommandError;
-pub use state::sessions::{LocalOpened, open_local, spawn_connection};
+pub use state::sessions::spawn_connection;
+#[cfg(not(target_os = "android"))]
+pub use state::sessions::{LocalOpened, open_local};
 pub use state::{
     AppState, AuthPrompts, ForwardUpdate, HostKeyPrompts, SessionInfo, SessionManager,
-    SessionStatusDto, SessionUpdate, SftpManager, TransferUpdate,
+    SessionStatusDto, SessionUpdate,
 };
 
+#[cfg(not(target_os = "android"))]
+pub use state::{SftpManager, TransferUpdate};
+
+#[cfg_attr(target_os = "android", tauri::mobile_entry_point)]
 pub fn run() {
     let app = match build() {
         Ok(app) => app,
@@ -32,6 +42,7 @@ pub fn run() {
     app.run(|handle, event| {
         if let tauri::RunEvent::Exit = event {
             if let Some(state) = handle.try_state::<AppState>() {
+                #[cfg(not(target_os = "android"))]
                 state.sync_scheduler.shutdown();
                 tauri::async_runtime::block_on(state.sessions.shutdown());
             }
@@ -40,7 +51,9 @@ pub fn run() {
 }
 
 fn build() -> tauri::Result<tauri::App> {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(not(target_os = "android"))]
+    let builder = builder
         // The plugin has to be registered first: it decides whether this
         // process is the first instance.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -52,9 +65,10 @@ fn build() -> tauri::Result<tauri::App> {
                 let _ = window.set_focus();
             }
         }))
-        // The native file picker: the user chooses the private key file
-        // instead of typing its path.
-        .plugin(tauri_plugin_dialog::init())
+        // Desktop file pickers for identities and SFTP. Android imports a
+        // user-selected Document through the WebView's file input.
+        .plugin(tauri_plugin_dialog::init());
+    builder
         // A link in terminal output opens in the system browser. The
         // capability allows only http, https and mailto addresses.
         .plugin(tauri_plugin_opener::init())
@@ -75,6 +89,8 @@ fn build() -> tauri::Result<tauri::App> {
             std::fs::create_dir_all(&data_dir)?;
             init_logging(&data_dir);
             install_panic_hook();
+            #[cfg(target_os = "android")]
+            android::init_keyring();
             let store = termru_store::Store::open(&data_dir.join("termru.sqlite"))
                 .map_err(Box::<dyn std::error::Error>::from)?;
             app.manage(AppState::new(store, handle, data_dir));
@@ -97,16 +113,28 @@ fn build() -> tauri::Result<tauri::App> {
             commands::hosts::tag_save,
             commands::hosts::tag_delete,
             commands::hosts::identity_list,
+            #[cfg(target_os = "android")]
+            android::identity_import,
+            #[cfg(target_os = "android")]
+            android::identity_forget,
+            #[cfg(not(target_os = "android"))]
             commands::hosts::identity_save,
+            #[cfg(not(target_os = "android"))]
             commands::hosts::identity_delete,
+            #[cfg(not(target_os = "android"))]
             commands::hosts::identity_bindings,
+            #[cfg(not(target_os = "android"))]
             commands::hosts::identity_bind,
+            #[cfg(not(target_os = "android"))]
             commands::hosts::identity_unbind,
+            #[cfg(not(target_os = "android"))]
             commands::identity_keys::identity_generate,
+            #[cfg(not(target_os = "android"))]
             commands::identity_keys::identity_public_key,
             commands::prefs::prefs_get,
             commands::prefs::prefs_set,
             commands::sessions::session_open,
+            #[cfg(not(target_os = "android"))]
             commands::sessions::session_open_local,
             commands::sessions::session_retry,
             commands::sessions::session_duplicate,
@@ -118,28 +146,46 @@ fn build() -> tauri::Result<tauri::App> {
             commands::sessions::session_detach,
             commands::sessions::host_key_prompt_resolve,
             commands::sessions::auth_prompt_resolve,
+            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_list,
+            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_stat,
+            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_mkdir,
+            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_rename,
+            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_delete,
+            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_upload,
+            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_download,
+            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_cancel,
             commands::layout::layout_save,
             commands::layout::layout_load,
+            #[cfg(not(target_os = "android"))]
             commands::windows::window_open_session,
+            #[cfg(not(target_os = "android"))]
             commands::windows::window_close,
             commands::secrets::secret_set,
             commands::secrets::secret_delete,
             commands::secrets::secret_has,
+            #[cfg(not(target_os = "android"))]
             commands::ssh_import::ssh_config_preview,
+            #[cfg(not(target_os = "android"))]
             commands::ssh_import::ssh_config_import,
+            #[cfg(not(target_os = "android"))]
             commands::sync::sync_status,
+            #[cfg(not(target_os = "android"))]
             commands::sync::sync_sign_in,
+            #[cfg(not(target_os = "android"))]
             commands::sync::sync_sign_out,
+            #[cfg(not(target_os = "android"))]
             commands::sync::sync_now,
+            #[cfg(not(target_os = "android"))]
             commands::sync::sync_conflicts,
+            #[cfg(not(target_os = "android"))]
             commands::sync::sync_resolve_conflict,
         ])
         .build(tauri::generate_context!())
@@ -183,7 +229,10 @@ fn init_logging(data_dir: &std::path::Path) {
 fn init_logging_in(log_dir: &std::path::Path) {
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,termru=debug"));
+    init_logging_with_filter(log_dir, filter);
+}
 
+fn init_logging_with_filter(log_dir: &std::path::Path, filter: EnvFilter) {
     if std::fs::create_dir_all(log_dir).is_err() {
         // Logging to a file is best-effort; stderr keeps working.
         tracing_subscriber::registry()
@@ -246,8 +295,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let log_dir = dir.path().join("logs");
 
-        // The real logging setup (stderr + daily rotating file).
-        init_logging_in(&log_dir);
+        // Exercise the real writers with the level needed for this audit,
+        // independently of the developer's RUST_LOG setting.
+        init_logging_with_filter(&log_dir, EnvFilter::new("info,termru=debug"));
 
         // Exercise the paths that touch credentials: both values are wrapped
         // in the redacting `SecretValue`, and `AuthChoice`'s `Debug` is

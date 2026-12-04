@@ -9,6 +9,7 @@
     | 'split-v'
     | 'duplicate'
     | 'detach'
+    | 'dock'
     | 'plus'
     | 'close'
     | 'expand'
@@ -51,6 +52,8 @@
     <path d="M9.5 2.5h4v4" />
     <path d="M13.5 2.5 7.5 8.5" />
     <path d="M12 9.5v2A1.5 1.5 0 0 1 10.5 13h-6A1.5 1.5 0 0 1 3 11.5v-6A1.5 1.5 0 0 1 4.5 4h2" />
+  {:else if name === 'dock'}
+    <path d="M8 2v12M2 8h12M6 4l2-2 2 2M6 12l2 2 2-2M4 6 2 8l2 2m8-4 2 2-2 2" />
   {:else if name === 'plus'}
     <path d="M8 3v10M3 8h10" />
   {:else if name === 'close'}

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.liwyd.termru</id>
+  <name>Termru</name>
+  <summary>Manage SSH connections in a terminal workspace</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="com.liwyd"><name>Termru contributors</name></developer>
+  <launchable type="desktop-id">com.liwyd.termru.desktop</launchable>
+  <url type="homepage">https://github.com/Liwyd/termru</url>
+  <url type="bugtracker">https://github.com/Liwyd/termru/issues</url>
+  <description>
+    <p>Organize SSH hosts, authenticate with passwords or private keys, and work with several terminal sessions in a tabbed workspace.</p>
+    <p>Arrange terminals into split panes, transfer files with SFTP, and optionally synchronize connection settings with a self-hosted server. Credentials stay on the device.</p>
+  </description>
+  <content_rating type="oars-1.1"/>
+  <supports><control>keyboard</control><control>pointing</control></supports>
+  <releases><release version="@VERSION@" date="@DATE@"/></releases>
+</component>

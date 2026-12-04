@@ -19,7 +19,10 @@
 //! (`<host id>/passphrase`); such an entry is still *read* (and removed the
 //! next time the passphrase is saved under the identity).
 
+#[cfg(not(target_os = "android"))]
 use keyring::{Entry, Error as KeyringError};
+#[cfg(target_os = "android")]
+use keyring_core::{Entry, Error as KeyringError};
 
 use crate::app_error::CommandError;
 
@@ -116,12 +119,19 @@ impl SecretStore {
     /// Stores the passphrase of an identity's key (a key that Termru just
     /// generated: no host has used it yet, so there is no older per-host
     /// entry to clean up).
+    #[cfg(not(target_os = "android"))]
     pub fn set_identity_passphrase(identity_id: &str, secret: &str) -> Result<(), CommandError> {
         Self::set(
             &passphrase_owner(identity_id),
             SecretKind::Passphrase,
             secret,
         )
+    }
+
+    /// Removes the remembered passphrase when its imported identity is removed.
+    #[cfg(target_os = "android")]
+    pub fn delete_identity_passphrase(identity_id: &str) -> Result<(), CommandError> {
+        Self::delete(&passphrase_owner(identity_id), SecretKind::Passphrase)
     }
 
     /// Removes the passphrase of the identity and the host's older entry.
@@ -186,6 +196,10 @@ impl SecretStore {
 /// secret).
 fn keyring_error(error: KeyringError) -> CommandError {
     match error {
+        #[cfg(target_os = "android")]
+        KeyringError::NoDefaultStore => CommandError::new(
+            "Android Keystore could not be opened; you can still enter passwords to connect",
+        ),
         KeyringError::NoEntry => CommandError::new("no stored secret for this host"),
         KeyringError::NoStorageAccess(_) => CommandError::new(
             "no system credential store is available on this machine; \

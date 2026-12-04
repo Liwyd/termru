@@ -97,7 +97,9 @@ impl From<AuthResult> for MethodResult {
 fn kind_of(method: &AuthChoice) -> MethodKind {
     match method {
         AuthChoice::Password { .. } => MethodKind::Password,
-        AuthChoice::PrivateKey { .. } | AuthChoice::Agent { .. } => MethodKind::PublicKey,
+        AuthChoice::PrivateKey { .. }
+        | AuthChoice::PrivateKeyData { .. }
+        | AuthChoice::Agent { .. } => MethodKind::PublicKey,
         AuthChoice::KeyboardInteractive { .. } => MethodKind::KeyboardInteractive,
     }
 }
@@ -234,7 +236,21 @@ async fn run_method(
             try_private_key(
                 handle,
                 ctx,
-                key_path,
+                KeySource::File(key_path),
+                passphrase.as_ref(),
+                identity.as_ref(),
+            )
+            .await
+        }
+        AuthChoice::PrivateKeyData {
+            key,
+            passphrase,
+            identity,
+        } => {
+            try_private_key(
+                handle,
+                ctx,
+                KeySource::Data(key),
                 passphrase.as_ref(),
                 identity.as_ref(),
             )
@@ -436,21 +452,48 @@ async fn try_password(
         .map_err(|error| transport_error(&error, "password authentication failed"))
 }
 
-// ---------- key file (+ certificate) ----------
+// ---------- private keys (+ certificates for file-backed keys) ----------
+
+#[derive(Clone, Copy)]
+enum KeySource<'a> {
+    File(&'a Path),
+    Data(&'a SecretValue),
+}
+
+impl KeySource<'_> {
+    fn label(self) -> String {
+        match self {
+            Self::File(path) => path.display().to_string(),
+            Self::Data(_) => "imported private key".to_string(),
+        }
+    }
+
+    fn prompt_name(self) -> String {
+        match self {
+            Self::File(path) => path.file_name().map_or_else(
+                || "the key".to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+            Self::Data(_) => "the imported private key".to_string(),
+        }
+    }
+}
 
 async fn try_private_key(
     handle: &mut Handle<ClientHandler>,
     ctx: &AuthContext<'_>,
-    key_path: &Path,
+    source: KeySource<'_>,
     passphrase: Option<&SecretValue>,
     identity: Option<&KeyIdentity>,
 ) -> Result<MethodResult, SshError> {
-    let key = Arc::new(load_key_interactive(ctx, key_path, passphrase, identity).await?);
+    let key = Arc::new(load_key_interactive(ctx, source, passphrase, identity).await?);
 
     // A certificate next to the key (`id_ed25519-cert.pub`, as `ssh-keygen -s`
     // writes it) is offered first, like OpenSSH does. If the server turns it
     // down the plain key still gets its turn.
-    if let Some(certificate) = load_certificate(key_path, &key) {
+    if let KeySource::File(path) = source
+        && let Some(certificate) = load_certificate(path, &key)
+    {
         let result = handle
             .authenticate_openssh_cert(ctx.username, key.clone(), certificate)
             .await
@@ -515,13 +558,13 @@ fn load_certificate(key_path: &Path, key: &PrivateKey) -> Option<Certificate> {
 /// supplied one is missing or wrong.
 async fn load_key_interactive(
     ctx: &AuthContext<'_>,
-    path: &Path,
+    source: KeySource<'_>,
     supplied: Option<&SecretValue>,
     identity: Option<&KeyIdentity>,
 ) -> Result<PrivateKey, SshError> {
     let mut passphrase = supplied.cloned();
     for _ in 0..MAX_PASSPHRASE_ATTEMPTS {
-        let error = match load_key_blocking(path, passphrase.clone()).await {
+        let error = match load_key_blocking(source, passphrase.clone()).await {
             Ok(key) => return Ok(key),
             Err(error) => error,
         };
@@ -533,15 +576,7 @@ async fn load_key_interactive(
         if !ctx.prompt.is_interactive() {
             return Err(error);
         }
-        let label = identity.map_or_else(
-            || {
-                path.file_name().map_or_else(
-                    || "the key".to_string(),
-                    |n| n.to_string_lossy().into_owned(),
-                )
-            },
-            |identity| identity.name.clone(),
-        );
+        let label = identity.map_or_else(|| source.prompt_name(), |identity| identity.name.clone());
         let request = AuthPromptRequest {
             kind: AuthPromptKind::Passphrase {
                 identity: identity.cloned(),
@@ -557,32 +592,41 @@ async fn load_key_interactive(
         passphrase = ask_user(ctx, request).await?.pop();
     }
     Err(SshError::WrongPassphrase {
-        path: path.display().to_string(),
+        path: source.label(),
     })
 }
 
 /// Decrypting a key (bcrypt KDF) takes a noticeable fraction of a second of
 /// CPU: not on an async worker.
 async fn load_key_blocking(
-    path: &Path,
+    source: KeySource<'_>,
     passphrase: Option<SecretValue>,
 ) -> Result<PrivateKey, SshError> {
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || load_key(&path, passphrase.as_ref()))
-        .await
+    let work = match source {
+        KeySource::File(path) => {
+            let path = path.to_path_buf();
+            tokio::task::spawn_blocking(move || {
+                russh::keys::load_secret_key(&path, passphrase.as_ref().map(SecretValue::expose))
+                    .map_err(|error| {
+                        classify_key_error(error, &path.display().to_string(), passphrase.is_some())
+                    })
+            })
+        }
+        KeySource::Data(secret) => {
+            let secret = secret.clone();
+            tokio::task::spawn_blocking(move || {
+                russh::keys::decode_secret_key(
+                    secret.expose(),
+                    passphrase.as_ref().map(SecretValue::expose),
+                )
+                .map_err(|error| {
+                    classify_key_error(error, "imported private key", passphrase.is_some())
+                })
+            })
+        }
+    };
+    work.await
         .map_err(|error| SshError::Protocol(format!("the key could not be loaded: {error}")))?
-}
-
-pub(crate) fn load_key(
-    path: &Path,
-    passphrase: Option<&SecretValue>,
-) -> Result<PrivateKey, SshError> {
-    let path_str = path.display().to_string();
-    let passphrase = passphrase.map(|p| p.expose().to_string());
-    match russh::keys::load_secret_key(path, passphrase.as_deref()) {
-        Ok(key) => Ok(key),
-        Err(err) => Err(classify_key_error(err, &path_str, passphrase.is_some())),
-    }
 }
 
 pub(crate) fn classify_key_error(

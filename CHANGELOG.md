@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-04
+
+### Added
+
+* Automatic x86_64 Flatpak bundles alongside the existing Debian packages
+  in version-tag releases, with runtime/library validation and checksums.
+* Dock a pane or an entire tab beside another pane in the same window.
+  Drag to an edge or use **Dock** with the keyboard. Live sessions,
+  scrollback and nested splits move with the panes. [ADR 0014](docs/architecture/0014-session-docking.md)
+* Initial Android foreground SSH implementation with a touch-oriented
+  terminal, OpenSSH private key import and Android Keystore-backed
+  credential storage. An ARM64 debug APK was built and its signature,
+  alignment and bundled licenses verified; device testing remains pending.
+
+### Fixed
+
+* Windows release executables launch without a console window. The Windows
+  release job checks the executable's PE subsystem.
+* Session layouts use a valid window ID for persistence and restore the
+  saved active tab when it still exists.
+
+### Known limitations
+
+* Windows native launch and Android device walkthroughs remain unverified.
+  Android is a foreground-only SSH client; its APK workflow produces a
+  separately signed debug build, not a production mobile release.
+* The optional cloud server has existing rate-limiter resource-exhaustion
+  and refresh-token rotation concerns. Review the
+  [security findings](docs/security/2026-12-review.md) before exposing it to
+  untrusted public traffic.
+
 ## [0.3.0] — 2026-11-29
 
 The biggest release so far: a rebuilt interface with a dark, quiet look; a

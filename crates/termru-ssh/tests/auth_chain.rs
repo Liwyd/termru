@@ -1024,6 +1024,46 @@ async fn a_wrong_stored_passphrase_falls_back_to_a_question_marked_as_retry() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_imported_encrypted_key_retries_in_memory_without_exposing_credentials() {
+    let (server, _dir, path) = encrypted_setup().await;
+    let encoded = std::fs::read_to_string(&path).unwrap();
+    // An imported key is authenticated after the original file is gone.
+    std::fs::remove_file(path).unwrap();
+    let stale = "stale-imported-passphrase";
+    let method = AuthChoice::PrivateKeyData {
+        key: SecretValue::new(encoded),
+        passphrase: Some(SecretValue::new(stale.to_string())),
+        identity: Some(identity()),
+    };
+    let printed = format!("{method:?}");
+    assert!(!printed.contains("BEGIN OPENSSH PRIVATE KEY"));
+    assert!(!printed.contains(stale));
+
+    let opened = open(server.params(vec![method.clone()], Arc::new(NoAuthPrompts))).await;
+    let error = opened.result.expect_err("the stored passphrase is wrong");
+    assert!(matches!(error, SshError::WrongPassphrase { .. }));
+    assert!(!error.to_string().contains(stale));
+
+    let user = ScriptedUser::new(vec![Some(vec!["s3cret"])]);
+    let opened = open(server.params(vec![method], user.clone())).await;
+    opened
+        .result
+        .expect("imported key accepted")
+        .close()
+        .await
+        .unwrap();
+    let seen = user.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(
+        seen[0].kind,
+        AuthPromptKind::Passphrase {
+            identity: Some(identity()),
+            retry: true,
+        },
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_passphrase_is_asked_three_times_at_most() {
     let (server, _dir, path) = encrypted_setup().await;
     let user = ScriptedUser::new(vec![

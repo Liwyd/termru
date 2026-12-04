@@ -126,7 +126,7 @@ impl SyncEngine {
     pub fn new(store: Arc<Store>) -> Self {
         Self {
             store,
-            tokens: Arc::new(KeyringTokens),
+            tokens: Arc::new(KeyringTokens::default()),
             transport: Mutex::new(None),
             on_applied: Mutex::new(None),
         }

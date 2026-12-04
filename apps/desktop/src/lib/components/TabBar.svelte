@@ -30,30 +30,6 @@
   let draftTitle = $state('');
   /** Escape was pressed: the blur that follows must not commit. */
   let renameCancelled = false;
-  let dragIndex = $state<number | null>(null);
-  let dropIndex = $state<number | null>(null);
-
-  function onDragStart(event: DragEvent, index: number): void {
-    dragIndex = index;
-    event.dataTransfer?.setData('text/plain', String(index));
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-  }
-
-  function onDragOver(event: DragEvent, index: number): void {
-    event.preventDefault();
-    dropIndex = index;
-  }
-
-  function onDrop(event: DragEvent, index: number): void {
-    event.preventDefault();
-    const from = dragIndex ?? Number(event.dataTransfer?.getData('text/plain'));
-    dragIndex = null;
-    dropIndex = null;
-    if (Number.isInteger(from)) {
-      sessions.reorder(from, index);
-    }
-  }
-
   function startRename(): void {
     draftTitle = tab.title;
     renameCancelled = false;
@@ -85,20 +61,7 @@
 <!-- One item of the list of open sessions: a name button and a close button.
      (Not role="tab": a tab may not contain buttons, and the strip does not
      have the arrow-key behaviour of a tab list.) -->
-<li
-  class="tab"
-  class:active
-  class:drop-target={dropIndex !== null}
-  draggable="true"
-  ondragstart={(event) => onDragStart(event, sessions.tabs.indexOf(tab))}
-  ondragover={(event) => onDragOver(event, sessions.tabs.indexOf(tab))}
-  ondragleave={() => (dropIndex = null)}
-  ondrop={(event) => onDrop(event, sessions.tabs.indexOf(tab))}
-  ondragend={() => {
-    dragIndex = null;
-    dropIndex = null;
-  }}
->
+<li class="tab" class:active data-dock-tab={tab.id}>
   {#if renaming}
     <input
       class="rename"
@@ -118,6 +81,7 @@
     <button
       type="button"
       class="label"
+      data-tab-drag={tab.id}
       aria-current={active ? 'true' : undefined}
       title="Double-click or press F2 to rename"
       onclick={() => sessions.setActive(tab.id)}
@@ -130,6 +94,18 @@
         <span class="panes">{tab.panes.length} panes</span>
       {/if}
       <span class="state" class:quiet={connected} title={detail}>{label}</span>
+    </button>
+  {/if}
+
+  {#if sessions.tabs.length > 1 && !tab.zoomedPaneId}
+    <button
+      type="button"
+      class="close sx-press dock"
+      data-tab-dock={tab.id}
+      aria-label={`Dock tab ${tab.title}`}
+      title="Drag to dock the tab, or click to choose a destination"
+    >
+      <SessionIcon name="dock" size={12} />
     </button>
   {/if}
 
@@ -167,10 +143,6 @@
     color: var(--termru-text);
   }
 
-  .tab.drop-target {
-    box-shadow: inset 2px 0 0 var(--termru-accent);
-  }
-
   @media (hover: hover) and (pointer: fine) {
     .tab:not(.active):hover {
       background: color-mix(in srgb, var(--termru-text) 5%, transparent);
@@ -201,6 +173,20 @@
 
   .label:active {
     transform: none;
+  }
+
+  .label,
+  .dock {
+    user-select: none;
+  }
+
+  .label {
+    touch-action: pan-x;
+  }
+
+  .dock {
+    cursor: grab;
+    touch-action: none;
   }
 
   .name {

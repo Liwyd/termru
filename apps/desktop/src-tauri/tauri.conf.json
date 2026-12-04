@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Termru",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "com.liwyd.termru",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -26,7 +26,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "rpm", "appimage", "nsis"],
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage",
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -46,7 +51,11 @@
           "libgtk-3-0",
           "libayatana-appindicator3-1",
           "librsvg2-2"
-        ]
+        ],
+        "files": {
+          "/usr/share/doc/termru/OFL-Geist.txt": "../src/assets/fonts/OFL-Geist.txt",
+          "/usr/share/doc/termru/OFL-IBM-Plex-Mono.txt": "../../../packaging/linux/IBM-Plex-Mono-OFL.txt"
+        }
       },
       "rpm": {
         "depends": [

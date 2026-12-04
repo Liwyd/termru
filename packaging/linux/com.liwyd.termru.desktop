@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Termru
+Comment=Manage SSH connections in a terminal workspace
+Exec=termru
+Icon=com.liwyd.termru
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupWMClass=Termru

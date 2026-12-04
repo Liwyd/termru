@@ -46,6 +46,12 @@ pub enum AuthChoice {
         /// passphrase for exactly this identity.
         identity: Option<KeyIdentity>,
     },
+    /// An imported private key loaded from the platform credential store.
+    PrivateKeyData {
+        key: SecretValue,
+        passphrase: Option<SecretValue>,
+        identity: Option<KeyIdentity>,
+    },
     /// Authenticate via an SSH agent.
     Agent {
         /// Explicit agent socket path. `None` = read `SSH_AUTH_SOCK` from the
@@ -90,7 +96,7 @@ impl AuthChoice {
     pub fn method_name(&self) -> &'static str {
         match self {
             Self::Password { .. } => "password",
-            Self::PrivateKey { .. } => "publickey",
+            Self::PrivateKey { .. } | Self::PrivateKeyData { .. } => "publickey",
             Self::Agent { .. } => "publickey (agent)",
             Self::KeyboardInteractive { .. } => "keyboard-interactive",
         }

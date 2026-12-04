@@ -6,7 +6,9 @@ use tauri::State;
 use termru_core::ExecFields;
 use termru_core::host::Host;
 use termru_core::identity::Identity;
-use termru_core::ids::{GroupId, HostId, IdentityId, TagId};
+#[cfg(not(target_os = "android"))]
+use termru_core::ids::IdentityId;
+use termru_core::ids::{GroupId, HostId, TagId};
 use termru_core::taxonomy::{Group, Tag};
 
 use crate::app_error::CommandError;
@@ -36,6 +38,17 @@ pub fn host_save(
     approve_exec: Option<bool>,
 ) -> Result<Host, CommandError> {
     host.validate()?;
+    #[cfg(target_os = "android")]
+    let _catalog = crate::android::catalog_guard();
+    #[cfg(target_os = "android")]
+    if let termru_core::host::AuthMethod::PrivateKey { identity_id } = host.auth
+        && hosts(&state).identities().get(identity_id)?.is_none()
+    {
+        return Err(CommandError::not_found(
+            "identity",
+            &identity_id.to_string(),
+        ));
+    }
     if approve_exec == Some(true) {
         hosts(&state).hosts().save_approved(&mut host)?;
     } else {
@@ -156,6 +169,7 @@ pub fn identity_list(state: State<'_, AppState>) -> Result<Vec<Identity>, Comman
     Ok(hosts(&state).identities().list()?)
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub fn identity_save(
     state: State<'_, AppState>,
@@ -166,6 +180,7 @@ pub fn identity_save(
     Ok(identity)
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub fn identity_delete(state: State<'_, AppState>, id: IdentityId) -> Result<(), CommandError> {
     hosts(&state).identities().soft_delete(id)?;
@@ -214,6 +229,7 @@ pub fn tag_delete(state: State<'_, AppState>, id: TagId) -> Result<(), CommandEr
 /// machine. The paths never leave the device (they are not part of the sync
 /// payload), but the user has to see them to know which key an identity
 /// refers to.
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityBinding {
@@ -221,6 +237,7 @@ pub struct IdentityBinding {
     pub key_path: String,
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub fn identity_bindings(state: State<'_, AppState>) -> Result<Vec<IdentityBinding>, CommandError> {
     let bindings = hosts(&state).identities().bindings()?;
@@ -237,6 +254,7 @@ pub fn identity_bindings(state: State<'_, AppState>) -> Result<Vec<IdentityBindi
 
 /// Binds an identity to a device-local private key path (the key file is
 /// never copied into the database).
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub fn identity_bind(
     state: State<'_, AppState>,
@@ -254,6 +272,7 @@ pub fn identity_bind(
     Ok(())
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub fn identity_unbind(state: State<'_, AppState>, id: IdentityId) -> Result<(), CommandError> {
     hosts(&state).identities().unbind(id)?;

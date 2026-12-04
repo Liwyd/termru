@@ -27,6 +27,11 @@ export const DEFAULT_RATIO = 0.5;
 export const MIN_RATIO = 0.1;
 export const MAX_RATIO = 0.9;
 
+/** Maximum leaf depth accepted by the persisted layout validator. */
+export const MAX_LAYOUT_DEPTH = 8;
+
+export type DockEdge = 'left' | 'right' | 'top' | 'bottom';
+
 /** A tree with a single leaf. */
 export function leafTree(paneId: string): TreeNode {
   return { kind: 'leaf', pane: paneId };
@@ -59,22 +64,56 @@ export function splitNode(
   direction: 'columns' | 'rows',
   newPaneId: string,
 ): TreeNode | null {
+  return insertAdjacent(
+    node,
+    paneId,
+    leafTree(newPaneId),
+    direction === 'rows' ? 'bottom' : 'right',
+  );
+}
+
+/** Inserts an existing pane or subtree along an edge of a destination pane. */
+export function insertAdjacent(
+  node: TreeNode,
+  paneId: string,
+  branch: TreeNode,
+  edge: DockEdge,
+): TreeNode | null {
   if (node.kind === 'leaf') {
     if (node.pane !== paneId) return null;
+    const before = edge === 'left' || edge === 'top';
     return {
       kind: 'split',
       id: crypto.randomUUID(),
-      direction,
+      direction: edge === 'left' || edge === 'right' ? 'columns' : 'rows',
       ratio: DEFAULT_RATIO,
-      first: node,
-      second: leafTree(newPaneId),
+      first: before ? branch : node,
+      second: before ? node : branch,
     };
   }
-  const first = splitNode(node.first, paneId, direction, newPaneId);
+  const first = insertAdjacent(node.first, paneId, branch, edge);
   if (first) return { ...node, first };
-  const second = splitNode(node.second, paneId, direction, newPaneId);
+  const second = insertAdjacent(node.second, paneId, branch, edge);
   if (second) return { ...node, second };
   return null;
+}
+
+/** Whether the resulting tree fits the depth limit, without allocating a split id. */
+export function canInsertAdjacent(node: TreeNode, paneId: string, branch: TreeNode): boolean {
+  let targetDepth = -1;
+  function maxDepth(current: TreeNode, depth: number): number {
+    if (current.kind === 'leaf') return depth;
+    return Math.max(maxDepth(current.first, depth + 1), maxDepth(current.second, depth + 1));
+  }
+  function scan(current: TreeNode, depth: number): number {
+    if (current.kind === 'split') {
+      return Math.max(scan(current.first, depth + 1), scan(current.second, depth + 1));
+    }
+    if (current.pane === paneId) targetDepth = depth;
+    return depth;
+  }
+  const depth = scan(node, 0);
+  return targetDepth >= 0 && Math.max(depth, maxDepth(branch, targetDepth + 1)) <= MAX_LAYOUT_DEPTH;
 }
 
 /**

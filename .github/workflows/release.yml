@@ -7,7 +7,7 @@ name: Release
 # The pipeline:
 #   1. validates the tag (semver, and the version must match the manifests),
 #   2. runs the tests,
-#   3. builds the desktop packages on three platforms,
+#   3. builds Linux/Windows packages and the Flatpak bundle,
 #   4. builds the cloud server image,
 #   5. writes the checksums and the release assets,
 #   6. verifies that everything landed.
@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -39,58 +39,24 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       image_tags: ${{ steps.version.outputs.image_tags }}
       image_repo: ${{ steps.version.outputs.image_repo }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0
+
+      - name: Test release tag validation
+        run: python3 scripts/test-release-tag.py
 
       - name: Check that the tag is a semver and matches the manifests
         id: version
-        run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            tag="${{ inputs.tag }}"
-          fi
-          version="${tag#v}"
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-            echo "the tag '$tag' is not a semantic version" >&2
-            exit 1
-          fi
-          # The registry only accepts a lowercase repository name.
-          owner="$(printf '%s' '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
-          image_repo="ghcr.io/${owner}/termru-cloud"
-          echo "image_repo=$image_repo" >> "$GITHUB_OUTPUT"
-          for manifest in Cargo.toml apps/desktop/src-tauri/tauri.conf.json; do
-            if ! grep -q "\"$version\"" "$manifest" && ! grep -q "version = \"$version\"" "$manifest"; then
-              echo "the version $version does not match $manifest" >&2
-              exit 1
-            fi
-          done
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-          # A prerelease never becomes the 'latest' tag: the stable tag
-          # points at the last stable release only.
-          if printf '%s' "$version" | grep -q -- '-'; then
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"
-            {
-              echo "image_tags<<EOF"
-              echo "$image_repo:$version"
-              echo "EOF"
-            } >> "$GITHUB_OUTPUT"
-          else
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "image_tags<<EOF"
-              echo "$image_repo:$version"
-              echo "$image_repo:latest"
-              echo "EOF"
-            } >> "$GITHUB_OUTPUT"
-          fi
-          echo "the tag $tag is valid"
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: python3 scripts/verify-release-tag.py
 
   test:
     name: Tests
@@ -114,6 +80,8 @@ jobs:
       TERMRU_TEST_DATABASE_URL: postgres://termru:termru@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
@@ -212,6 +180,8 @@ jobs:
             args: --bundles nsis
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
 
@@ -251,6 +221,23 @@ jobs:
         # The `--` is what separates the arguments of npm from the
         # arguments of the script: without it, npm eats `--bundles`.
         run: npm run tauri -- build ${{ matrix.args }} --ci
+
+      - name: Check the Windows executable subsystem
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          python scripts/check-windows-subsystem.py --self-test
+          python scripts/check-windows-subsystem.py target/release/termru.exe
+
+      # Reuse the exact executable shipped in the tested Debian package.
+      - name: Collect the Linux executable for Flatpak
+        if: matrix.label == 'deb'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: flatpak-input
+          path: target/release/termru
+          if-no-files-found: error
+          retention-days: 1
 
       # The bundler writes into the target directory of the cargo workspace.
       # It is located by searching instead of by a fixed path, so the pipeline
@@ -330,6 +317,36 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  flatpak:
+    name: Flatpak bundle (GNOME 51)
+    needs: [verify, test, desktop]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: flatpak-input
+          path: target/flatpak-input
+      - name: Install the packaging tools and runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak desktop-file-utils appstream binutils
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//51
+      - name: Package and validate Flatpak
+        run: |
+          chmod +x target/flatpak-input/termru
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          scripts/package-flatpak.sh target/flatpak-input/termru dist-artifacts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-flatpak
+          path: dist-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
   cloud-image:
     name: Cloud server image
     needs: [verify, test]
@@ -338,6 +355,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
@@ -361,7 +380,7 @@ jobs:
 
   cloud-image-publish:
     name: Publish the cloud server image
-    needs: [verify, test, cloud-image]
+    needs: [verify, test, desktop, flatpak, cloud-image]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -372,6 +391,8 @@ jobs:
       IMAGE_REPO: ${{ needs.verify.outputs.image_repo }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -382,6 +403,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Recheck the live release tag
+        env:
+          RELEASE_TAG: v${{ needs.verify.outputs.version }}
+          EXPECTED_RELEASE_COMMIT: ${{ needs.verify.outputs.commit }}
+        run: python3 scripts/verify-release-tag.py --check-remote
 
       - name: Push the image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -409,13 +436,14 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [verify, test, desktop, cloud-image-publish]
+    needs: [verify, test, desktop, flatpak, cloud-image-publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.verify.outputs.commit }}
           fetch-depth: 0
 
       # Only the packages: the build of the image leaves a `.dockerbuild`
@@ -440,6 +468,19 @@ jobs:
           sha256sum compose.yaml > compose.yaml.sha256
           cat compose.yaml.sha256
 
+      - name: Require every desktop format
+        env:
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for extension in deb AppImage exe flatpak; do
+            compgen -G "artifacts/*.$extension" >/dev/null || { echo "missing $extension package" >&2; exit 1; }
+          done
+          if [ "$PRERELEASE" = false ]; then
+            compgen -G 'artifacts/*.rpm' >/dev/null || { echo 'missing RPM package' >&2; exit 1; }
+          fi
+
       - name: Write the checksums
         run: |
           set -euo pipefail
@@ -463,9 +504,17 @@ jobs:
           test -s RELEASE_NOTES.md             || { echo "the changelog has no section for $VERSION" >&2; exit 1; }
           cat RELEASE_NOTES.md
 
+      - name: Recheck the live release tag
+        env:
+          RELEASE_TAG: v${{ needs.verify.outputs.version }}
+          EXPECTED_RELEASE_COMMIT: ${{ needs.verify.outputs.commit }}
+        run: python3 scripts/verify-release-tag.py --check-remote
+
       - name: Upload the assets
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          tag_name: v${{ needs.verify.outputs.version }}
+          target_commitish: ${{ needs.verify.outputs.commit }}
           files: artifacts/*
           fail_on_unmatched_files: true
           body_path: RELEASE_NOTES.md
@@ -482,4 +531,8 @@ jobs:
             || { echo "the release was not created"; exit 1; }
           echo "the release holds $count assets"
           test "$count" -ge 5 || { echo "the release is missing assets"; exit 1; }
+          gh release view "v${{ needs.verify.outputs.version }}" --json assets --jq '.assets[].name' > released-assets.txt
+          for artifact in artifacts/*; do
+            grep -Fxq "$(basename "$artifact")" released-assets.txt || { echo "missing published asset: $artifact" >&2; exit 1; }
+          done
           gh release view "v${{ needs.verify.outputs.version }}" --json assets --jq '.assets[].name'

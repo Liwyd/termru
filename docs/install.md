@@ -10,14 +10,14 @@ assets (see [Verifying the download](#verifying-the-download)).
 Set the version you want once:
 
 ```bash
-VERSION=0.3.0
+VERSION=0.4.0
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 ```
 
 ## Debian / Ubuntu (`.deb`)
 
 ```bash
-VERSION=0.3.0
+VERSION=0.4.0
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru_${VERSION}_amd64.deb"
 sudo apt install ./Termru_${VERSION}_amd64.deb
 ```
@@ -35,7 +35,7 @@ sudo apt install --root=$HOME/.local ./Termru_${VERSION}_amd64.deb
 ## Fedora / RHEL / openSUSE (`.rpm`)
 
 ```bash
-VERSION=0.3.0
+VERSION=0.4.0
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru-${VERSION}-1.x86_64.rpm"
 sudo dnf install ./Termru-${VERSION}-1.x86_64.rpm
 ```
@@ -45,7 +45,7 @@ sudo dnf install ./Termru-${VERSION}-1.x86_64.rpm
 No installation, no root rights:
 
 ```bash
-VERSION=0.3.0
+VERSION=0.4.0
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru_${VERSION}_amd64.AppImage"
 chmod +x Termru_${VERSION}_amd64.AppImage
 ./Termru_${VERSION}_amd64.AppImage
@@ -59,6 +59,32 @@ The AppImage needs `FUSE` to mount itself. On a distribution without it:
 
 Put it in `~/Applications` (or wherever you keep your portable programs)
 and add it to the menu of your desktop environment by hand.
+
+## Flatpak (Linux)
+
+Every version-tag release also builds `Termru-${VERSION}-x86_64.flatpak` on
+GNOME Platform 51 and includes it in `SHA256SUMS`. This is a downloadable
+bundle; Termru is not currently published on Flathub. Prerelease versions
+use the `beta` Flatpak branch; stable versions use `stable`. Both branches
+share the app data directory, so back up before switching versions.
+
+```bash
+curl -fLO "${BASE}/Termru-${VERSION}-x86_64.flatpak"
+curl -fLO "${BASE}/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+flatpak install --user "./Termru-${VERSION}-x86_64.flatpak"
+flatpak run com.liwyd.termru
+```
+
+The bundle identifies Flathub as the source for its GNOME runtime. Flatpak
+keeps configuration under `~/.var/app/com.liwyd.termru/`; it does not
+automatically migrate a native installation's database. Passwords still use
+the desktop credential service. `~/.ssh` is read-only, and SSH-agent access
+uses Flatpak's SSH-agent socket. Other files use the file picker portal.
+
+The **local terminal runs inside the Flatpak sandbox**, with `/bin/sh` and
+the runtime's tools. Use the Debian, RPM or AppImage package if you need
+the native host terminal.
 
 ## Windows (NSIS installer)
 

@@ -25,11 +25,21 @@ pub trait TokenStorage: Send + Sync {
 }
 
 /// Reads and writes the sync tokens in the OS credential store.
-pub struct KeyringTokens;
+pub struct KeyringTokens {
+    entry: String,
+}
+
+impl Default for KeyringTokens {
+    fn default() -> Self {
+        Self {
+            entry: ENTRY.to_string(),
+        }
+    }
+}
 
 impl TokenStorage for KeyringTokens {
     fn get(&self) -> Option<AuthResponse> {
-        let entry = Entry::new(SERVICE, ENTRY).ok()?;
+        let entry = Entry::new(SERVICE, &self.entry).ok()?;
         let json = entry.get_password().ok()?;
         serde_json::from_str(&json).ok()
     }
@@ -37,12 +47,12 @@ impl TokenStorage for KeyringTokens {
     fn set(&self, tokens: &AuthResponse) -> Result<(), CommandError> {
         let json = serde_json::to_string(tokens)
             .map_err(|error| CommandError::new(format!("could not encode the tokens: {error}")))?;
-        let entry = Entry::new(SERVICE, ENTRY).map_err(keyring_error)?;
+        let entry = Entry::new(SERVICE, &self.entry).map_err(keyring_error)?;
         entry.set_password(&json).map_err(keyring_error)
     }
 
     fn delete(&self) -> Result<(), CommandError> {
-        let entry = Entry::new(SERVICE, ENTRY).map_err(keyring_error)?;
+        let entry = Entry::new(SERVICE, &self.entry).map_err(keyring_error)?;
         match entry.delete_credential() {
             Ok(()) => Ok(()),
             Err(KeyringError::NoEntry) => Ok(()),
@@ -127,32 +137,25 @@ mod tests {
     }
 
     #[test]
-    fn missing_tokens_are_none_not_an_error() {
-        assert!(KeyringTokens.get().is_none());
-    }
-
-    #[test]
-    fn deleting_missing_tokens_is_not_an_error() {
-        // Without a credential store there is nothing to delete: the
-        // prerequisite is missing, not broken.
+    fn native_token_storage_uses_an_isolated_test_entry() {
+        let test_store = KeyringTokens {
+            entry: format!("test/sync/tokens/{}", Uuid::new_v4()),
+        };
+        assert!(test_store.get().is_none());
         if !crate::secrets::SecretStore::available() {
             eprintln!("SKIPPED: no system credential store is available on this machine");
             return;
         }
-        let result = KeyringTokens.delete();
-        assert!(result.is_ok(), "{:?}", result.err().map(|e| e.message));
-    }
 
-    #[test]
-    fn the_tokens_round_trip_through_the_credential_store() {
-        // The credential store may not exist on the test machine; the test
-        // then only proves that the code does not panic.
-        if KeyringTokens.set(&tokens()).is_ok() {
-            if let Some(stored) = KeyringTokens.get() {
-                assert_eq!(stored.access_token, "access-token-for-test");
-            }
-            let _ = KeyringTokens.delete();
-        }
+        test_store.delete().expect("delete absent test credentials");
+        test_store.set(&tokens()).expect("store test credentials");
+        let stored = test_store.get();
+        test_store.delete().expect("delete test credentials");
+        assert_eq!(
+            stored.expect("test credentials persisted").access_token,
+            "access-token-for-test"
+        );
+        assert!(test_store.get().is_none());
     }
 
     #[test]

@@ -50,6 +50,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use termru_core::ForwardKind;
 use termru_core::ids::HostId;
+#[cfg(not(target_os = "android"))]
 use termru_pty::{PtyEvent, PtySession};
 use termru_ssh::{
     ConnectParams, ErrorCategory, ForwardState, ForwardStatus, ReconnectPolicy, ReplayRing,
@@ -61,7 +62,9 @@ use tokio::sync::{Notify, mpsc, watch};
 use super::prompts::SessionDirectory;
 use crate::app_error::CommandError;
 
+#[cfg(not(target_os = "android"))]
 mod local;
+#[cfg(not(target_os = "android"))]
 pub use local::{LocalOpened, open_local};
 
 /// Per-session event buffer between the SSH engine and the forwarder.
@@ -324,7 +327,13 @@ fn session_info(id: &str, entry: &Managed) -> SessionInfo {
     SessionInfo {
         id: id.to_string(),
         host_id: entry.origin.host_id(),
+        #[cfg(not(target_os = "android"))]
         local: matches!(entry.origin, Origin::Local { .. }),
+        #[cfg(target_os = "android")]
+        local: false,
+        #[cfg(target_os = "android")]
+        shell: None,
+        #[cfg(not(target_os = "android"))]
         shell: match &entry.origin {
             Origin::Local { shell } => Some(shell.clone()),
             Origin::Ssh { .. } => None,
@@ -351,6 +360,7 @@ enum Origin {
     },
     /// A shell on this machine. It has nothing to reconnect to: when the
     /// shell ends, the session ends.
+    #[cfg(not(target_os = "android"))]
     Local { shell: String },
 }
 
@@ -358,6 +368,7 @@ impl Origin {
     fn host_id(&self) -> Option<HostId> {
         match self {
             Self::Ssh { host_id, .. } => Some(*host_id),
+            #[cfg(not(target_os = "android"))]
             Self::Local { .. } => None,
         }
     }
@@ -370,6 +381,7 @@ impl Origin {
 #[derive(Clone)]
 enum Live {
     Ssh(Session),
+    #[cfg(not(target_os = "android"))]
     Local(PtySession),
 }
 
@@ -377,6 +389,7 @@ impl Live {
     fn try_write(&self, data: Vec<u8>) -> Result<(), CommandError> {
         match self {
             Self::Ssh(session) => Ok(session.try_write(data)?),
+            #[cfg(not(target_os = "android"))]
             Self::Local(pty) => Ok(pty.try_write(data)?),
         }
     }
@@ -384,6 +397,7 @@ impl Live {
     async fn write(&self, data: Vec<u8>) -> Result<(), CommandError> {
         match self {
             Self::Ssh(session) => Ok(session.write(data).await?),
+            #[cfg(not(target_os = "android"))]
             Self::Local(pty) => Ok(pty.write(data).await?),
         }
     }
@@ -391,6 +405,7 @@ impl Live {
     fn try_resize(&self, cols: u16, rows: u16) -> Result<(), CommandError> {
         match self {
             Self::Ssh(session) => Ok(session.try_resize(cols, rows)?),
+            #[cfg(not(target_os = "android"))]
             Self::Local(pty) => Ok(pty.try_resize(cols, rows)?),
         }
     }
@@ -400,6 +415,7 @@ impl Live {
             Self::Ssh(session) => {
                 let _ = session.close().await;
             }
+            #[cfg(not(target_os = "android"))]
             Self::Local(pty) => {
                 let _ = pty.close().await;
             }
@@ -546,6 +562,7 @@ impl SessionManager {
     /// Registers a local shell that is already running: it is `ready` from the
     /// start (there is nothing to connect). The returned receiver ends the
     /// session's pump when the session is closed.
+    #[cfg(not(target_os = "android"))]
     pub fn register_local(
         &self,
         id: &str,
@@ -637,10 +654,14 @@ impl SessionManager {
         // The caller starts the new connection task right away: claiming the
         // entry here (under the lock) keeps a second retry out, and keeps the
         // entry from being treated as finished while the task runs.
-        let Origin::Ssh { params, .. } = &entry.origin else {
-            return Err(CommandError::new(
-                "a local terminal cannot be reconnected; open a new one instead",
-            ));
+        let params = match &entry.origin {
+            Origin::Ssh { params, .. } => params,
+            #[cfg(not(target_os = "android"))]
+            Origin::Local { .. } => {
+                return Err(CommandError::new(
+                    "a local terminal cannot be reconnected; open a new one instead",
+                ));
+            }
         };
         let params = ConnectParams::clone(params);
         entry.task_alive = true;
@@ -788,6 +809,7 @@ impl SessionManager {
 
     /// Forgets the process of a local session that ended (the entry stays, so
     /// the pane can say how it ended).
+    #[cfg(not(target_os = "android"))]
     fn clear_local(&self, id: &str) {
         if let Some(entry) = self.lock().get_mut(id) {
             if matches!(entry.session, Some(Live::Local(_))) {
@@ -797,6 +819,7 @@ impl SessionManager {
     }
 
     /// The program of a local session, `None` for SSH or an unknown id.
+    #[cfg(not(target_os = "android"))]
     pub fn local_shell(&self, id: &str) -> Option<String> {
         match &self.lock().get(id)?.origin {
             Origin::Local { shell } => Some(shell.clone()),
@@ -834,6 +857,7 @@ impl SessionManager {
     pub fn params(&self, id: &str) -> Option<ConnectParams> {
         match &self.lock().get(id)?.origin {
             Origin::Ssh { params, .. } => Some(ConnectParams::clone(params)),
+            #[cfg(not(target_os = "android"))]
             Origin::Local { .. } => None,
         }
     }
@@ -929,6 +953,7 @@ impl SessionManager {
     /// The engine session of `id` while it is connected (`None` while it
     /// connects or reconnects, and for an id nobody knows). The file pane
     /// opens its SFTP channel on it.
+    #[cfg(not(target_os = "android"))]
     pub fn engine_session(&self, id: &str) -> Option<Session> {
         match self.lock().get(id)?.session.as_ref()? {
             Live::Ssh(session) => Some(session.clone()),
@@ -1285,6 +1310,7 @@ impl Chunk for SessionEvent {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl Chunk for PtyEvent {
     fn from_data(bytes: Vec<u8>) -> Self {
         Self::Data(bytes)

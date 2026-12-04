@@ -4,7 +4,7 @@ A cross-platform SSH terminal workspace: connection manager, multiplexed
 terminals, workspaces — desktop app (Tauri) with an optional self-hosted
 sync server.
 
-**Status: 0.3.0, pre-1.0.** The SSH engine, SFTP, the local terminal, the
+**Status: 0.4.0, pre-1.0.** The SSH engine, SFTP, the local terminal, the
 local store, the desktop UI, the optional cloud sync API and the release
 pipeline are implemented and covered by automated tests on Linux. The
 Windows installer is built but untested, there is no macOS package at all
@@ -17,15 +17,15 @@ manager). See [TODO.md](TODO.md) for what is done and open, and
 
 ```bash
 # Debian / Ubuntu
-curl -fLO https://github.com/Liwyd/termru/releases/download/v0.3.0/Termru_0.3.0_amd64.deb
-sudo apt install ./Termru_0.3.0_amd64.deb
+curl -fLO https://github.com/Liwyd/termru/releases/download/v0.4.0/Termru_0.4.0_amd64.deb
+sudo apt install ./Termru_0.4.0_amd64.deb
 
 # Fedora
-curl -fLO https://github.com/Liwyd/termru/releases/download/v0.3.0/Termru-0.3.0-1.x86_64.rpm
-sudo dnf install ./Termru-0.3.0-1.x86_64.rpm
+curl -fLO https://github.com/Liwyd/termru/releases/download/v0.4.0/Termru-0.4.0-1.x86_64.rpm
+sudo dnf install ./Termru-0.4.0-1.x86_64.rpm
 ```
 
-Windows, the AppImage and the details are in
+Windows, Flatpak, the AppImage and the details are in
 [the install guide](docs/install.md). The packages are not signed: the
 `SHA256SUMS` file of the release is the trust anchor.
 
@@ -56,7 +56,8 @@ Windows, the AppImage and the details are in
 * **A tabbed terminal workspace**: split panes, several windows (a tab can move
   to another without dropping its session), find, links, a paste guard, a
   command palette that reaches every host, page and action, and remappable
-  keybindings.
+  keybindings. In the development branch, dock panes and tab branches at the
+  edge of another pane in the same window.
 * **Files (SFTP)**: browse, upload, download, rename and delete on the
   session's own connection, with progress, cancel and a question before
   anything is replaced (files only for now: no folder transfer or resume).
@@ -140,9 +141,12 @@ model and the known residual risks are documented in
 
 * [Install guide](docs/install.md) — one command per operating system
 * [Development guide](docs/development.md) — setup, tests, commands
+* [Android development guide](docs/android.md) — first foreground SSH build
 * [Architecture overview](docs/architecture/overview.md) — how the pieces fit together
 * [Architecture decisions](docs/architecture/README.md)
+* [Session docking decision](docs/architecture/0014-session-docking.md)
 * [Cloud deployment and operations](docs/cloud/deployment.md)
+* [December security and reliability review](docs/security/2026-12-review.md)
 * [Known limitations](docs/limitations.md)
 * [Accessibility notes and keyboard checklist](docs/accessibility.md)
 * [Performance measurements](docs/performance.md)

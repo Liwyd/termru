@@ -201,6 +201,7 @@ describe('the Sessions page and the overlays (O2)', () => {
 
   const OVERLAYS = [
     './components/PopMenu.svelte',
+    './components/SessionDock.svelte',
     './components/SessionDialog.svelte',
     './components/Toasts.svelte',
     './components/TerminalSearch.svelte',
@@ -222,6 +223,16 @@ describe('the Sessions page and the overlays (O2)', () => {
         expect(literal, `${path}: ${match[0]}`).toBeNull();
       }
     }
+  });
+
+  it('animates docking feedback without moving a live terminal', () => {
+    const dock = style(read('./components/SessionDock.svelte'));
+    expect(dock).toMatch(/animation: dock-land var\(--motion-dock\) var\(--ease-out\) both/);
+    expect(dock).not.toMatch(/transition\s*:/);
+    expect(dock).toMatch(/\.dock-landing \{[^}]*pointer-events: none/);
+    const tokens = read('../app.css');
+    expect(tokens).toMatch(/--motion-dock:\s*180ms/);
+    expect(tokens.match(/--motion-dock:\s*0ms/g)).toHaveLength(2);
   });
 
   it('scales a menu in from 97 % and a dialog from 98 %, 120 ms in and 100 ms out', () => {

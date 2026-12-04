@@ -11,7 +11,12 @@ import '@fontsource/ibm-plex-mono/latin-ext-400.css';
 import '@fontsource/ibm-plex-mono/latin-ext-500.css';
 import '@xterm/xterm/css/xterm.css';
 import './app.css';
-import App from './App.svelte';
+// Build the touch shell only for the Android Tauri target. Keep the desktop
+// shell and its platform-specific commands out of the Android bundle.
+const { default: App } =
+  import.meta.env.TAURI_ENV_PLATFORM === 'android'
+    ? await import('./lib/mobile/MobileApp.svelte')
+    : await import('./App.svelte');
 
 const app = mount(App, {
   target: document.getElementById('app') as HTMLElement,

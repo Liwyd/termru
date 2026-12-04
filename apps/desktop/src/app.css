@@ -150,6 +150,7 @@
   --motion-fast: 100ms;
   --motion-context: 120ms;
   --motion-structure: 140ms;
+  --motion-dock: 180ms;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --press-scale: 0.98;
   --pop-scale: 0.97;
@@ -262,6 +263,7 @@
     --motion-fast: 0ms;
     --motion-context: 0ms;
     --motion-structure: 80ms;
+    --motion-dock: 0ms;
     --press-scale: 1;
     --pop-scale: 1;
     --dialog-scale: 1;
@@ -275,6 +277,7 @@
   --motion-fast: 0ms;
   --motion-context: 0ms;
   --motion-structure: 80ms;
+  --motion-dock: 0ms;
   --press-scale: 1;
   --pop-scale: 1;
   --dialog-scale: 1;

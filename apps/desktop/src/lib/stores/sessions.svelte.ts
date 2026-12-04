@@ -1,7 +1,10 @@
 import { api } from '../ipc';
 import {
+  canInsertAdjacent,
   collectPanes,
   fromLayoutNode,
+  hasPane,
+  insertAdjacent,
   layoutLeaves,
   leafTree,
   pruneTree,
@@ -9,6 +12,7 @@ import {
   setRatio,
   splitNode,
   toLayoutNode,
+  type DockEdge,
   type TreeNode,
 } from '../pane-tree';
 import { disposeTerminal } from '../terminal/registry';
@@ -133,6 +137,12 @@ export interface Tab {
   zoomedPaneId?: string | null;
 }
 
+/** Stable ids from the start of a drag or the opening of the Dock dialog. */
+export interface DockSource {
+  tabId: string;
+  paneId?: string;
+}
+
 /** A tab or pane close that is waiting for the user to confirm it. */
 export interface CloseRequest {
   kind: 'tab' | 'pane';
@@ -145,6 +155,9 @@ export interface CloseRequest {
 
 /** The name of a tab and a pane that run a shell on this computer. */
 export const LOCAL_TITLE = 'Local';
+
+/** The single window whose tab layout is saved. Backend WindowId is a UUID. */
+const MAIN_WINDOW_LAYOUT_ID = '00000000-0000-4000-8000-000000000001';
 
 /** The longest window title kept (a shell can set anything). */
 const MAX_TITLE_LENGTH = 120;
@@ -183,6 +196,7 @@ export class SessionStore {
   layoutLoaded = $state(false);
   /** A close that waits for the user's answer (a live session is involved). */
   closeRequest = $state.raw<CloseRequest | null>(null);
+  #layoutChanges = $state<string[]>([]);
   #layoutTimer: ReturnType<typeof setTimeout> | undefined;
   /** The pending reconnect watchdog of every pane (one at a time). */
   #watchdogs = new Map<string, ReturnType<typeof setTimeout>>();
@@ -406,6 +420,10 @@ export class SessionStore {
       notify({ key: 'session.pane-limit', values: { count: MAX_PANES_PER_TAB } });
       return null;
     }
+    if (!canInsertAdjacent(tab.root, pane.id, leafTree(pane.id))) {
+      notify({ key: 'session.split-depth' });
+      return null;
+    }
     const created = pane.local ? this.#newLocalPane() : this.#newPane(null, {}, false);
     const root = splitNode(tab.root, pane.id, direction, created.id);
     if (!root) return null;
@@ -509,10 +527,64 @@ export class SessionStore {
   cyclePane(direction: 1 | -1): void {
     const tab = this.active;
     if (!tab || tab.panes.length < 2) return;
-    const index = tab.panes.findIndex((pane) => pane.id === tab.activePaneId);
-    const next = (index + direction + tab.panes.length) % tab.panes.length;
-    tab.activePaneId = tab.panes[next].id;
+    const order = collectPanes(tab.root);
+    const index = order.findIndex((id) => id === tab.activePaneId);
+    const next = (index + direction + order.length) % order.length;
+    tab.activePaneId = order[next];
     if (tab.zoomedPaneId) tab.zoomedPaneId = tab.activePaneId;
+  }
+
+  #dockLayout(source: DockSource, targetPaneId: string) {
+    const from = this.tabs.find((tab) => tab.id === source.tabId);
+    const to = this.tabOfPane(targetPaneId);
+    if (!from || !to || from.zoomedPaneId || to.zoomedPaneId || this.closeRequest) return null;
+    if (this.#layoutChanges.includes(from.id) || this.#layoutChanges.includes(to.id)) return null;
+    if (source.paneId ? !hasPane(from.root, source.paneId) : from === to) return null;
+    if (source.paneId === targetPaneId) return null;
+
+    const branch = source.paneId ? leafTree(source.paneId) : from.root;
+    const movedIds = new Set(collectPanes(branch));
+    if (from !== to && to.panes.length + movedIds.size > MAX_PANES_PER_TAB) return null;
+    const remainder = source.paneId ? removeNode(from.root, source.paneId) : null;
+    const destination = from === to ? remainder : to.root;
+    if (!destination || !canInsertAdjacent(destination, targetPaneId, branch)) return null;
+    return { from, to, branch, destination, remainder, movedIds };
+  }
+
+  canDock(source: DockSource, targetPaneId: string): boolean {
+    return this.#dockLayout(source, targetPaneId) !== null;
+  }
+
+  /** Moves views within this window. Existing handles and backend sessions keep their pane ids. */
+  dock(source: DockSource, targetPaneId: string, edge: DockEdge): boolean {
+    const layout = this.#dockLayout(source, targetPaneId);
+    if (!layout) return false;
+    const { from, to, branch, destination, remainder, movedIds } = layout;
+    const root = insertAdjacent(destination, targetPaneId, branch, edge);
+    if (!root) return false;
+
+    const activePaneId =
+      from.activePaneId && movedIds.has(from.activePaneId)
+        ? from.activePaneId
+        : collectPanes(branch)[0];
+    if (from !== to) {
+      const moved = from.panes.filter((pane) => movedIds.has(pane.id));
+      to.panes = [...to.panes, ...moved];
+      if (remainder) {
+        from.root = remainder;
+        from.panes = from.panes.filter((pane) => !movedIds.has(pane.id));
+        if (from.activePaneId && movedIds.has(from.activePaneId)) {
+          from.activePaneId = collectPanes(remainder)[0];
+        }
+      } else {
+        this.tabs = this.tabs.filter((tab) => tab.id !== from.id);
+      }
+    }
+    to.root = root;
+    to.activePaneId = activePaneId;
+    this.activeId = to.id;
+    this.scheduleLayoutSave();
+    return true;
   }
 
   /** Adjusts the size of a split. */
@@ -529,6 +601,10 @@ export class SessionStore {
   async closePane(pane: Pane): Promise<void> {
     const tab = this.#storedTab(pane.id);
     if (!tab) return;
+    await this.#whileLayoutChanges(tab.id, () => this.#closePane(tab, pane));
+  }
+
+  async #closePane(tab: Tab, pane: Pane): Promise<void> {
     const stored = tab.panes.find((entry) => entry.id === pane.id);
     if (stored?.sessionId) {
       // Input that waits for the session must not outlive the pane.
@@ -623,6 +699,19 @@ export class SessionStore {
   }
 
   async close(tab: Tab): Promise<void> {
+    await this.#whileLayoutChanges(tab.id, () => this.#close(tab));
+  }
+
+  async #whileLayoutChanges(tabId: string, operation: () => Promise<void>): Promise<void> {
+    this.#layoutChanges.push(tabId);
+    try {
+      await operation();
+    } finally {
+      this.#layoutChanges.splice(this.#layoutChanges.indexOf(tabId), 1);
+    }
+  }
+
+  async #close(tab: Tab): Promise<void> {
     const stored = this.tabs.find((entry) => entry.id === tab.id) ?? tab;
     for (const pane of stored.panes) {
       if (!pane.sessionId) continue;
@@ -704,27 +793,29 @@ export class SessionStore {
   }
 
   async saveLayout(): Promise<void> {
-    // A session window shows one moved session: it never owns the layout
-    // (the main window's `window-main` document would be overwritten).
+    // A session window shows moved sessions and does not own the saved layout.
     if (this.isSessionWindow) return;
     // Before the saved layout is read, an empty store must not replace it.
     if (!this.layoutLoaded && this.tabs.length === 0) return;
     const doc = this.toLayoutDoc();
     try {
       await api.layoutSave(doc);
-    } catch {
-      // Layout persistence is best-effort; never break the session flow.
+    } catch (error) {
+      notify({
+        key: 'layout.save-failed',
+        entityId: MAIN_WINDOW_LAYOUT_ID,
+        values: { detail: errorMessage(error) },
+      });
     }
   }
 
   /** Builds the layout document for the current tabs. */
   toLayoutDoc(): WorkspaceDoc {
-    const windowId = 'window-main';
     return {
       version: 1,
       windows: [
         {
-          id: windowId,
+          id: MAIN_WINDOW_LAYOUT_ID,
           tabs: this.tabs.map((tab) => ({
             id: tab.id,
             title: tab.title,
@@ -738,7 +829,7 @@ export class SessionStore {
           active_tab: this.activeId ?? undefined,
         },
       ],
-      active_window: windowId,
+      active_window: MAIN_WINDOW_LAYOUT_ID,
       // Additive field: the page the user was on (documents from before
       // routing simply lack it).
       last_route: route.route,
@@ -766,7 +857,8 @@ export class SessionStore {
     }
     // Restore the page the user was on (the URL hash wins on a dev reload).
     route.restore(doc?.last_route);
-    const windowLayout = doc?.windows?.[0];
+    const windowLayout =
+      doc?.windows.find((window) => window.id === doc.active_window) ?? doc?.windows[0];
     if (!windowLayout || windowLayout.tabs.length === 0) return;
 
     const byId = new Map(hosts.hosts.map((host) => [host.id, host]));
@@ -810,7 +902,8 @@ export class SessionStore {
     }
     if (restored.length > 0) {
       this.tabs = restored;
-      this.activeId = restored[0].id;
+      this.activeId =
+        restored.find((tab) => tab.id === windowLayout.active_tab)?.id ?? restored[0].id;
     }
   }
 
@@ -866,6 +959,10 @@ export class SessionStore {
    * only the views move. Panes that are not connected stay in the tab.
    */
   async moveToNewWindow(tab: Tab): Promise<void> {
+    await this.#whileLayoutChanges(tab.id, () => this.#moveToNewWindow(tab));
+  }
+
+  async #moveToNewWindow(tab: Tab): Promise<void> {
     const stored = this.tabs.find((entry) => entry.id === tab.id) ?? tab;
     const movable = stored.panes.filter(
       (pane) => pane.sessionId !== null && pane.status.state === 'ready',

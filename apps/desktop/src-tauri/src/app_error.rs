@@ -62,6 +62,7 @@ impl From<SshError> for CommandError {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl From<termru_pty::PtyError> for CommandError {
     fn from(error: termru_pty::PtyError) -> Self {
         Self::new(error.to_string())

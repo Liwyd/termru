@@ -91,6 +91,8 @@ export type NoticeKey =
   | 'session.close-failed'
   | 'session.move-failed'
   | 'session.pane-limit'
+  | 'session.split-depth'
+  | 'layout.save-failed'
   | 'prompt.hostkey-inactive'
   | 'prompt.hostkey-failed'
   | 'prompt.auth-inactive'
@@ -443,6 +445,16 @@ const COPY: Record<NoticeKey, Copy> = {
     kind: 'warning',
     title: 'Pane limit reached',
     description: (v) => `A tab holds at most ${v.count ?? 0} panes`,
+  },
+  'session.split-depth': {
+    kind: 'warning',
+    title: 'This pane is nested too deeply to split',
+    description: () => 'Split a pane with fewer levels of nesting or start a new tab',
+  },
+  'layout.save-failed': {
+    kind: 'error',
+    title: 'Could not save the session layout',
+    description: detail,
   },
   'prompt.hostkey-inactive': {
     kind: 'info',

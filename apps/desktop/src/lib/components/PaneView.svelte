@@ -146,6 +146,17 @@
   <header class="head">
     <span class="path" title={where}>{path}</span>
     {#if size && !filesOpen}<span class="size" class:recent={sizeShown}>{size}</span>{/if}
+    {#if !zoomed && (!single || sessions.tabs.length > 1)}
+      <button
+        type="button"
+        class="tool sx-press dock"
+        data-pane-dock={pane.id}
+        aria-label={`Dock pane ${landmark}`}
+        title="Drag to dock the pane, or click to choose a destination"
+      >
+        <SessionIcon name="dock" size={14} />
+      </button>
+    {/if}
     {#if !single}
       {#if hasSession(pane)}
         <button
@@ -342,6 +353,12 @@
     border-radius: var(--termru-radius-sm);
     background: none;
     color: var(--termru-text-3);
+  }
+
+  .dock {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
   }
 
   @media (hover: hover) and (pointer: fine) {

@@ -6,6 +6,12 @@ security-relevant part of this list is also tracked in the
 
 ## Testing and platforms
 
+* **Flatpak is sandboxed.** Its local shell runs `/bin/sh` inside GNOME
+  Platform 51, not on the host. `~/.ssh` is read-only; other local files use
+  the picker portal. Native and Flatpak app data are separate. The recipe
+  passed a local packaging/library smoke test; a real release-tag run and
+  native window walkthrough are still required.
+
 * **Nothing was driven in a real window.** The build machine has no window
   manager, so the Tauri window was never shown, clicked through or
   screenshotted. The pages were checked in headless Chrome (against the dev
@@ -13,7 +19,9 @@ security-relevant part of this list is also tracked in the
   WebGL terminal, `@container` queries, `color-mix()`, sticky positioning in
   a scroller, window-close guards, system drag and drop or the native
   dialogs. The hands-on checklist is in [TODO.md](../TODO.md).
-* **Only Linux was built and tested.** The release pipeline builds the
+* **Desktop builds were tested on Linux only.** An ARM64 Android debug APK
+  was also built and checked for packaging integrity; it was not run on a
+  device. The release pipeline builds the
   `.deb`, the `.rpm`, the AppImage (Linux) and the NSIS installer (Windows);
   "built on" is not "tested on". There is **no macOS build at all** (no
   runner, no bundle target), so every macOS path is unbuilt. Specific to
@@ -24,13 +32,18 @@ security-relevant part of this list is also tracked in the
 * **The packages were never installed on a real desktop.** The pipeline
   installs the `.deb` and the `.rpm` on the runner and queries the package
   manager, but the application was never launched by a user.
+* **Recent Windows and Android changes await platform verification.** The
+  Windows release job checks the application's GUI subsystem. The installed
+  launch still needs a hands-on pass. The ARM64 Android debug APK passed
+  signature, 16 KiB alignment, metadata and license checks. A foreground
+  SSH walkthrough on a device or emulator is still pending.
 * **No screen reader was used** (Orca, NVDA, VoiceOver), terminal output is
   not announced, and Windows forced colours and 200 % zoom are untried; see
   [accessibility.md](accessibility.md) (Known gaps).
 * **The cloud server was never exercised against a container runtime
   locally** (no Docker daemon on the build machine); the image and the compose
   file are built and smoke-tested in CI. Its tests for host payloads need
-  PostgreSQL and were compiled but not run on the build machine.
+  PostgreSQL and passed against a local instance in the full Rust suite.
 * **Measurements are from one 2-core Linux machine** and, for scrolling, from
   a software-rendered headless Chrome; see [performance.md](performance.md).
 
@@ -39,6 +52,13 @@ security-relevant part of this list is also tracked in the
 * **The second window can only show a moved tab.** There is no per-window
   tab bar: a window that was opened to take over a session has exactly that
   session, and no tabs of its own.
+* **Docking is within one window.** Drag or use the Dock dialog to move an
+  existing pane or tab branch beside another pane. A stacked layout offers
+  above and below. Use Detach to send a connected tab to another OS window.
+* **Android is a foreground SSH client.** Local terminal, SFTP, cloud sync,
+  desktop window controls and SSH-agent integration are outside this
+  version. Android may suspend or end the process after the app leaves the
+  foreground. See the [Android guide](android.md).
 * **Restored tabs are placeholders.** After a restart the layout comes back
   (the tabs, the order and the pane tree), but the sessions do not: the
   user reconnects (a local pane opens a fresh shell). A remote shell can not
@@ -93,6 +113,8 @@ security-relevant part of this list is also tracked in the
   is expected to live on a private network next to the server.
 * **The rate limiter is per process.** With several replicas behind a load
   balancer each enforces its own budget.
+* **Cloud rate limiting and token rotation have open findings.** See the
+  [December security and reliability review](security/2026-12-review.md).
 * **Registering reveals whether an account exists** (the server answers
   `409`). Logging in does not: an unknown account and a wrong password are
   indistinguishable.

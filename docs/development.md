@@ -150,3 +150,32 @@ Two settings keep it manageable:
 
 If the disk runs low, `cargo clean -p <crate>` removes the artifacts of a
 single crate — much cheaper than a full `cargo clean`.
+
+
+## Flatpak release packaging
+
+The version-tag pipeline tests and builds the Debian package first. The
+Flatpak job packages that same Linux executable using GNOME Platform 51;
+it does not rebuild Rust or npm dependencies in a second environment.
+`scripts/package-flatpak.sh target/release/termru dist-artifacts` validates
+AppStream and desktop metadata, checks the executable's libraries inside
+the runtime, and exports a bundle plus a SHA-256 sidecar. Install
+`flatpak`, `desktop-file-utils`, `appstream` and `binutils`, and install
+`org.gnome.Platform//51` before invoking it. Compilation precedes staging,
+so the full GNOME compiler SDK is unnecessary.
+
+The pipeline uploads Flatpak beside the Debian, RPM, AppImage and Windows
+installer and refuses publication if a required format is missing. Manual
+releases resolve the fully qualified requested tag once, then every job
+checks out that immutable commit. Container image publication also waits
+for every desktop format. Flathub hosting and
+release signing are separate work.
+
+The runtime/bundle pattern was reviewed against
+[ShadeTube's Linux workflow](https://github.com/shadesofdeath/ShadeTube/blob/main/.github/workflows/linux.yml)
+and the [Tauri Flatpak guide](https://v2.tauri.app/distribute/flatpak/).
+
+Release tag validation uses Python 3.11 or newer. Run
+`python3 scripts/test-release-tag.py` to check annotated tags, branch/tag
+name collisions, version mismatches, and prerelease image tags. CI runs
+these regressions before release verification.

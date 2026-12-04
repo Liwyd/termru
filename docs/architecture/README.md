@@ -19,6 +19,8 @@ exact paths.
 | [0011](0011-terminal-registry.md) | Terminal registry: terminals live outside the component tree, a remount never starts a session | Accepted |
 | [0012](0012-ipc-transport.md) | IPC transport: coalesced output channel with replay, ordered synchronous input | Accepted |
 | [0013](0013-local-terminal.md) | Local terminal: `termru-pty` and a second session origin | Accepted |
+| [0014](0014-session-docking.md) | Same-window docking relocates live panes and tab branches | Accepted |
+| [0015](0015-flatpak-release.md) | Flatpak: package the tested Linux executable with an explicit sandbox | Accepted |
 
 [The architecture overview](overview.md) ties the decisions together: the
 shape of the system, the crates, the data flow of a change and the

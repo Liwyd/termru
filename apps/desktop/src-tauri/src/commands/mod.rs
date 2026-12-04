@@ -1,11 +1,16 @@
 pub mod app_info;
 pub mod hosts;
+#[cfg(not(target_os = "android"))]
 pub mod identity_keys;
 pub mod layout;
 pub mod prefs;
-pub mod secrets;
+pub(crate) mod secrets;
 pub mod sessions;
+#[cfg(not(target_os = "android"))]
 pub mod sftp;
+#[cfg(not(target_os = "android"))]
 pub mod ssh_import;
+#[cfg(not(target_os = "android"))]
 pub mod sync;
+#[cfg(not(target_os = "android"))]
 pub mod windows;

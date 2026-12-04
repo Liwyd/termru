@@ -3,6 +3,7 @@
   import FilePrompts from '../components/FilePrompts.svelte';
   import PasteConfirm from '../components/PasteConfirm.svelte';
   import PopMenu from '../components/PopMenu.svelte';
+  import SessionDock from '../components/SessionDock.svelte';
   import SessionIcon from '../components/SessionIcon.svelte';
   import SessionToolbar from '../components/SessionToolbar.svelte';
   import SplitView from '../components/SplitView.svelte';
@@ -34,6 +35,7 @@
   const active = $derived(sessions.active);
 
   /** The width of the area the panes share (measured); a narrow one stacks the split panes. */
+  let page: HTMLDivElement | undefined = $state();
   let areaWidth = $state(0);
   const stacked = $derived(shouldStack(areaWidth));
 
@@ -89,7 +91,7 @@
   }
 </script>
 
-<div class="page" data-sx-page>
+<div class="page" bind:this={page} data-sx-page>
   <div class="topbar">
     <nav class="strip-nav" aria-label="Open sessions">
       <ul class="strip">
@@ -171,6 +173,7 @@
   onclose={() => (plus = null)}
 />
 
+<SessionDock scope={page} {stacked} />
 <CloseConfirm />
 <PasteConfirm />
 <FilePrompts />

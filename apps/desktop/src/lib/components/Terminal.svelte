@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { matchBinding } from '../keybindings';
+  import TerminalKeys from '../mobile/TerminalKeys.svelte';
+  import { encodeTerminalKey, withModifiers, type TerminalKey } from '../mobile/terminal-keys';
   import { prefs } from '../stores/prefs.svelte';
   import { sessions } from '../stores/sessions.svelte';
   import { terminalUi } from '../stores/terminal-ui.svelte';
@@ -36,7 +38,22 @@
    * ResizeObserver (see `terminal/resize.ts`) fits the grid once per frame
    * and tells the backend after the size settled.
    */
-  let { pane, focused = false }: { pane: Pane; focused?: boolean } = $props();
+  let {
+    pane,
+    focused = false,
+    mobile = false,
+  }: { pane: Pane; focused?: boolean; mobile?: boolean } = $props();
+
+  // These variables live with the xterm callback as long as the pane's
+  // registry entry does. Mobile keeps terminal components mounted across tabs.
+  let modifiers = $state({ ctrl: false, alt: false });
+  function sendKey(key: TerminalKey): void {
+    if (!handle) return;
+    const bytes = encodeTerminalKey(key, modifiers, handle.term.modes.applicationCursorKeysMode);
+    modifiers = { ctrl: false, alt: false };
+    sendInput(pane.id, bytes);
+    handle.term.focus();
+  }
 
   /** Where the terminal's element is shown (the padded wrapper). */
   let container: HTMLDivElement | undefined = $state();
@@ -56,8 +73,14 @@
     const instance =
       existing ??
       createTerminal(paneId, host, appearanceFromPrefs(), {
-        onData: (data) => sendInput(paneId, data),
-        isAppKey: (event) => matchBinding(event, prefs.prefs.keybindings) !== null,
+        onData: (data) => {
+          if (mobile && (modifiers.ctrl || modifiers.alt)) {
+            data = withModifiers(data, modifiers);
+            modifiers = { ctrl: false, alt: false };
+          }
+          sendInput(paneId, data);
+        },
+        isAppKey: (event) => !mobile && matchBinding(event, prefs.prefs.keybindings) !== null,
         onPaste: (text) => void pasteGate.request(paneId, text),
         onFind: () => terminalUi.openSearch(paneId),
         onTitle: (title) => sessions.setPaneTitle(paneId, title),
@@ -84,7 +107,7 @@
         animate: event.button === 2,
       });
     };
-    host.addEventListener('contextmenu', onContextMenu);
+    if (!mobile) host.addEventListener('contextmenu', onContextMenu);
 
     // The pane's one size owner. A fit that finds the terminal hidden
     // gives its GPU context back and computes no 0x0 grid.
@@ -95,13 +118,14 @@
           return false;
         }
         await whenFontsReady(instance);
-        if (handle !== instance || !isVisible(instance)) return false;
-        setAccelerated(instance, true);
+        if (handle !== instance || instance.host !== host || !isVisible(instance)) return false;
+        setAccelerated(instance, !mobile);
         return fitTerminal(instance);
       },
       push: () => {
         const sessionId = pane.sessionId;
-        if (sessionId && handle === instance) pushSize(instance, sessionId);
+        if (sessionId && handle === instance && instance.host === host)
+          pushSize(instance, sessionId);
       },
     });
     resizer.start(host);
@@ -119,11 +143,16 @@
       host.removeEventListener('contextmenu', onContextMenu);
       resizer?.stop();
       resizer = null;
-      // A hidden terminal gives its GPU context back; the buffer stays.
-      setAccelerated(instance, false);
+      // Another pane view may have taken over the terminal during docking.
+      if (instance.host === host) setAccelerated(instance, false);
       detachTerminal(instance, host);
       handle = null;
     };
+  });
+
+  $effect(() => {
+    void pane.generation;
+    if (mobile) modifiers = { ctrl: false, alt: false };
   });
 
   // Appearance changes (font, theme, scrollback, cursor) apply to the live
@@ -153,43 +182,77 @@
   // the menu) or is on another page of the app.
   $effect(() => {
     const instance = handle;
-    if (!instance || !focused || !tabActive) return;
+    if (mobile || !instance || !focused || !tabActive) return;
     untrack(() => {
       if (focusIsFree() && isVisible(instance)) instance.term.focus();
     });
   });
 </script>
 
-<div class="terminal-wrap">
-  <div class="terminal" bind:this={container}></div>
+<div class="terminal-layout" class:mobile>
+  <div class="terminal-wrap">
+    <div class="terminal" bind:this={container}></div>
 
-  <!-- Connecting has nothing to show yet: the overlay covers the empty screen. A
+    <!-- Connecting has nothing to show yet: the overlay covers the empty screen. A
        session that has output and lost its connection keeps that output readable:
        what happened and Reconnect are in the pane's footer, and a retry in
        progress is a small chip, never a cover. -->
-  {#if pane.status.state === 'connecting' || pane.status.state === 'authenticating'}
-    <div class="overlay" role="status">
-      <span class="spinner" aria-hidden="true"></span>
-      <span>
-        {pane.local ? 'Starting the shell…' : `Connecting to ${pane.host?.address ?? 'the host'}…`}
-      </span>
-    </div>
-  {:else if pane.status.state === 'reconnecting'}
-    <div class="chip" role="status">
-      <span class="spinner" aria-hidden="true"></span>
-      <span>
-        Reconnecting (attempt {pane.status.attempt}) in {Math.round(pane.status.delay_ms / 1000)}s…
-      </span>
-    </div>
-  {:else if pane.awaitingReconnect}
-    <div class="chip" role="status">
-      <span class="spinner" aria-hidden="true"></span>
-      <span>Connection lost. Retrying…</span>
-    </div>
+    {#if pane.status.state === 'connecting' || pane.status.state === 'authenticating'}
+      <div class="overlay" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>
+          {pane.local
+            ? 'Starting the shell…'
+            : `Connecting to ${pane.host?.address ?? 'the host'}…`}
+        </span>
+      </div>
+    {:else if pane.status.state === 'reconnecting'}
+      <div class="chip" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>
+          Reconnecting (attempt {pane.status.attempt}) in {Math.round(
+            pane.status.delay_ms / 1000,
+          )}s…
+        </span>
+      </div>
+    {:else if pane.awaitingReconnect}
+      <div class="chip" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Connection lost. Retrying…</span>
+      </div>
+    {/if}
+  </div>
+  {#if mobile}
+    <TerminalKeys
+      ready={pane.status.state === 'ready' && !pane.dead}
+      {modifiers}
+      onmodifier={(name) => {
+        modifiers = { ...modifiers, [name]: !modifiers[name] };
+        handle?.term.focus();
+      }}
+      onkey={sendKey}
+      onkeyboard={() => handle?.term.focus()}
+    />
   {/if}
 </div>
 
 <style>
+  .terminal-layout {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .terminal-layout.mobile {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mobile .terminal-wrap {
+    flex: 1;
+    height: auto;
+    --pane-pad-x: 8px;
+  }
+
   .terminal-wrap {
     position: relative;
     height: 100%;

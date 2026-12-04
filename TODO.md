@@ -1,8 +1,8 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.3.0 prepared, not tagged** (2026-11-29). The version is
-bumped and `CHANGELOG.md` has the `[0.3.0]` section; the maintainer reviews,
-commits and tags `v0.3.0` (the release pipeline does the rest).
+State of the tree: **0.4.0 prepared for publication** (2026-12-04).
+Version 0.3.0 was tagged and published on 2026-11-29. The 0.4.0 release adds
+session docking, Android foreground SSH and automatic Flatpak packaging.
 
 This file is honest about two kinds of "done": *built and tested by the
 automated suites on Linux* and *seen working in a real window*. Nothing below
@@ -92,23 +92,32 @@ macOS has no package: building and running there is its own task (see below).
 ## Open work
 
 ### Platforms and release
+- [ ] Exercise a release-tag workflow with the new Flatpak job; local
+  packaging passed with GNOME Platform 51. Verify installation, the keyring,
+  agent, file portal, and sandbox shell with the release binary.
 - [ ] The walkthrough above, on Ubuntu, Fedora and Windows. Nothing in the
   UI has been seen in WebKitGTK, WebView2 or WKWebView; the pages were checked
   in headless Chrome (DOM renderer) and jsdom.
 - [ ] Windows: the OpenSSH named-pipe agent, Pageant, the agent-forwarding
   proxy, port forwards and the local terminal (ConPTY) compile but were never
   run.
+- [ ] Verify the Windows release console fix in the NSIS job and launch
+  the installed app from Explorer to confirm it opens only the app window.
+- [x] Build an ARM64 Android debug APK; verify its v2 signature, 16 KiB
+  alignment, package metadata and bundled licenses (2026-12-04).
+- [ ] Run a foreground SSH session on an Android device or emulator.
+  Verify touch input, SSH prompts, identity import and credential
+  behavior after a restart. See the [Android guide](docs/android.md).
 - [ ] macOS: no bundle target and no CI runner. Add one (`dmg`), then try
   `-l` login shells, `⌘` shortcuts, the overlay title bar and WKWebView.
-- [ ] `scripts/check-no-mock-in-dist.sh` is run by hand after `npm run build`;
-  add it to CI so the dev mock can never ship.
+- [x] Run `scripts/check-no-mock-in-dist.sh` in CI after the production
+  frontend build.
 - [ ] CI runs on Linux only; a Windows job running the engine and pty tests
   would turn "compiles" into "tested".
-- [ ] Tag `v0.3.0` after review and verify the release (packages, checksums,
-  image tags `0.3.0` and `latest`); `docs/install.md` and the README point at
-  `0.3.0` already.
-- [ ] The cloud-server test for v2 host payloads needs PostgreSQL: compiled
-  here, run only in CI.
+- [ ] Publish `v0.4.0` and verify its packages, checksums and cloud image
+  tags `0.4.0` and `latest`; the previous `v0.3.0` release is already live.
+- [x] Run the cloud-server tests, including v2 host payloads, against a
+  local PostgreSQL instance as part of the full Rust suite (2026-12-04).
 
 ### SSH and authentication (ADR 0008, 0010)
 - [ ] Keyboard-interactive against a real PAM / 2FA server (tests use an
@@ -154,6 +163,9 @@ macOS has no package: building and running there is its own task (see below).
   keep the directory (OSC 7 or `/proc/<pid>/cwd`).
 
 ### Sessions and panes
+- [ ] Walk through docking in a native desktop webview with mouse and
+  keyboard. Check intact scrollback, narrow split targets, Escape and
+  reduced-motion behavior.
 - [ ] The pane header's working directory (OSC 7 or a backend probe).
 - [ ] Narrow window, more than two panes: stacking leaves a third pane short; a
   one-pane-at-a-time switcher is the next step.
@@ -199,6 +211,16 @@ macOS has no package: building and running there is its own task (see below).
   `deny.toml`) to `jiff` or `time` before 2027-03-01, keeping the epoch-ms /
   RFC 3339 wire formats and the `tokio-postgres` mapping (see
   `docs/security/dependency-review.md`).
+
+### Cloud sync review
+
+- [ ] Bound the request limiter state and keep anonymous IP budgets in
+  place through authentication. Add coverage for unauthenticated requests
+  and limiter eviction.
+- [ ] Make token rotation transactional and test concurrent refresh, partial
+  failure and revoked sessions in PostgreSQL.
+
+See the [December security and reliability review](docs/security/2026-12-review.md).
 
 ---
 
