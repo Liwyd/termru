@@ -119,8 +119,14 @@ jobs:
           config = json.loads(Path('src-tauri/tauri.conf.json').read_text())
           expected_cert = Path('../../packaging/android/release-certificate.sha256').read_text().strip().lower()
           signing = (runner_temp / 'apk-certificate.txt').read_text()
-          certificates = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)\s*$', signing, re.M)
-          if [digest.lower() for digest in certificates] != [expected_cert]:
+          # apksigner prints `Signer #1 certificate ...` (older build tools) or
+          # `V3.0 Signer: certificate ...` (37+). Accept either, and require
+          # one signer whose every reported certificate is the release one.
+          certificates = re.findall(
+              r'^(?:Signer #\d+|V[0-9.]+ Signer:) certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$',
+              signing, re.M)
+          if ('Number of signers: 1' not in signing.splitlines() or not certificates
+                  or {digest.lower() for digest in certificates} != {expected_cert}):
               sys.exit('The APK does not have the expected release certificate')
           if 'Verified using v2 scheme (APK Signature Scheme v2): true' not in signing.splitlines():
               sys.exit('The APK must have an Android v2 signature')
