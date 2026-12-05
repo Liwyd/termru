@@ -1,0 +1,72 @@
+name: Preview build
+
+# A manual, unsigned Linux build of any commit, for testing on a real desktop
+# before a release (native window behaviour cannot be checked in CI). It has
+# no access to secrets and publishes nothing: the packages are a workflow
+# artifact that expires after a week.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux preview (${{ matrix.label }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: rpm
+            args: --bundles rpm
+          - label: appimage
+            args: --bundles appimage
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: . -> target
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            libssl-dev rpm fuse libfuse2 file
+
+      - name: Install the dependencies
+        run: npm ci
+
+      - name: Build the package
+        working-directory: apps/desktop
+        run: npm run tauri -- build ${{ matrix.args }} --ci --config src-tauri/tauri.ci.conf.json
+
+      - name: Check that no mock code shipped
+        run: scripts/check-no-mock-in-dist.sh
+
+      - name: Collect the package
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          find target/release/bundle -type f \( -name '*.rpm' -o -name '*.AppImage' \) \
+            -exec cp {} preview/ \;
+          test -n "$(ls preview)"
+          (cd preview && sha256sum ./* > SHA256SUMS)
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: termru-preview-${{ matrix.label }}
+          path: preview/*
+          if-no-files-found: error
+          retention-days: 7
