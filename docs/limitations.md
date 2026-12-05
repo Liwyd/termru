@@ -115,8 +115,13 @@ security-relevant part of this list is also tracked in the
   is expected to live on a private network next to the server.
 * **The rate limiter is per process.** With several replicas behind a load
   balancer each enforces its own budget.
-* **Cloud rate limiting and token rotation have open findings.** See the
+* **Cloud rate limiting and token rotation findings are resolved.** The
+  limiters are bounded and a refresh rotates in one transaction. See the
   [December security and reliability review](security/2026-12-review.md).
+  A request flood from more addresses than `TERMRU_RATE_LIMIT_MAX_KEYS`
+  evicts the least recently used limiter entries; a client that went quiet
+  during such a flood may start again with a fresh budget, and new clients
+  are still served. Put volumetric protection on the reverse proxy.
 * **Registering reveals whether an account exists** (the server answers
   `409`). Logging in does not: an unknown account and a wrong password are
   indistinguishable.

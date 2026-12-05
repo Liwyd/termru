@@ -15,6 +15,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the clipboard of a Wayland window. An empty clipboard, or one that holds
   something other than text, pastes nothing and no longer reports an error.
 
+### Security
+
+* Cloud server: request limiting no longer lets a client choose its own
+  bucket. Every request is charged to its client address before any
+  authentication work; an `Authorization` header never selects or creates a
+  bucket. The limiter state is bounded: idle buckets expire, the number of
+  tracked keys is capped (`TERMRU_RATE_LIMIT_MAX_KEYS`, default 50 000) and,
+  when the cap is reached, the least recently used key is evicted so new
+  clients are always served and active clients keep their budgets. `register`, `login` and `refresh` have a
+  stricter per-address budget (`TERMRU_AUTH_RATE_LIMIT_PER_MINUTE`, default
+  20) and authenticated requests an account budget charged only after the
+  token is verified (`TERMRU_ACCOUNT_RATE_LIMIT_PER_MINUTE`, default 120).
+  Behind a reverse proxy, set `TERMRU_TRUST_FORWARDED_FOR=true`, otherwise
+  every client shares the proxy's address budget. A successful login no
+  longer clears the address budget.
+* Cloud server: refresh-token rotation is one database transaction. The old
+  token is claimed atomically, so exactly one of several concurrent refreshes
+  succeeds; a revoked or expired session, or a revoked device, gets `401` and
+  nothing is written; a failure leaves the old token usable. A replay inside
+  the reuse grace window is now refused with `401` (the session stays valid)
+  instead of issuing a second token pair that invalidated the first.
+
 ## [0.5.0] — 2026-12-05
 
 ### Added

@@ -17,6 +17,9 @@ pub mod env_keys {
     pub const REFRESH_TOKEN_TTL_SECS: &str = "TERMRU_REFRESH_TOKEN_TTL_SECS";
     pub const REFRESH_REUSE_GRACE_SECS: &str = "TERMRU_REFRESH_REUSE_GRACE_SECS";
     pub const RATE_LIMIT_PER_MINUTE: &str = "TERMRU_RATE_LIMIT_PER_MINUTE";
+    pub const AUTH_RATE_LIMIT_PER_MINUTE: &str = "TERMRU_AUTH_RATE_LIMIT_PER_MINUTE";
+    pub const ACCOUNT_RATE_LIMIT_PER_MINUTE: &str = "TERMRU_ACCOUNT_RATE_LIMIT_PER_MINUTE";
+    pub const RATE_LIMIT_MAX_KEYS: &str = "TERMRU_RATE_LIMIT_MAX_KEYS";
     pub const LOGIN_MAX_FAILURES: &str = "TERMRU_LOGIN_MAX_FAILURES";
     pub const LOGIN_LOCKOUT_SECS: &str = "TERMRU_LOGIN_LOCKOUT_SECS";
     pub const REQUEST_TIMEOUT_SECS: &str = "TERMRU_REQUEST_TIMEOUT_SECS";
@@ -48,10 +51,24 @@ pub struct Config {
     /// Lifetime of a refresh token.
     pub refresh_token_ttl: Duration,
     /// Window in which a replayed refresh token is treated as a benign race
-    /// instead of an attack. Outside the window a replay revokes the family.
+    /// instead of an attack: the replay is refused, but the session stays
+    /// valid. Outside the window a replay revokes the whole token family.
     pub refresh_reuse_grace: Duration,
-    /// Requests per minute allowed per client (IP or token).
+    /// Requests per minute allowed per client address. Every request is
+    /// charged to this budget before any authentication work happens.
     pub rate_limit_per_minute: u32,
+    /// Requests per minute allowed per client address on the public
+    /// authentication routes (register, login, refresh), in addition to
+    /// `rate_limit_per_minute`. These routes hash passwords or rotate
+    /// credentials for callers that have not proven who they are.
+    pub auth_rate_limit_per_minute: u32,
+    /// Requests per minute allowed per account. Charged only after the access
+    /// token was verified.
+    pub account_rate_limit_per_minute: u32,
+    /// Most keys each request limiter tracks. When a limiter is full, idle
+    /// keys are dropped first and then the least recently used key makes way
+    /// for the new one, so state stays bounded and new clients are served.
+    pub rate_limit_max_keys: usize,
     /// Failed logins before an account/identifier is locked out.
     pub login_max_failures: u32,
     /// How long a locked-out identifier stays locked.
@@ -97,6 +114,11 @@ impl Config {
         )?;
         let refresh_reuse_grace = seconds(env_keys::REFRESH_REUSE_GRACE_SECS, 30, 0, 3600)?;
         let rate_limit_per_minute = number(env_keys::RATE_LIMIT_PER_MINUTE, 120, 1, 100_000)?;
+        let auth_rate_limit_per_minute =
+            number(env_keys::AUTH_RATE_LIMIT_PER_MINUTE, 20, 1, 100_000)?;
+        let account_rate_limit_per_minute =
+            number(env_keys::ACCOUNT_RATE_LIMIT_PER_MINUTE, 120, 1, 100_000)?;
+        let rate_limit_max_keys = number(env_keys::RATE_LIMIT_MAX_KEYS, 50_000, 100, 5_000_000)?;
         let login_max_failures = number(env_keys::LOGIN_MAX_FAILURES, 5, 1, 100)?;
         let login_lockout = seconds(env_keys::LOGIN_LOCKOUT_SECS, 900, 1, 86_400)?;
         let request_timeout = seconds(env_keys::REQUEST_TIMEOUT_SECS, 30, 1, 600)?;
@@ -129,12 +151,39 @@ impl Config {
             refresh_token_ttl,
             refresh_reuse_grace,
             rate_limit_per_minute,
+            auth_rate_limit_per_minute,
+            account_rate_limit_per_minute,
+            rate_limit_max_keys: rate_limit_max_keys as usize,
             login_max_failures,
             login_lockout,
             request_timeout,
             max_body_bytes: max_body_bytes as usize,
             trust_forwarded_for,
         })
+    }
+}
+
+#[cfg(test)]
+impl Config {
+    /// A valid configuration with generous limits, for unit tests.
+    pub(crate) fn for_tests() -> Self {
+        Self {
+            bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            database_url: "postgres://termru@127.0.0.1:1/termru".to_string(),
+            pool_max_size: 1,
+            access_token_ttl: Duration::from_secs(3600),
+            refresh_token_ttl: Duration::from_secs(86_400),
+            refresh_reuse_grace: Duration::from_secs(0),
+            rate_limit_per_minute: 1000,
+            auth_rate_limit_per_minute: 1000,
+            account_rate_limit_per_minute: 1000,
+            rate_limit_max_keys: 1000,
+            login_max_failures: 3,
+            login_lockout: Duration::from_secs(900),
+            request_timeout: Duration::from_secs(30),
+            max_body_bytes: 1024,
+            trust_forwarded_for: false,
+        }
     }
 }
 

@@ -70,12 +70,13 @@ still open for 0.5.0.
   native walkthroughs (signed update installation, cross-window drag,
   Android device session).
 
-### Existing serious concerns outside this feature work
+### Cloud server findings (resolved)
 
-The optional cloud server still has a **SEVERE** pre-auth rate-limiter state
-exhaustion/bypass issue and a **WARNING** refresh-token rotation race. They
-are documented in `docs/security/2026-12-review.md`; do not describe them as
-fixed. Mention the remaining severe issue when delivering a public release.
+The two cloud-server findings of `docs/security/2026-12-review.md` (the
+**SEVERE** request-limiter state growth and the **WARNING** refresh-token
+rotation race) are fixed and covered by tests; they are listed in the
+CHANGELOG under Security. The PostgreSQL integration tests run in CI, not on
+the development machine.
 
 ---
 
@@ -288,10 +289,10 @@ macOS has no package: building and running there is its own task (see below).
 
 ### Cloud sync review
 
-- [ ] Bound the request limiter state and keep anonymous IP budgets in
+- [x] Bound the request limiter state and keep anonymous IP budgets in
   place through authentication. Add coverage for unauthenticated requests
   and limiter eviction.
-- [ ] Make token rotation transactional and test concurrent refresh, partial
+- [x] Make token rotation transactional and test concurrent refresh, partial
   failure and revoked sessions in PostgreSQL.
 
 See the [December security and reliability review](docs/security/2026-12-review.md).

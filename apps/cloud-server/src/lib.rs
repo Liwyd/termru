@@ -23,18 +23,18 @@ pub mod sync;
 
 pub use config::{Config, ConfigError};
 pub use error::{ApiError, ApiResult};
-pub use ratelimit::RateLimiter;
+pub use ratelimit::{Decision, Limiters, RateLimiter};
 pub use state::{AppState, Clock, SystemClock};
 
 use std::sync::Arc;
 
 /// Builds the application state from a validated configuration.
 pub fn build_state(config: Config, pool: deadpool_postgres::Pool) -> AppState {
-    let limiter = RateLimiter::per_minute(config.rate_limit_per_minute);
+    let limits = Limiters::from_config(&config);
     AppState {
         pool,
         config: Arc::new(config),
-        limiter: Arc::new(limiter),
+        limits: Arc::new(limits),
         clock: Arc::new(SystemClock),
     }
 }

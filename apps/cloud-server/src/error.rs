@@ -5,7 +5,7 @@
 //! caller, so a database message can not leak schema details.
 
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
@@ -43,6 +43,14 @@ pub enum ApiError {
     #[error("{0}")]
     TooManyRequests(String),
 
+    /// The request limiter refused the request. The response carries a
+    /// `Retry-After` header.
+    #[error("too many requests; slow down")]
+    RateLimited {
+        /// Whole seconds until the client may try again.
+        retry_after_secs: u64,
+    },
+
     /// The server is temporarily unable to serve the request.
     #[error("{0}")]
     Unavailable(String),
@@ -62,7 +70,7 @@ impl ApiError {
             Self::NotFound(_) => "not_found",
             Self::Conflict(_) => "conflict",
             Self::PayloadTooLarge(_) => "payload_too_large",
-            Self::TooManyRequests(_) => "too_many_requests",
+            Self::TooManyRequests(_) | Self::RateLimited { .. } => "too_many_requests",
             Self::Unavailable(_) => "service_unavailable",
             Self::Internal(_) => "internal_error",
         }
@@ -77,7 +85,7 @@ impl ApiError {
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
-            Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
+            Self::TooManyRequests(_) | Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -105,6 +113,14 @@ impl IntoResponse for ApiError {
                 message: self.public_message(),
             },
         };
+        if let Self::RateLimited { retry_after_secs } = &self {
+            return (
+                status,
+                [(header::RETRY_AFTER, retry_after_secs.to_string())],
+                Json(body),
+            )
+                .into_response();
+        }
         (status, Json(body)).into_response()
     }
 }
@@ -142,6 +158,26 @@ mod tests {
         assert_eq!(err.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.public_message(), "internal server error");
         assert!(!err.public_message().contains("10.0.0.5"));
+    }
+
+    #[test]
+    fn a_rate_limit_answers_429_with_a_retry_hint() {
+        let response = ApiError::RateLimited {
+            retry_after_secs: 12,
+        }
+        .into_response();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok()),
+            Some("12")
+        );
+        let error = ApiError::RateLimited {
+            retry_after_secs: 1,
+        };
+        assert_eq!(error.code(), "too_many_requests");
     }
 
     #[test]

@@ -77,6 +77,19 @@ impl FromRequestParts<AppState> for AuthContext {
             device_id: row.get("device_id"),
         };
 
+        // The token is verified: from here on the caller is a known account
+        // and is limited as such. The bucket is keyed by the verified user id
+        // and never by anything the client sent, so unverified credentials
+        // can neither pick nor create one.
+        let decision = state.limits.account.check(&context.user_id.to_string());
+        if let Some(rejection) = decision.rejection() {
+            tracing::warn!(
+                user_id = %context.user_id,
+                "request rejected by the account rate limiter"
+            );
+            return Err(rejection);
+        }
+
         // Keep the device's "last seen" marker fresh without writing on
         // every single request.
         let _ = client
@@ -147,76 +160,62 @@ pub async fn issue_session(
     })
 }
 
+/// The result of a successful rotation.
+#[derive(Debug, Clone)]
+pub struct Rotation {
+    /// The owner of the session.
+    pub user_id: Uuid,
+    /// The new token pair.
+    pub tokens: IssuedTokens,
+}
+
 /// Exchanges a refresh token for a new token pair.
 ///
-/// * A refresh token that was never used rotates normally.
-/// * A refresh token that is replayed shortly after its use is treated as a
-///   benign race (two tabs refreshing at the same moment) and rotates again.
-/// * A refresh token that is replayed later is treated as a theft: the whole
-///   token family is revoked.
+/// The rotation is one database transaction: the old token is consumed, the
+/// access hash of the session is replaced and the new refresh token is stored
+/// together or not at all. A failure at any step leaves the old token usable
+/// and the old access token valid.
+///
+/// The old token is consumed with a single conditional `UPDATE`, so when
+/// several requests present the same token at the same moment exactly one of
+/// them wins; the others wait for the row lock, find the token used and are
+/// refused. A token is only consumed while its session is active: not
+/// revoked, not expired and on a device that was not revoked.
+///
+/// A refused request is classified afterwards:
+///
+/// * an unknown, expired or inactive-session token is an invalid token;
+/// * a token that was used moments ago (within the reuse grace window) lost a
+///   benign race, for example two tabs refreshing together. It is refused but
+///   the session stays valid, so the winner keeps working credentials;
+/// * a token that is replayed later is treated as a theft: the whole token
+///   family is revoked.
 pub async fn rotate_session(
-    client: &Client,
+    client: &mut Client,
     presented_refresh: &str,
     config: &Config,
     now: DateTime<Utc>,
-) -> ApiResult<IssuedTokens> {
+) -> ApiResult<Rotation> {
     tokens::validate_token_shape(presented_refresh)?;
     let hash = tokens::hash_token(presented_refresh);
 
-    let row = client
-        .query_opt(
-            "SELECT hash, session_id, family_id, user_id, expires_at, used_at
-               FROM refresh_tokens
-              WHERE hash = $1",
-            &[&hash],
-        )
-        .await?
-        .ok_or_else(|| ApiError::Unauthorized("invalid refresh token".to_string()))?;
-
-    let session_id: Uuid = row.get("session_id");
-    let family_id: Uuid = row.get("family_id");
-    let user_id: Uuid = row.get("user_id");
-    let expires_at: DateTime<Utc> = row.get("expires_at");
-    let used_at: Option<DateTime<Utc>> = row.get("used_at");
-
-    if expires_at <= now {
-        return Err(ApiError::Unauthorized("refresh token expired".to_string()));
+    if let Some(rotation) = rotate_in_transaction(client, &hash, config, now).await? {
+        return Ok(rotation);
     }
-
-    if let Some(used_at) = used_at {
-        let age = now.signed_duration_since(used_at);
-        let grace = chrono::Duration::from_std(config.refresh_reuse_grace).unwrap_or_default();
-        if age <= grace {
-            // Benign race: rotate again for the same session.
-            return rotate_for_session(client, session_id, user_id, config, now).await;
-        }
-
-        // Replay of an already used token: assume the token was stolen and
-        // revoke every session of the family.
-        revoke_family(client, family_id, "token_reuse_detected").await?;
-        return Err(ApiError::Unauthorized(
-            "refresh token reuse detected; the session family was revoked".to_string(),
-        ));
-    }
-
-    client
-        .execute(
-            "UPDATE refresh_tokens SET used_at = $2 WHERE hash = $1",
-            &[&hash, &now],
-        )
-        .await?;
-
-    rotate_for_session(client, session_id, user_id, config, now).await
+    Err(explain_refusal(client, &hash, config, now).await)
 }
 
-/// Issues a new token pair for an existing session.
-async fn rotate_for_session(
-    client: &Client,
-    session_id: Uuid,
-    user_id: Uuid,
+/// Rotates the token pair of a session inside one transaction.
+///
+/// Returns `None` when the presented token can not be rotated (unknown, used,
+/// expired or its session is no longer active). In that case nothing was
+/// written: the transaction is rolled back.
+async fn rotate_in_transaction(
+    client: &mut Client,
+    hash: &[u8],
     config: &Config,
     now: DateTime<Utc>,
-) -> ApiResult<IssuedTokens> {
+) -> ApiResult<Option<Rotation>> {
     let access_token = tokens::generate_token();
     let refresh_token = tokens::generate_token();
     let access_expires_at =
@@ -224,11 +223,44 @@ async fn rotate_for_session(
     let refresh_expires_at =
         now + chrono::Duration::from_std(config.refresh_token_ttl).unwrap_or_default();
 
-    client
-        .execute(
+    // Dropping the transaction without a commit rolls it back.
+    let tx = client.transaction().await?;
+
+    // Claim the old token. The conditions are part of the statement, so the
+    // check and the claim can not be separated by another request: a
+    // concurrent claim of the same row blocks here until the other
+    // transaction ends and then no longer matches `used_at IS NULL`.
+    let claimed = tx
+        .query_opt(
+            "UPDATE refresh_tokens rt
+                SET used_at = $2
+               FROM sessions s, devices d
+              WHERE rt.hash = $1
+                AND rt.used_at IS NULL
+                AND rt.expires_at > $2
+                AND s.id = rt.session_id
+                AND s.revoked_at IS NULL
+                AND d.id = s.device_id
+                AND d.revoked_at IS NULL
+          RETURNING rt.session_id, rt.user_id",
+            &[&hash, &now],
+        )
+        .await?;
+    let Some(claimed) = claimed else {
+        tx.rollback().await?;
+        return Ok(None);
+    };
+    let session_id: Uuid = claimed.get("session_id");
+    let user_id: Uuid = claimed.get("user_id");
+
+    // Replace the access token. A session that was revoked after the claim
+    // matches no row, and the rotation is abandoned with the claim.
+    let session = tx
+        .query_opt(
             "UPDATE sessions
                 SET access_hash = $2, access_expires_at = $3
-              WHERE id = $1 AND revoked_at IS NULL",
+              WHERE id = $1 AND revoked_at IS NULL
+          RETURNING family_id",
             &[
                 &session_id,
                 &tokens::hash_token(&access_token),
@@ -236,35 +268,98 @@ async fn rotate_for_session(
             ],
         )
         .await?;
+    let Some(session) = session else {
+        tx.rollback().await?;
+        return Ok(None);
+    };
+    let family_id: Uuid = session.get("family_id");
 
-    let family_id: Uuid = client
-        .query_one(
-            "SELECT family_id FROM sessions WHERE id = $1",
-            &[&session_id],
+    tx.execute(
+        "INSERT INTO refresh_tokens (hash, session_id, family_id, user_id, expires_at)
+         VALUES ($1, $2, $3, $4, $5)",
+        &[
+            &tokens::hash_token(&refresh_token),
+            &session_id,
+            &family_id,
+            &user_id,
+            &refresh_expires_at,
+        ],
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(Some(Rotation {
+        user_id,
+        tokens: IssuedTokens {
+            access_token,
+            refresh_token,
+            access_expires_at,
+            refresh_expires_at,
+        },
+    }))
+}
+
+/// Decides how to answer a refresh token that could not be rotated, and
+/// revokes the family when the refusal is a detected replay.
+async fn explain_refusal(
+    client: &Client,
+    hash: &[u8],
+    config: &Config,
+    now: DateTime<Utc>,
+) -> ApiError {
+    match classify_refusal(client, hash, config, now).await {
+        Ok(error) | Err(error) => error,
+    }
+}
+
+async fn classify_refusal(
+    client: &Client,
+    hash: &[u8],
+    config: &Config,
+    now: DateTime<Utc>,
+) -> ApiResult<ApiError> {
+    let invalid = || ApiError::Unauthorized("invalid refresh token".to_string());
+
+    let Some(row) = client
+        .query_opt(
+            "SELECT family_id, expires_at, used_at
+               FROM refresh_tokens
+              WHERE hash = $1",
+            &[&hash],
         )
         .await?
-        .get("family_id");
+    else {
+        return Ok(invalid());
+    };
 
-    client
-        .execute(
-            "INSERT INTO refresh_tokens (hash, session_id, family_id, user_id, expires_at)
-             VALUES ($1, $2, $3, $4, $5)",
-            &[
-                &tokens::hash_token(&refresh_token),
-                &session_id,
-                &family_id,
-                &user_id,
-                &refresh_expires_at,
-            ],
-        )
-        .await?;
+    let family_id: Uuid = row.get("family_id");
+    let expires_at: DateTime<Utc> = row.get("expires_at");
+    let used_at: Option<DateTime<Utc>> = row.get("used_at");
 
-    Ok(IssuedTokens {
-        access_token,
-        refresh_token,
-        access_expires_at,
-        refresh_expires_at,
-    })
+    if expires_at <= now {
+        return Ok(ApiError::Unauthorized("refresh token expired".to_string()));
+    }
+
+    let Some(used_at) = used_at else {
+        // Never used, so the session behind it is no longer active.
+        return Ok(invalid());
+    };
+
+    let age = now.signed_duration_since(used_at);
+    let grace = chrono::Duration::from_std(config.refresh_reuse_grace).unwrap_or_default();
+    if age <= grace {
+        // Benign race: another request rotated this token a moment ago and
+        // holds the live credentials. Refuse without revoking anything.
+        return Ok(invalid());
+    }
+
+    // Replay of an already used token: assume the token was stolen and
+    // revoke every session of the family.
+    revoke_family(client, family_id, "token_reuse_detected").await?;
+    Ok(ApiError::Unauthorized(
+        "refresh token reuse detected; the session family was revoked".to_string(),
+    ))
 }
 
 /// Revokes every session of a token family.

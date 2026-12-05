@@ -13,8 +13,11 @@
     reason = "harness setup failures must panic loudly in tests"
 )]
 
+use std::net::SocketAddr;
+
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use deadpool_postgres::{Config as PgConfig, Manager, Pool, PoolConfig, Runtime};
 use serde_json::Value;
@@ -22,6 +25,7 @@ use tokio_postgres::NoTls;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use termru_cloud_server::AppState;
 use termru_cloud_server::config::Config;
 use termru_cloud_server::db;
 
@@ -32,6 +36,8 @@ pub const DATABASE_URL_ENV: &str = "TERMRU_TEST_DATABASE_URL";
 pub struct TestServer {
     /// The application router.
     pub router: Router,
+    /// The state behind the router (the limiters can be inspected through it).
+    pub state: AppState,
     /// The pool of the throwaway database.
     pub pool: Pool,
     /// The configuration in use.
@@ -65,6 +71,17 @@ impl TestServer {
 
     /// Creates a server with a fresh database and an optional rate limit.
     pub async fn start_with(rate_limit_per_minute: Option<u32>) -> Option<Self> {
+        Self::start_with_config(|config| {
+            if let Some(limit) = rate_limit_per_minute {
+                config.rate_limit_per_minute = limit;
+            }
+        })
+        .await
+    }
+
+    /// Creates a server with a fresh database and a configuration that the
+    /// caller may adjust before the server starts.
+    pub async fn start_with_config(adjust: impl FnOnce(&mut Config)) -> Option<Self> {
         init_tracing();
         let admin_url = std::env::var(DATABASE_URL_ENV).ok()?;
         if admin_url.trim().is_empty() {
@@ -84,11 +101,13 @@ impl TestServer {
             return None;
         }
 
-        let config = test_config(database_url, rate_limit_per_minute);
+        let mut config = test_config(database_url);
+        adjust(&mut config);
         let state = termru_cloud_server::build_state(config.clone(), pool.clone());
 
         Some(Self {
-            router: termru_cloud_server::routes::router(state),
+            router: termru_cloud_server::routes::router(state.clone()),
+            state,
             pool,
             config,
             database,
@@ -136,15 +155,20 @@ impl Drop for TestServer {
 }
 
 /// The configuration used by the tests.
-fn test_config(database_url: String, rate_limit_per_minute: Option<u32>) -> Config {
+fn test_config(database_url: String) -> Config {
     Config {
         bind_addr: "127.0.0.1:0".parse().expect("bind address"),
         database_url,
         pool_max_size: 8,
         access_token_ttl: std::time::Duration::from_secs(3600),
         refresh_token_ttl: std::time::Duration::from_secs(30 * 86_400),
+        // Tests that depend on the reuse grace window set it themselves.
         refresh_reuse_grace: std::time::Duration::from_secs(0),
-        rate_limit_per_minute: rate_limit_per_minute.unwrap_or(120),
+        rate_limit_per_minute: 120,
+        // Generous, so that only the tests about these budgets reach them.
+        auth_rate_limit_per_minute: 1000,
+        account_rate_limit_per_minute: 1000,
+        rate_limit_max_keys: 10_000,
         login_max_failures: 3,
         login_lockout: std::time::Duration::from_secs(900),
         request_timeout: std::time::Duration::from_secs(30),
@@ -205,6 +229,8 @@ pub struct TestResponse {
     pub status: StatusCode,
     /// The parsed body (empty responses give `Value::Null`).
     pub body: Value,
+    /// The `Retry-After` header, when the server sent a valid one.
+    pub retry_after: Option<u64>,
 }
 
 impl TestResponse {
@@ -218,7 +244,8 @@ impl TestResponse {
     }
 }
 
-/// Sends a request to the router.
+/// Sends a request to the router. The request carries no connection
+/// information, so the server sees the client address `unknown`.
 pub async fn send(
     router: &Router,
     method: &str,
@@ -226,17 +253,35 @@ pub async fn send(
     token: Option<&str>,
     body: Option<Value>,
 ) -> TestResponse {
+    let authorization = token.map(|token| format!("Bearer {token}"));
+    send_from(router, None, method, path, authorization.as_deref(), body).await
+}
+
+/// Sends a request from a given client address with a raw `Authorization`
+/// header value (which may be garbage, as an attacker's would be).
+pub async fn send_from(
+    router: &Router,
+    peer: Option<&str>,
+    method: &str,
+    path: &str,
+    authorization: Option<&str>,
+    body: Option<Value>,
+) -> TestResponse {
     let mut builder = Request::builder().method(method).uri(path);
-    if let Some(token) = token {
-        builder = builder.header("authorization", format!("Bearer {token}"));
+    if let Some(value) = authorization {
+        builder = builder.header("authorization", value);
     }
-    let request = match body {
+    let mut request = match body {
         Some(value) => builder
             .header("content-type", "application/json")
             .body(Body::from(value.to_string()))
             .expect("build the request"),
         None => builder.body(Body::empty()).expect("build the request"),
     };
+    if let Some(peer) = peer {
+        let address: SocketAddr = peer.parse().expect("a socket address");
+        request.extensions_mut().insert(ConnectInfo(address));
+    }
 
     let response = router
         .clone()
@@ -244,6 +289,11 @@ pub async fn send(
         .await
         .expect("the router must answer");
     let status = response.status();
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok());
     let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
         .await
         .expect("read the body");
@@ -252,7 +302,11 @@ pub async fn send(
     } else {
         serde_json::from_slice(&bytes).unwrap_or(Value::Null)
     };
-    TestResponse { status, body }
+    TestResponse {
+        status,
+        body,
+        retry_after,
+    }
 }
 
 /// Creates a pool for an arbitrary database URL.

@@ -16,8 +16,11 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use axum::http::StatusCode;
-use common::{DATABASE_URL_ENV, PASSWORD, TestServer, device_id, send};
+use common::{DATABASE_URL_ENV, PASSWORD, TestServer, device_id, send, send_from};
 use serde_json::json;
 use termru_core::Host;
 use termru_core::sync::{PushMutation, PushRequest, RecordKind};
@@ -28,6 +31,22 @@ use uuid::Uuid;
 macro_rules! server {
     () => {
         match TestServer::start().await {
+            Some(server) => server,
+            None => {
+                eprintln!(
+                    "SKIPPED: set {DATABASE_URL_ENV} to a PostgreSQL URL to run the integration tests"
+                );
+                return;
+            }
+        }
+    };
+}
+
+/// Returns a server with an adjusted configuration, or skips the test when no
+/// database is configured.
+macro_rules! server_with {
+    ($adjust:expr) => {
+        match TestServer::start_with_config($adjust).await {
             Some(server) => server,
             None => {
                 eprintln!(
@@ -77,6 +96,28 @@ async fn register(server: &TestServer, email: &str) -> (String, String, Uuid) {
         response.str_field("refresh_token"),
         device,
     )
+}
+
+/// Counts the rows a query selects (`SELECT count(*) ...`).
+async fn count(server: &TestServer, sql: &str) -> i64 {
+    let client = server.pool.get().await.expect("a connection");
+    client
+        .query_one(sql, &[])
+        .await
+        .expect("the query")
+        .get::<_, i64>(0)
+}
+
+/// Refreshes with the given refresh token.
+async fn refresh(server: &TestServer, token: &str) -> common::TestResponse {
+    send(
+        &server.router,
+        "POST",
+        "/v1/auth/refresh",
+        None,
+        Some(json!({ "refresh_token": token })),
+    )
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -347,7 +388,8 @@ async fn refreshing_rotates_the_tokens() {
 
 #[tokio::test]
 async fn replaying_a_refresh_token_revokes_the_whole_family() {
-    let server = server!();
+    // No grace window: any replay of a used token counts as a theft.
+    let server = server_with!(|config| config.refresh_reuse_grace = Duration::ZERO);
     let (_, refresh, _) = register(&server, "heidi@example.com").await;
 
     let first = send(
@@ -361,8 +403,8 @@ async fn replaying_a_refresh_token_revokes_the_whole_family() {
     assert_eq!(first.status, StatusCode::OK);
     let new_access = first.str_field("access_token");
 
-    // The refresh token is replayed. The reuse grace window is zero in the
-    // tests, so this counts as a theft and revokes the family.
+    // The refresh token is replayed. The reuse grace window is zero for this
+    // test, so the replay counts as a theft and revokes the family.
     let replay = send(
         &server.router,
         "POST",
@@ -1025,4 +1067,540 @@ async fn a_batch_of_mutations_is_applied_in_order() {
         second_rev > first_rev,
         "the revisions must increase inside a batch"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Request limiting
+// ---------------------------------------------------------------------------
+
+const PEER: &str = "198.51.100.7:4000";
+const OTHER_PEER: &str = "198.51.100.8:4000";
+
+/// A token with a valid shape that the server never issued.
+fn unknown_token(n: usize) -> String {
+    format!("unknown-token-{n}-{}", "x".repeat(32))
+}
+
+#[tokio::test]
+async fn garbage_authorization_on_a_public_route_stays_ip_limited() {
+    let server = server_with!(|config| config.rate_limit_per_minute = 5);
+
+    for i in 0..5 {
+        let header = format!("Bearer garbage-{i}");
+        let response = send_from(
+            &server.router,
+            Some(PEER),
+            "GET",
+            "/healthz",
+            Some(&header),
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+    }
+
+    // The address budget is spent. A different header does not buy a new one.
+    let oversized = "x".repeat(300);
+    for header in [
+        "Bearer garbage-5",
+        "Bearer another-garbage",
+        "Basic Zm9vOmJhcg==",
+        oversized.as_str(),
+    ] {
+        let response = send_from(
+            &server.router,
+            Some(PEER),
+            "GET",
+            "/healthz",
+            Some(header),
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::TOO_MANY_REQUESTS, "{header}");
+        assert!(response.retry_after.is_some_and(|secs| secs >= 1));
+    }
+
+    // Exactly one bucket exists, keyed by the address; none by the headers.
+    assert_eq!(server.state.limits.ip.tracked_keys(), 1);
+    assert_eq!(server.state.limits.auth.tracked_keys(), 0);
+    assert_eq!(server.state.limits.account.tracked_keys(), 0);
+
+    // Another address is unaffected.
+    let other = send_from(
+        &server.router,
+        Some(OTHER_PEER),
+        "GET",
+        "/healthz",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(other.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn public_auth_routes_have_their_own_stricter_address_budget() {
+    let server = server_with!(|config| {
+        config.rate_limit_per_minute = 1000;
+        config.auth_rate_limit_per_minute = 2;
+    });
+
+    // Expensive public calls with garbage Authorization headers: each one is
+    // a real login attempt for an unknown account (distinct addresses, so the
+    // per-account lockout does not interfere).
+    for i in 0..2 {
+        let header = format!("Bearer garbage-{i}");
+        let response = send_from(
+            &server.router,
+            Some(PEER),
+            "POST",
+            "/v1/auth/login",
+            Some(&header),
+            Some(json!({
+                "email": format!("nobody{i}@example.com"),
+                "password": PASSWORD,
+                "device_id": device_id(),
+                "device_name": "test device",
+            })),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    }
+
+    // Login, register and refresh all draw from the same stricter budget.
+    for (path, body) in [
+        (
+            "/v1/auth/login",
+            json!({
+                "email": "nobody2@example.com",
+                "password": PASSWORD,
+                "device_id": device_id(),
+                "device_name": "test device",
+            }),
+        ),
+        (
+            "/v1/auth/register",
+            json!({
+                "email": "late@example.com",
+                "password": PASSWORD,
+                "device_id": device_id(),
+                "device_name": "test device",
+            }),
+        ),
+        (
+            "/v1/auth/refresh",
+            json!({ "refresh_token": unknown_token(0) }),
+        ),
+    ] {
+        let response = send_from(
+            &server.router,
+            Some(PEER),
+            "POST",
+            path,
+            Some("Bearer yet-another-garbage"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::TOO_MANY_REQUESTS, "{path}");
+        assert!(response.retry_after.is_some());
+    }
+
+    // Other routes only see the general budget, and other addresses keep
+    // their own stricter budget.
+    let health = send_from(&server.router, Some(PEER), "GET", "/healthz", None, None).await;
+    assert_eq!(health.status, StatusCode::OK);
+    let other = send_from(
+        &server.router,
+        Some(OTHER_PEER),
+        "POST",
+        "/v1/auth/refresh",
+        None,
+        Some(json!({ "refresh_token": unknown_token(1) })),
+    )
+    .await;
+    assert_eq!(other.status, StatusCode::UNAUTHORIZED);
+
+    assert_eq!(server.state.limits.auth.tracked_keys(), 2);
+    assert_eq!(server.state.limits.account.tracked_keys(), 0);
+}
+
+#[tokio::test]
+async fn a_private_route_with_an_invalid_token_is_ip_limited_and_unauthorized() {
+    let server = server_with!(|config| config.rate_limit_per_minute = 5);
+
+    // Tokens with a valid shape reach the database lookup, malformed ones are
+    // refused before it. Either way: 401, charged to the address.
+    let attempts = [
+        unknown_token(0),
+        "not-a-token".to_string(),
+        unknown_token(1),
+        "x".repeat(300),
+        unknown_token(2),
+    ];
+    for token in &attempts {
+        let header = format!("Bearer {token}");
+        let response = send_from(
+            &server.router,
+            Some(PEER),
+            "GET",
+            "/v1/devices",
+            Some(&header),
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    }
+
+    let header = format!("Bearer {}", unknown_token(3));
+    let limited = send_from(
+        &server.router,
+        Some(PEER),
+        "GET",
+        "/v1/devices",
+        Some(&header),
+        None,
+    )
+    .await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(limited.retry_after.is_some());
+
+    // No identity was established, so no identity bucket exists.
+    assert_eq!(server.state.limits.account.tracked_keys(), 0);
+    assert_eq!(server.state.limits.ip.tracked_keys(), 1);
+}
+
+#[tokio::test]
+async fn a_verified_account_gets_its_own_budget_across_addresses() {
+    let server = server_with!(|config| {
+        config.rate_limit_per_minute = 1000;
+        config.account_rate_limit_per_minute = 3;
+    });
+    let (alice, _, _) = register(&server, "alice-budget@example.com").await;
+    let (bob, _, _) = register(&server, "bob-budget@example.com").await;
+
+    let call = |peer: &'static str, token: &str| {
+        let header = format!("Bearer {token}");
+        let router = server.router.clone();
+        async move {
+            send_from(
+                &router,
+                Some(peer),
+                "GET",
+                "/v1/devices",
+                Some(&header),
+                None,
+            )
+            .await
+        }
+    };
+
+    for _ in 0..3 {
+        assert_eq!(call(PEER, &alice).await.status, StatusCode::OK);
+    }
+    let limited = call(PEER, &alice).await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(limited.retry_after.is_some());
+
+    // The budget belongs to the account, not to the address that used it.
+    assert_eq!(
+        call(OTHER_PEER, &alice).await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // Another account on the same address is unaffected.
+    assert_eq!(call(PEER, &bob).await.status, StatusCode::OK);
+
+    assert_eq!(server.state.limits.account.tracked_keys(), 2);
+}
+
+// ---------------------------------------------------------------------------
+// Refresh rotation
+// ---------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_refreshes_of_one_token_succeed_exactly_once() {
+    const CALLERS: usize = 8;
+    // A replay inside the grace window is refused but does not revoke the
+    // session, so the winner keeps working credentials.
+    let server = server_with!(|config| config.refresh_reuse_grace = Duration::from_secs(30));
+    let (old_access, refresh_token, _) = register(&server, "race@example.com").await;
+
+    let barrier = Arc::new(tokio::sync::Barrier::new(CALLERS));
+    let tasks: Vec<_> = (0..CALLERS)
+        .map(|_| {
+            let router = server.router.clone();
+            let barrier = Arc::clone(&barrier);
+            let token = refresh_token.clone();
+            tokio::spawn(async move {
+                barrier.wait().await;
+                send(
+                    &router,
+                    "POST",
+                    "/v1/auth/refresh",
+                    None,
+                    Some(json!({ "refresh_token": token })),
+                )
+                .await
+            })
+        })
+        .collect();
+
+    let mut winners = Vec::new();
+    let mut losers = Vec::new();
+    for task in tasks {
+        let response = task.await.expect("the task finishes");
+        if response.status == StatusCode::OK {
+            winners.push(response);
+        } else {
+            losers.push(response);
+        }
+    }
+
+    assert_eq!(winners.len(), 1, "exactly one refresh may win");
+    assert_eq!(losers.len(), CALLERS - 1);
+    for loser in &losers {
+        assert_eq!(loser.status, StatusCode::UNAUTHORIZED, "{}", loser.body);
+        assert!(loser.body.get("access_token").is_none());
+        assert!(loser.body.get("refresh_token").is_none());
+    }
+
+    // The credentials of the winner work; the old access token does not.
+    let winner = &winners[0];
+    let new_access = winner.str_field("access_token");
+    let new_refresh = winner.str_field("refresh_token");
+    let list = send(
+        &server.router,
+        "GET",
+        "/v1/devices",
+        Some(&new_access),
+        None,
+    )
+    .await;
+    assert_eq!(list.status, StatusCode::OK);
+    let old = send(
+        &server.router,
+        "GET",
+        "/v1/devices",
+        Some(&old_access),
+        None,
+    )
+    .await;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+
+    // Only the winner stored credentials: the consumed token and one new one.
+    assert_eq!(
+        count(&server, "SELECT count(*) FROM refresh_tokens").await,
+        2
+    );
+    assert_eq!(
+        count(
+            &server,
+            "SELECT count(*) FROM refresh_tokens WHERE used_at IS NOT NULL"
+        )
+        .await,
+        1
+    );
+    assert_eq!(count(&server, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(
+        count(
+            &server,
+            "SELECT count(*) FROM sessions WHERE revoked_at IS NOT NULL"
+        )
+        .await,
+        0
+    );
+
+    // And the refresh token the winner received is usable.
+    let next = refresh(&server, &new_refresh).await;
+    assert_eq!(next.status, StatusCode::OK, "{}", next.body);
+}
+
+#[tokio::test]
+async fn a_replay_inside_the_grace_window_is_refused_without_revoking_the_session() {
+    let server = server_with!(|config| config.refresh_reuse_grace = Duration::from_secs(30));
+    let (_, refresh_token, _) = register(&server, "grace-window@example.com").await;
+
+    let first = refresh(&server, &refresh_token).await;
+    assert_eq!(first.status, StatusCode::OK);
+    let access = first.str_field("access_token");
+    let next_refresh = first.str_field("refresh_token");
+
+    let replay = refresh(&server, &refresh_token).await;
+    assert_eq!(replay.status, StatusCode::UNAUTHORIZED);
+    assert!(replay.body.get("access_token").is_none());
+
+    // The honest race did not cost the winner its session.
+    let list = send(&server.router, "GET", "/v1/devices", Some(&access), None).await;
+    assert_eq!(list.status, StatusCode::OK);
+    let second = refresh(&server, &next_refresh).await;
+    assert_eq!(second.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn refreshing_a_revoked_session_fails_and_issues_nothing() {
+    let server = server!();
+    let (access, refresh_token, _) = register(&server, "revoked@example.com").await;
+
+    let logout = send(
+        &server.router,
+        "POST",
+        "/v1/auth/logout",
+        Some(&access),
+        None,
+    )
+    .await;
+    assert_eq!(logout.status, StatusCode::NO_CONTENT);
+
+    let response = refresh(&server, &refresh_token).await;
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    assert!(response.body.get("refresh_token").is_none());
+
+    // Nothing was inserted, and the refused token was not consumed.
+    assert_eq!(
+        count(&server, "SELECT count(*) FROM refresh_tokens").await,
+        1
+    );
+    assert_eq!(
+        count(
+            &server,
+            "SELECT count(*) FROM refresh_tokens WHERE used_at IS NOT NULL"
+        )
+        .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn refreshing_on_a_revoked_device_fails_and_issues_nothing() {
+    let server = server!();
+    let (_, refresh_token, device) = register(&server, "device-revoked@example.com").await;
+
+    // The device is revoked but its session row is not (as in the instant
+    // between the two statements of a device revocation).
+    let client = server.pool.get().await.expect("a connection");
+    client
+        .execute(
+            "UPDATE devices SET revoked_at = now() WHERE id = $1",
+            &[&device],
+        )
+        .await
+        .expect("revoke the device");
+    drop(client);
+
+    let response = refresh(&server, &refresh_token).await;
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        count(&server, "SELECT count(*) FROM refresh_tokens").await,
+        1
+    );
+    assert_eq!(
+        count(
+            &server,
+            "SELECT count(*) FROM refresh_tokens WHERE used_at IS NOT NULL"
+        )
+        .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn an_expired_refresh_token_fails_and_issues_nothing() {
+    let server = server!();
+    let (_, refresh_token, _) = register(&server, "expired@example.com").await;
+
+    let client = server.pool.get().await.expect("a connection");
+    client
+        .execute(
+            "UPDATE refresh_tokens SET expires_at = now() - INTERVAL '1 second'",
+            &[],
+        )
+        .await
+        .expect("expire the token");
+    drop(client);
+
+    let response = refresh(&server, &refresh_token).await;
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(response.body["error"]["message"], "refresh token expired");
+    assert_eq!(
+        count(&server, "SELECT count(*) FROM refresh_tokens").await,
+        1
+    );
+    assert_eq!(
+        count(
+            &server,
+            "SELECT count(*) FROM refresh_tokens WHERE used_at IS NOT NULL"
+        )
+        .await,
+        0
+    );
+}
+
+/// The rotation is one transaction: when its last step fails, the old
+/// refresh token is still unused, the old access token still valid, and the
+/// same refresh succeeds once the failure is gone. The failure is injected
+/// with a trigger that refuses the insert of the new refresh token, which
+/// happens after the old token was consumed and the access hash replaced.
+#[tokio::test]
+async fn a_failed_rotation_leaves_the_old_credentials_usable() {
+    let server = server!();
+    let (access, refresh_token, _) = register(&server, "atomic@example.com").await;
+
+    let client = server.pool.get().await.expect("a connection");
+    client
+        .batch_execute(
+            "CREATE FUNCTION refuse_new_refresh_token() RETURNS trigger
+                 LANGUAGE plpgsql AS $$
+             BEGIN
+                 RAISE EXCEPTION 'injected failure';
+             END
+             $$;
+             CREATE TRIGGER refuse_new_refresh_token
+                 BEFORE INSERT ON refresh_tokens
+                 FOR EACH ROW EXECUTE FUNCTION refuse_new_refresh_token();",
+        )
+        .await
+        .expect("install the failure");
+
+    let failed = refresh(&server, &refresh_token).await;
+    assert_eq!(failed.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(failed.body.get("access_token").is_none());
+
+    // Nothing of the failed rotation survived.
+    assert_eq!(
+        count(&server, "SELECT count(*) FROM refresh_tokens").await,
+        1
+    );
+    assert_eq!(
+        count(
+            &server,
+            "SELECT count(*) FROM refresh_tokens WHERE used_at IS NOT NULL"
+        )
+        .await,
+        0,
+        "the old refresh token must not stay consumed"
+    );
+    let still_valid = send(&server.router, "GET", "/v1/devices", Some(&access), None).await;
+    assert_eq!(
+        still_valid.status,
+        StatusCode::OK,
+        "the old access token must not have been replaced"
+    );
+
+    // Without the failure the very same token rotates.
+    client
+        .batch_execute("DROP TRIGGER refuse_new_refresh_token ON refresh_tokens")
+        .await
+        .expect("remove the failure");
+    drop(client);
+    let retried = refresh(&server, &refresh_token).await;
+    assert_eq!(retried.status, StatusCode::OK, "{}", retried.body);
+    let new_access = retried.str_field("access_token");
+    let list = send(
+        &server.router,
+        "GET",
+        "/v1/devices",
+        Some(&new_access),
+        None,
+    )
+    .await;
+    assert_eq!(list.status, StatusCode::OK);
 }

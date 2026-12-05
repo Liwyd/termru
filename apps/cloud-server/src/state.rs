@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
 
 use crate::config::Config;
-use crate::ratelimit::RateLimiter;
+use crate::ratelimit::Limiters;
 
 /// Clock abstraction so that time-dependent behaviour (token expiry, login
 /// lockouts) can be tested deterministically.
@@ -32,8 +32,9 @@ pub struct AppState {
     pub pool: Pool,
     /// Validated configuration.
     pub config: Arc<Config>,
-    /// Request rate limiter.
-    pub limiter: Arc<RateLimiter>,
+    /// Request limiters: per address, per address on the public
+    /// authentication routes, and per verified account.
+    pub limits: Arc<Limiters>,
     /// Clock used for every time-dependent decision.
     pub clock: Arc<dyn Clock>,
 }

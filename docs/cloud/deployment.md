@@ -65,6 +65,13 @@ termru.example.com {
 Caddy obtains and renews the certificate on its own. The desktop client then
 uses `https://termru.example.com` as the server URL.
 
+Caddy replaces the `X-Forwarded-For` header of every request with the address
+it saw. Tell the server to rely on it by setting
+`TERMRU_TRUST_FORWARDED_FOR=true` in `.env`. Without it the server sees every
+client as coming from the proxy, and all of them share one request budget
+(`429` for everybody under load). Only enable it when the proxy overwrites
+the header, never when the server is reachable directly.
+
 ## First run
 
 Create the first account — the server has no seeding and no default user:
@@ -149,5 +156,5 @@ devices in the desktop app — a revoked device loses API access immediately.
 |---|---|
 | `app` restarts repeatedly | `docker compose logs app` — usually a wrong `TERMRU_DATABASE_URL` or a missing `POSTGRES_PASSWORD` |
 | `readyz` answers `503` | the database is not reachable: `docker compose ps` and `docker compose logs db` |
-| `429` from the API | the rate limiter: raise `TERMRU_RATE_LIMIT_PER_MINUTE` in `.env` |
+| `429` from the API | the request limiter. Behind a reverse proxy check that `TERMRU_TRUST_FORWARDED_FOR=true` is set, otherwise all clients share the proxy's budget. Then raise `TERMRU_RATE_LIMIT_PER_MINUTE` (per address), `TERMRU_AUTH_RATE_LIMIT_PER_MINUTE` (register, login, refresh) or `TERMRU_ACCOUNT_RATE_LIMIT_PER_MINUTE` (per account). The log names the limiter that refused. A `request limiter is full of active keys` warning (at most one a minute) means the cap `TERMRU_RATE_LIMIT_MAX_KEYS` is too small for the traffic or a flood is under way |
 | `401` right after signing in | the system clock of the server and of the client differ by more than the token lifetime |

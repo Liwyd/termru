@@ -18,7 +18,7 @@
 //! | POST   | `/v1/sync/changes`    | push a batch of mutations                 |
 
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -34,18 +34,35 @@ use crate::auth::{self, AuthContext, IssuedTokens};
 use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{JsonBody, invalid_query};
-use crate::security::ClientIp;
+use crate::security::{self, ClientIp};
 use crate::state::AppState;
 use crate::sync;
 
 /// Builds the application router.
+///
+/// Request limiting is layered so that nothing a client merely claims can
+/// select a bucket:
+///
+/// 1. [`limit_by_address`] runs first, on every request including unknown
+///    paths, and charges the client address before any other work.
+/// 2. [`limit_public_auth`] additionally charges the address on the public
+///    authentication routes, which hash passwords and rotate credentials for
+///    callers that have not proven who they are.
+/// 3. The account limiter runs in the [`AuthContext`] extractor, after the
+///    access token was verified, and is keyed by the verified user id.
 pub fn router(state: AppState) -> Router {
     let public = Router::new()
         .route("/healthz", get(healthz))
-        .route("/readyz", get(readyz))
+        .route("/readyz", get(readyz));
+
+    let public_auth = Router::new()
         .route("/v1/auth/register", post(register))
         .route("/v1/auth/login", post(login))
-        .route("/v1/auth/refresh", post(refresh));
+        .route("/v1/auth/refresh", post(refresh))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            limit_public_auth,
+        ));
 
     let private = Router::new()
         .route("/v1/auth/logout", post(logout))
@@ -58,6 +75,7 @@ pub fn router(state: AppState) -> Router {
 
     Router::new()
         .merge(public)
+        .merge(public_auth)
         .merge(private)
         .layer(axum::extract::DefaultBodyLimit::max(
             state.config.max_body_bytes,
@@ -66,7 +84,10 @@ pub fn router(state: AppState) -> Router {
             axum::http::StatusCode::GATEWAY_TIMEOUT,
             state.config.request_timeout,
         ))
-        .layer(middleware::from_fn_with_state(state.clone(), rate_limit))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            limit_by_address,
+        ))
         .layer(middleware::from_fn(security_headers))
         .with_state(state)
 }
@@ -82,53 +103,55 @@ async fn security_headers(request: axum::extract::Request, next: Next) -> Respon
     response
 }
 
-/// Limits the number of requests per client.
-async fn rate_limit(
+/// The key of the address a request came from, shared by the address limiters.
+///
+/// The address comes from [`security::client_address`], the same resolution
+/// the handlers and the audit log use, so `X-Forwarded-For` is honoured only
+/// when the operator enabled `TERMRU_TRUST_FORWARDED_FOR`. Nothing else about
+/// the request, in particular no `Authorization` header, takes part.
+fn address_key(state: &AppState, request: &axum::extract::Request) -> (String, String) {
+    let address = security::client_address(
+        request.headers(),
+        request.extensions(),
+        state.config.trust_forwarded_for,
+    );
+    let key = security::address_bucket(&address);
+    (address, key)
+}
+
+/// Charges every request to the budget of its client address, before any
+/// authentication, routing or body work is done.
+async fn limit_by_address(
     State(state): State<AppState>,
     request: axum::extract::Request,
     next: Next,
 ) -> Response {
-    let ip = client_ip(&request);
-    let key = rate_limit_key(&request, &ip);
-
-    if let Some(retry_after) = state.limiter.check(&key) {
-        tracing::warn!(%ip, key = %key, "request rejected by the rate limiter");
-        let body = json!({
-            "error": {
-                "code": "too_many_requests",
-                "message": "too many requests; slow down",
-            }
-        });
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            [(header::RETRY_AFTER, retry_after.to_string())],
-            Json(body),
-        )
-            .into_response();
+    let (address, key) = address_key(&state, &request);
+    let decision = state.limits.ip.check(&key);
+    if let Some(rejection) = decision.rejection() {
+        tracing::warn!(%address, "request rejected by the address rate limiter");
+        return rejection.into_response();
     }
 
     next.run(request).await
 }
 
-/// The address a request came from.
-fn client_ip(request: &axum::extract::Request) -> String {
-    request
-        .extensions()
-        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-        .map(|info| info.0.ip().to_string())
-        .unwrap_or_else(|| "unknown".to_string())
-}
-
-/// The key the rate limiter counts against. Authenticated calls are counted
-/// per token, anonymous calls per address.
-fn rate_limit_key(request: &axum::extract::Request, ip: &str) -> String {
-    match request.headers().get(header::AUTHORIZATION) {
-        Some(value) if value.len() <= 512 => {
-            let digest = crate::auth::tokens::hash_bytes(value.as_bytes());
-            format!("token:{}", hex::encode(&digest[..8]))
-        }
-        _ => format!("ip:{ip}"),
+/// Charges the public authentication routes to a second, stricter address
+/// budget. The address budget of [`limit_by_address`] has been charged
+/// already.
+async fn limit_public_auth(
+    State(state): State<AppState>,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
+    let (address, key) = address_key(&state, &request);
+    let decision = state.limits.auth.check(&key);
+    if let Some(rejection) = decision.rejection() {
+        tracing::warn!(%address, "request rejected by the authentication rate limiter");
+        return rejection.into_response();
     }
+
+    next.run(request).await
 }
 
 // ---------------------------------------------------------------------------
@@ -320,9 +343,6 @@ async fn login(
     let tokens =
         auth::issue_session(&client, user_id, request.device_id, &state.config, now).await?;
 
-    // A successful login clears the request budget of this address.
-    state.limiter.forget(&format!("ip:{ip}"));
-
     audit::record(
         &client,
         AuditEvent {
@@ -345,18 +365,10 @@ async fn refresh(
     JsonBody(request): JsonBody<RefreshRequest>,
 ) -> ApiResult<Json<AuthResponse>> {
     let now = state.clock.now();
-    let client = state.pool.get().await?;
+    let mut client = state.pool.get().await?;
 
-    let tokens = auth::rotate_session(&client, &request.refresh_token, &state.config, now).await?;
-
-    let user_id: Uuid = client
-        .query_one(
-            "SELECT user_id FROM sessions WHERE access_hash = $1",
-            &[&auth::tokens::hash_token(&tokens.access_token)],
-        )
-        .await
-        .map(|row| row.get("user_id"))
-        .unwrap_or(Uuid::nil());
+    let auth::Rotation { user_id, tokens } =
+        auth::rotate_session(&mut client, &request.refresh_token, &state.config, now).await?;
 
     audit::record(
         &client,
@@ -707,4 +719,320 @@ fn validate_device_name(name: &str) -> ApiResult<()> {
 #[allow(dead_code)]
 fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers.get(name)?.to_str().ok().map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Request limiting through the real router. The pool is lazy and these
+    //! tests only use routes that answer before they reach the database.
+
+    use std::net::SocketAddr;
+
+    use axum::body::Body;
+    use axum::extract::ConnectInfo;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::config::Config;
+
+    fn app(mutate: impl FnOnce(&mut Config)) -> (Router, AppState) {
+        let mut config = Config::for_tests();
+        mutate(&mut config);
+        let pool = db::create_pool(&config).expect("a lazy pool");
+        let state = crate::build_state(config, pool);
+        (router(state.clone()), state)
+    }
+
+    /// Sends one request. An empty `peer` sends no connection information.
+    async fn call(
+        router: &Router,
+        method: &str,
+        path: &str,
+        peer: &str,
+        headers: &[(&str, &str)],
+    ) -> Response {
+        let mut builder = Request::builder().method(method).uri(path);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let mut request = builder
+            .body(Body::from("{}"))
+            .expect("a well-formed request");
+        if !peer.is_empty() {
+            let address: SocketAddr = peer.parse().expect("a socket address");
+            request.extensions_mut().insert(ConnectInfo(address));
+        }
+        router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("the router answers")
+    }
+
+    fn retry_after(response: &Response) -> Option<u64> {
+        response
+            .headers()
+            .get(axum::http::header::RETRY_AFTER)?
+            .to_str()
+            .ok()?
+            .parse()
+            .ok()
+    }
+
+    #[tokio::test]
+    async fn garbage_authorization_headers_never_select_or_create_a_bucket() {
+        let (router, state) = app(|c| c.rate_limit_per_minute = 5);
+        let peer = "198.51.100.7:4000";
+
+        for i in 0..5 {
+            let value = format!("Bearer garbage-{i}");
+            let response = call(
+                &router,
+                "GET",
+                "/healthz",
+                peer,
+                &[("authorization", &value)],
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        // Every further header is different, and none of them buys a new
+        // bucket: the address budget is spent.
+        let oversized = "x".repeat(400);
+        for value in [
+            "Bearer garbage-5",
+            "Basic Zm9vOmJhcg==",
+            "",
+            oversized.as_str(),
+        ] {
+            let response = call(
+                &router,
+                "GET",
+                "/healthz",
+                peer,
+                &[("authorization", value)],
+            )
+            .await;
+            assert_eq!(
+                response.status(),
+                StatusCode::TOO_MANY_REQUESTS,
+                "{value:?}"
+            );
+            assert!(retry_after(&response).is_some_and(|secs| secs >= 1));
+        }
+
+        assert_eq!(state.limits.ip.tracked_keys(), 1);
+        assert_eq!(state.limits.auth.tracked_keys(), 0);
+        assert_eq!(state.limits.account.tracked_keys(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_private_route_with_an_invalid_token_is_unauthorized_then_address_limited() {
+        let (router, state) = app(|c| c.rate_limit_per_minute = 4);
+        let peer = "198.51.100.7:4000";
+
+        for i in 0..4 {
+            let value = format!("Bearer bad-{i}");
+            let response = call(
+                &router,
+                "GET",
+                "/v1/devices",
+                peer,
+                &[("authorization", &value)],
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+        let response = call(
+            &router,
+            "GET",
+            "/v1/devices",
+            peer,
+            &[("authorization", "Bearer bad-4")],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        // The invalid tokens were never verified, so they cost no identity.
+        assert_eq!(state.limits.account.tracked_keys(), 0);
+        assert_eq!(state.limits.ip.tracked_keys(), 1);
+    }
+
+    #[tokio::test]
+    async fn unknown_paths_are_charged_to_the_address_budget() {
+        let (router, state) = app(|c| c.rate_limit_per_minute = 2);
+        let peer = "198.51.100.7:4000";
+        for _ in 0..2 {
+            let response = call(&router, "GET", "/nope", peer, &[]).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        }
+        let response = call(&router, "GET", "/nope", peer, &[]).await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(state.limits.ip.tracked_keys(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_public_auth_routes_have_a_stricter_address_budget() {
+        let (router, state) = app(|c| {
+            c.rate_limit_per_minute = 100;
+            c.auth_rate_limit_per_minute = 2;
+        });
+        let peer = "198.51.100.7:4000";
+
+        // An empty JSON object is refused with 400 before any database work.
+        for _ in 0..2 {
+            let response = call(&router, "POST", "/v1/auth/login", peer, &[]).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+        // Register, login and refresh draw from the same stricter budget.
+        for path in ["/v1/auth/login", "/v1/auth/register", "/v1/auth/refresh"] {
+            let response = call(&router, "POST", path, peer, &[]).await;
+            assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS, "{path}");
+        }
+
+        // The other routes only see the general budget.
+        let response = call(&router, "GET", "/healthz", peer, &[]).await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // Another address has its own budget.
+        let response = call(&router, "POST", "/v1/auth/login", "198.51.100.8:4000", &[]).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+        assert_eq!(state.limits.auth.tracked_keys(), 2);
+        assert_eq!(state.limits.account.tracked_keys(), 0);
+    }
+
+    #[tokio::test]
+    async fn x_forwarded_for_is_ignored_unless_it_is_trusted() {
+        // Not trusted: a spoofed header does not buy a new bucket.
+        let (router, state) = app(|c| c.rate_limit_per_minute = 3);
+        for i in 0..3 {
+            let forged = format!("203.0.113.{i}");
+            let response = call(
+                &router,
+                "GET",
+                "/healthz",
+                "10.0.0.1:1",
+                &[("x-forwarded-for", &forged)],
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        let response = call(
+            &router,
+            "GET",
+            "/healthz",
+            "10.0.0.1:1",
+            &[("x-forwarded-for", "203.0.113.99")],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(state.limits.ip.tracked_keys(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_trusted_proxy_gives_every_forwarded_client_its_own_bucket() {
+        let (router, state) = app(|c| {
+            c.rate_limit_per_minute = 1;
+            c.trust_forwarded_for = true;
+        });
+        let proxy = "10.0.0.1:1";
+        for client in ["203.0.113.1", "203.0.113.2", "2001:db8:1:2::9"] {
+            let response = call(
+                &router,
+                "GET",
+                "/healthz",
+                proxy,
+                &[("x-forwarded-for", client)],
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK, "{client}");
+        }
+        let response = call(
+            &router,
+            "GET",
+            "/healthz",
+            proxy,
+            &[("x-forwarded-for", "203.0.113.1, 10.0.0.1")],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(state.limits.ip.tracked_keys(), 3);
+
+        // A value that is not an address falls back to the proxy itself.
+        let response = call(
+            &router,
+            "GET",
+            "/healthz",
+            proxy,
+            &[("x-forwarded-for", "not-an-address")],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = call(
+            &router,
+            "GET",
+            "/healthz",
+            proxy,
+            &[("x-forwarded-for", "another-one")],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(state.limits.ip.tracked_keys(), 4);
+    }
+
+    #[tokio::test]
+    async fn ipv6_clients_of_one_64_share_a_bucket() {
+        let (router, state) = app(|c| c.rate_limit_per_minute = 2);
+        for peer in ["[2001:db8:1:2::1]:1", "[2001:db8:1:2:ffff::7]:1"] {
+            let response = call(&router, "GET", "/healthz", peer, &[]).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        let response = call(&router, "GET", "/healthz", "[2001:db8:1:2:1:2:3:4]:1", &[]).await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        let response = call(&router, "GET", "/healthz", "[2001:db8:1:3::1]:1", &[]).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(state.limits.ip.tracked_keys(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_flood_of_new_addresses_cannot_grow_the_state_and_new_clients_are_served() {
+        let (router, state) = app(|c| {
+            c.rate_limit_per_minute = 2;
+            c.rate_limit_max_keys = 10;
+        });
+
+        // A client that keeps sending uses up its budget and stays limited
+        // while the flood goes on: it is always the most recently used key
+        // when the next new address arrives, so the flood never evicts it.
+        let busy = "198.51.100.200:1";
+        for _ in 0..2 {
+            let response = call(&router, "GET", "/healthz", busy, &[]).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        for i in 0..100 {
+            // Every flood address is new and is served: the limiter evicts
+            // its least recently used key instead of refusing the request.
+            let peer = format!("203.0.113.{i}:1");
+            let response = call(&router, "GET", "/healthz", &peer, &[]).await;
+            assert_eq!(response.status(), StatusCode::OK, "flood address {i}");
+
+            let response = call(&router, "GET", "/healthz", busy, &[]).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::TOO_MANY_REQUESTS,
+                "round {i}"
+            );
+            assert!(retry_after(&response).is_some());
+        }
+        assert_eq!(state.limits.ip.tracked_keys(), 10, "the cap holds");
+
+        // A genuinely new client is served in the middle of the flood too.
+        let response = call(&router, "GET", "/healthz", "198.51.100.201:1", &[]).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(state.limits.ip.tracked_keys(), 10);
+    }
 }
