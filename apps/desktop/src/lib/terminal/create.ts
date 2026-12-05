@@ -12,6 +12,8 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import { isMac } from '../keybindings';
+import { readClipboardText, writeClipboardText } from '../ipc-backend';
+import { notify } from '../notify.svelte';
 import { registerTerminal, webglCount, type TerminalHandle } from './registry';
 import { terminalTheme } from './theme';
 
@@ -126,13 +128,21 @@ export function createTerminal(
 
   // The window handler runs the app shortcuts: xterm must not swallow them
   // (it would stop their propagation and send them to the shell).
-  term.attachCustomKeyEventHandler((event) => !hooks.isAppKey(event));
+  const clipboardChord = (event: KeyboardEvent): 'copy' | 'paste' | null => {
+    if (event.altKey) return null;
+    const linux = event.ctrlKey && event.shiftKey && !event.metaKey;
+    const mac = isMac() && event.metaKey && !event.ctrlKey && !event.shiftKey;
+    if (!linux && !mac) return null;
+    const key = event.key.toLowerCase();
+    return key === 'c' ? 'copy' : key === 'v' ? 'paste' : null;
+  };
+  term.attachCustomKeyEventHandler((event) => !clipboardChord(event) && !hooks.isAppKey(event));
 
   term.onSelectionChange(() => {
     if (!handle.copyOnSelect) return;
     const selection = term.getSelection();
     if (selection.length === 0) return;
-    void navigator.clipboard?.writeText(selection).catch(() => undefined);
+    void writeClipboardText(selection).catch(() => undefined);
   });
 
   const paste = (text: string): void => {
@@ -140,7 +150,37 @@ export function createTerminal(
     else term.paste(text);
   };
 
+  let readingClipboard = false;
   const onKeyDown = (event: KeyboardEvent): void => {
+    const clipboard = clipboardChord(event);
+    if (clipboard) {
+      // Capture before xterm's textarea listener: these chords must never send
+      // control bytes to the shell or trigger the browser's second paste path.
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (clipboard === 'copy') {
+        const selection = term.getSelection();
+        if (selection) {
+          void writeClipboardText(selection).catch(() => notify({ key: 'clipboard.copy-failed' }));
+        }
+      } else if (!readingClipboard) {
+        readingClipboard = true;
+        const generation = handle.generation;
+        void readClipboardText()
+          .then((text) => {
+            if (!handle.disposed && handle.generation === generation && text.length > 0)
+              paste(text);
+          })
+          .catch(() => {
+            if (!handle.disposed) notify({ key: 'clipboard.read-failed' });
+          })
+          .finally(() => {
+            readingClipboard = false;
+          });
+      }
+      return;
+    }
     // Find: Cmd+F on macOS, Ctrl+Shift+F elsewhere (Ctrl+F is the shell's).
     // Inside a terminal it wins over the app's own use of the chord.
     const key = event.key.toLowerCase();
@@ -153,23 +193,8 @@ export function createTerminal(
       hooks.onFind();
       return;
     }
-    if (!event.ctrlKey || !event.shiftKey) return;
-    if (key === 'c') {
-      const selection = term.getSelection();
-      if (!selection) return;
-      event.preventDefault();
-      void navigator.clipboard?.writeText(selection).catch(() => undefined);
-    } else if (key === 'v') {
-      event.preventDefault();
-      void navigator.clipboard
-        ?.readText()
-        .then((text) => {
-          if (text.length > 0) paste(text);
-        })
-        .catch(() => undefined);
-    }
   };
-  element.addEventListener('keydown', onKeyDown);
+  element.addEventListener('keydown', onKeyDown, true);
 
   // The browser's own paste (Cmd+V, the edit menu, a middle click) reaches
   // xterm's textarea; taking it first sends it through the same gate.
@@ -188,7 +213,7 @@ export function createTerminal(
     if (handle.channel) handle.channel.onmessage = () => {};
     handle.channel = null;
     setAccelerated(handle, false);
-    element.removeEventListener('keydown', onKeyDown);
+    element.removeEventListener('keydown', onKeyDown, true);
     element.removeEventListener('paste', onPaste, true);
     try {
       term.dispose();

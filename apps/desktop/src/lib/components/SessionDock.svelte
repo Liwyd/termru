@@ -2,6 +2,27 @@
   import { tick } from 'svelte';
   import { collectPanes, type DockEdge } from '../pane-tree';
   import { sessions, type DockSource } from '../stores/sessions.svelte';
+  import { listen } from '../ipc-backend';
+  import { notify } from '../notify.svelte';
+  import { errorMessage } from '../stores/hosts.svelte';
+  import {
+    cancelDock,
+    DOCK_MIME,
+    dockTransport,
+    isDockToken,
+    NATIVE_RELEASE,
+    offerDock,
+    POINTER_CLEAR,
+    POINTER_DROP,
+    POINTER_PREVIEW,
+    rejectDock,
+    routeDock,
+    settleUnreportedDock,
+    waitForDock,
+    type DockDestination,
+    type DockPointer,
+    type DockTransport,
+  } from '../window-docking';
   import SessionDialog from './SessionDialog.svelte';
 
   let { scope, stacked }: { scope: HTMLElement | undefined; stacked: boolean } = $props();
@@ -16,11 +37,22 @@
     label: string;
     reorder: boolean;
     started: boolean;
+    nativeButton: HTMLElement | null;
+    native: NativeDrag | null;
+  }
+
+  interface NativeDrag {
+    token: string;
+    move: NonNullable<ReturnType<typeof sessions.holdWindowDock>>;
+    offered: Promise<void>;
+    releasedOnDesktop: boolean;
+    ending: boolean;
   }
 
   type Drop =
     | { kind: 'pane'; id: string; edge: DockEdge; style: string }
-    | { kind: 'tab'; id: string; style: string };
+    | { kind: 'tab'; id: string; style: string }
+    | { kind: 'strip'; id: string; style: string };
 
   const edges: { value: DockEdge; label: string }[] = [
     { value: 'left', label: 'Left' },
@@ -39,6 +71,12 @@
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let hoverTab: string | null = null;
   let suppressClick = false;
+  let transport: DockTransport | null = null;
+  let remoteSource: string | null = null;
+  let remoteFrame = 0;
+  let remotePosition = { x: 0, y: 0 };
+  let hintSent = false;
+  let hintInFlight = false;
 
   let choosing = $state.raw<DockSource | null>(null);
   let targetId = $state('');
@@ -94,6 +132,13 @@
     if (!button) return;
     const source = sourceOf(button);
     if (!source) return;
+    const nativeButton =
+      transport === 'native' &&
+      event.pointerType === 'mouse' &&
+      sessions.canMoveAcrossWindows(source)
+        ? button
+        : null;
+    nativeButton?.setAttribute('draggable', 'true');
     drag = {
       source,
       pointerId: event.pointerId,
@@ -106,6 +151,8 @@
         : (sessions.tabs.find((entry) => entry.id === source.tabId)?.title ?? 'Tab'),
       reorder: button.hasAttribute('data-tab-drag'),
       started: false,
+      nativeButton,
+      native: null,
     };
   }
 
@@ -119,7 +166,11 @@
     clearHover();
     if (!id || id === sessions.activeId) return;
     const tab = sessions.tabs.find((entry) => entry.id === id);
-    if (!tab || tab.zoomedPaneId || !tab.panes.some((pane) => sessions.canDock(source, pane.id)))
+    if (
+      !tab ||
+      tab.zoomedPaneId ||
+      !tab.panes.some((pane) => sessions.canDock(source, pane.id, true))
+    )
       return;
     hoverTab = id;
     hoverTimer = setTimeout(() => {
@@ -134,7 +185,30 @@
     return `left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
   }
 
-  function dropAt(x: number, y: number, current: Drag): Drop | null {
+  function stripMarker(strip: HTMLElement, tab: HTMLElement | null, x: number): Drop {
+    const stripBox = strip.getBoundingClientRect();
+    const box = tab?.getBoundingClientRect() ?? stripBox;
+    const before = tab && x <= (box.left + box.right) / 2;
+    const id = before ? (tab.dataset.dockTab ?? '') : nextTabId(tab);
+    const last = strip.querySelector<HTMLElement>('[data-dock-tab]:last-child');
+    const markerX = before
+      ? box.left
+      : tab
+        ? box.right - 2
+        : (last?.getBoundingClientRect().right ?? box.left);
+    const xWithinStrip = Math.max(stripBox.left, Math.min(markerX, stripBox.right - 2));
+    return { kind: 'strip', id, style: rectStyle(xWithinStrip, box.top, 2, box.height) };
+  }
+
+  function nextTabId(tab: HTMLElement | null): string {
+    if (tab) {
+      const index = sessions.tabs.findIndex((entry) => entry.id === tab.dataset.dockTab);
+      return sessions.tabs[index + 1]?.id ?? '';
+    }
+    return '';
+  }
+
+  function dropAt(x: number, y: number, current: Drag | null): Drop | null {
     const hit = document.elementFromPoint?.(x, y);
     if (!hit || !scope?.contains(hit)) {
       clearHover();
@@ -142,9 +216,17 @@
     }
     const tab = hit.closest<HTMLElement>('[data-dock-tab]');
     const tabId = tab?.dataset.dockTab;
-    if (tab && tabId) {
-      hoverDestination(tabId, current.source);
-      if (!current.reorder || tabId === current.source.tabId) return null;
+    if (current && tabId) hoverDestination(tabId, current.source);
+    else clearHover();
+    const strip = hit.closest<HTMLElement>('[data-dock-strip]');
+    if (strip) {
+      if (
+        current
+          ? sessions.canExtractPane(current.source, true)
+          : sessions.canReceiveWindowDock({ kind: 'strip' })
+      )
+        return stripMarker(strip, tab, x);
+      if (!current?.reorder || !tab || !tabId || tabId === current.source.tabId) return null;
       const from = sessions.tabs.findIndex((entry) => entry.id === current.source.tabId);
       const to = sessions.tabs.findIndex((entry) => entry.id === tabId);
       if (from < 0 || to < 0) return null;
@@ -155,11 +237,10 @@
         style: rectStyle(from < to ? box.right - 2 : box.left, box.top, 2, box.height),
       };
     }
-    clearHover();
 
     const element = hit.closest<HTMLElement>('[data-pane-id]');
     const id = element?.dataset.paneId;
-    if (!element || !id || !sessions.canDock(current.source, id)) return null;
+    if (!element || !id) return null;
     const box = element.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return null;
     const left = (x - box.left) / box.width;
@@ -175,6 +256,12 @@
       .reduce((best, entry) => (entry.distance < best.distance ? entry : best));
     if (nearest.distance < 0 || nearest.distance > 0.28) return null;
     const edge = nearest.edge;
+    if (
+      current
+        ? !sessions.canDock(current.source, id, true)
+        : !sessions.canReceiveWindowDock({ kind: 'pane', id, edge })
+    )
+      return null;
     const width = isHorizontal(edge) ? box.width / 2 : box.width;
     const height = isHorizontal(edge) ? box.height : box.height / 2;
     return {
@@ -190,9 +277,31 @@
     };
   }
 
+  function outsideWindow(x: number, y: number): boolean {
+    return x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight;
+  }
+
+  function previewRemote(current: Drag): void {
+    if (transport !== 'pointer' || !sessions.canMoveAcrossWindows(current.source)) return;
+    if (!outsideWindow(position.x, position.y)) {
+      if (hintSent) void routeDock('clear').catch(() => {});
+      hintSent = false;
+      return;
+    }
+    if (hintInFlight) return;
+    hintSent = true;
+    hintInFlight = true;
+    void routeDock('preview')
+      .catch(() => {})
+      .finally(() => {
+        hintInFlight = false;
+        if (!hintSent) void routeDock('clear').catch(() => {});
+      });
+  }
+
   function move(event: PointerEvent): void {
     const current = drag;
-    if (!current || event.pointerId !== current.pointerId) return;
+    if (!current || event.pointerId !== current.pointerId || current.nativeButton) return;
     if (!sourceExists(current.source)) {
       stop();
       return;
@@ -211,6 +320,7 @@
       if (drag !== current) return;
       ghost = { ...position, label: current.label };
       drop = dropAt(position.x, position.y, current);
+      if (event.pointerType !== 'touch') previewRemote(current);
     });
   }
 
@@ -222,7 +332,10 @@
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     clearHover();
+    if (hintSent) void routeDock('clear').catch(() => {});
+    hintSent = false;
     if (!previous) return;
+    previous.nativeButton?.removeAttribute('draggable');
     if (previous.started) suppressClick = true;
     if (scope?.hasPointerCapture?.(previous.pointerId))
       scope.releasePointerCapture(previous.pointerId);
@@ -278,15 +391,7 @@
     }, 220);
   }
 
-  function finish(event: PointerEvent): void {
-    const current = drag;
-    if (!current || event.pointerId !== current.pointerId) return;
-    if (!current.started) {
-      stop(false);
-      return;
-    }
-    const final = dropAt(event.clientX, event.clientY, current);
-    stop(final?.kind !== 'pane');
+  function commitLocal(current: Drag, final: Drop | null): void {
     if (final?.kind === 'pane') {
       void commit(current.source, final.id, final.edge, false).then((moved) => {
         if (!moved) restoreTab(current);
@@ -296,11 +401,55 @@
         sessions.tabs.findIndex((tab) => tab.id === current.source.tabId),
         sessions.tabs.findIndex((tab) => tab.id === final.id),
       );
+    } else if (final?.kind === 'strip' && sessions.extractPane(current.source, final.id)) {
+      status = 'Pane moved to a new tab';
+      void tick().then(() => {
+        const panes = Array.from(scope?.querySelectorAll<HTMLElement>('[data-pane-id]') ?? []);
+        showLanding(panes.filter((pane) => pane.dataset.paneId === current.source.paneId));
+      });
+    }
+  }
+
+  async function finishPointerDrop(source: DockSource): Promise<void> {
+    const move = sessions.holdWindowDock(source);
+    if (!move) return;
+    const token = crypto.randomUUID();
+    let committed = false;
+    try {
+      if (await routeDock('drop', token, move.branch)) committed = await waitForDock(token);
+      else await cancelDock(token);
+    } catch (error) {
+      committed = (await cancelDock(token).catch(() => 'cancelled')) === 'committed';
+      if (!committed)
+        notify({ key: 'session.move-failed', values: { detail: errorMessage(error) } });
+    } finally {
+      move.finish(committed);
+    }
+  }
+
+  function finish(event: PointerEvent): void {
+    const current = drag;
+    if (!current || event.pointerId !== current.pointerId || current.native) return;
+    if (!current.started) {
+      stop(false);
+      return;
+    }
+    const final = dropAt(event.clientX, event.clientY, current);
+    stop(final?.kind !== 'pane');
+    if (
+      !final &&
+      transport === 'pointer' &&
+      event.pointerType !== 'touch' &&
+      outsideWindow(event.clientX, event.clientY)
+    ) {
+      void finishPointerDrop(current.source);
+    } else {
+      commitLocal(current, final);
     }
   }
 
   function cancel(event: PointerEvent): void {
-    if (drag?.pointerId === event.pointerId) stop();
+    if (drag?.pointerId === event.pointerId && !drag.native) stop();
   }
 
   function lostCapture(event: PointerEvent): void {
@@ -308,11 +457,152 @@
   }
 
   function escape(event: KeyboardEvent): void {
-    if (drag && event.key === 'Escape') {
+    if (drag && event.key === 'Escape' && !drag.native) {
       event.preventDefault();
       event.stopImmediatePropagation();
       stop();
     }
+  }
+
+  function startNative(event: DragEvent): void {
+    const current = drag;
+    if (!current?.nativeButton || !event.dataTransfer) return;
+    const move = sessions.holdWindowDock(current.source);
+    if (!move) {
+      event.preventDefault();
+      stop();
+      return;
+    }
+    const token = crypto.randomUUID();
+    const offered = offerDock(token, move.branch);
+    void offered.catch(() => {});
+    current.native = { token, move, offered, releasedOnDesktop: false, ending: false };
+    current.started = true;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(DOCK_MIME, token);
+    const blank = document.createElement('canvas');
+    blank.width = blank.height = 1;
+    event.dataTransfer.setDragImage(blank, 0, 0);
+  }
+
+  function isNativeDock(event: DragEvent): boolean {
+    return event.dataTransfer?.types.includes(DOCK_MIME) ?? false;
+  }
+
+  function queuePreview(x: number, y: number, current: Drag | null, source: string): void {
+    remotePosition = { x, y };
+    remoteSource = source;
+    if (remoteFrame) cancelAnimationFrame(remoteFrame);
+    remoteFrame = requestAnimationFrame(() => {
+      remoteFrame = 0;
+      drop = dropAt(remotePosition.x, remotePosition.y, current);
+      ghost = current ? { ...remotePosition, label: current.label } : null;
+    });
+  }
+
+  function clearRemote(source?: string): void {
+    if (source && remoteSource !== source) return;
+    if (remoteFrame) cancelAnimationFrame(remoteFrame);
+    remoteFrame = 0;
+    remoteSource = null;
+    drop = null;
+    ghost = null;
+    clearHover();
+  }
+
+  function hoverNative(event: DragEvent): void {
+    if (!isNativeDock(event)) return;
+    event.preventDefault();
+    // An invalid drop inside a Termru window must never tear off a new one.
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    queuePreview(event.clientX, event.clientY, drag, 'native');
+  }
+
+  function leaveNative(event: DragEvent): void {
+    if (!isNativeDock(event) || event.relatedTarget instanceof Element) return;
+    if (remoteFrame) cancelAnimationFrame(remoteFrame);
+    remoteFrame = requestAnimationFrame(() => clearRemote('native'));
+  }
+
+  async function acceptRemote(token: string, final: Drop | null): Promise<void> {
+    if (!final || final.kind === 'tab') {
+      await rejectDock(token);
+      return;
+    }
+    const destination: DockDestination = final.kind === 'pane' ? final : { kind: 'strip' };
+    const moved = await sessions.receiveWindowDock(token, destination);
+    if (!moved) return;
+    status = moved.length === 1 ? 'Pane moved here' : 'Tab moved here';
+    await tick();
+    const ids = new Set(moved);
+    const panes = Array.from(scope?.querySelectorAll<HTMLElement>('[data-pane-id]') ?? []);
+    showLanding(panes.filter((pane) => ids.has(pane.dataset.paneId ?? '')));
+  }
+
+  function dropNative(event: DragEvent): void {
+    if (!isNativeDock(event)) return;
+    event.preventDefault();
+    const token = event.dataTransfer?.getData(DOCK_MIME) ?? null;
+    const current = drag;
+    clearRemote('native');
+    if (!isDockToken(token)) return;
+    const final = dropAt(event.clientX, event.clientY, current);
+    if (current?.native?.token === token) {
+      stop(final?.kind !== 'pane');
+      void settleNative(current.native, 'cancel').then((committed) => {
+        if (!committed) commitLocal(current, final);
+      });
+    } else {
+      void acceptRemote(token, final);
+    }
+  }
+
+  async function settleNative(
+    native: NativeDrag,
+    action: 'cancel' | 'wait' | 'desktop' | 'unreported',
+  ): Promise<boolean> {
+    if (native.ending) return false;
+    native.ending = true;
+    let committed = false;
+    try {
+      await native.offered;
+      if (action === 'cancel') committed = (await cancelDock(native.token)) === 'committed';
+      else if (action === 'unreported') committed = await settleUnreportedDock(native.token);
+      else {
+        if (action === 'desktop') await routeDock('desktop', native.token);
+        committed = await waitForDock(native.token);
+      }
+    } catch (error) {
+      committed = (await cancelDock(native.token).catch(() => 'cancelled')) === 'committed';
+      if (!committed && action !== 'cancel') {
+        notify({ key: 'session.move-failed', values: { detail: errorMessage(error) } });
+      }
+    } finally {
+      native.move.finish(committed);
+    }
+    return committed;
+  }
+
+  function endNative(event: DragEvent): void {
+    const current = drag;
+    const native = current?.native;
+    if (!current || !native) return;
+    clearRemote('native');
+    if (event.dataTransfer?.dropEffect === 'move') {
+      stop();
+      void settleNative(native, 'wait');
+    } else {
+      // GTK may deliver its native result just after WebKit's dragend.
+      setTimeout(() => {
+        if (drag !== current) return;
+        stop();
+        void settleNative(native, native.releasedOnDesktop ? 'desktop' : 'unreported');
+      }, 350);
+    }
+  }
+
+  function handleNativeRelease(token: string): void {
+    if (drag?.native?.token === token) drag.native.releasedOnDesktop = true;
   }
 
   function click(event: MouseEvent): void {
@@ -331,6 +621,17 @@
     side = 'bottom';
   }
 
+  async function extractWithKeyboard(): Promise<void> {
+    if (!choosing || !sessions.extractPane(choosing)) return;
+    const id = choosing.paneId;
+    choosing = null;
+    status = 'Pane moved to a new tab';
+    await tick();
+    Array.from(scope?.querySelectorAll<HTMLElement>('[data-pane-dock]') ?? [])
+      .find((button) => button.dataset.paneDock === id)
+      ?.focus();
+  }
+
   function confirm(event: SubmitEvent): void {
     event.preventDefault();
     if (choosing && canSubmit) void commit(choosing, targetId, side, true);
@@ -339,17 +640,52 @@
   $effect(() => {
     if (!scope) return;
     const page = scope;
+    const stops: (() => void)[] = [];
+    let disposed = false;
+    void dockTransport().then((value) => {
+      if (disposed) return;
+      transport = value;
+      const subscribe = (cancel: Promise<() => void>) =>
+        void cancel
+          .then((unlisten) => (disposed ? unlisten() : stops.push(unlisten)))
+          .catch(() => {});
+      if (value === 'native')
+        subscribe(listen<string>(NATIVE_RELEASE, ({ payload }) => handleNativeRelease(payload)));
+      if (value === 'pointer') {
+        subscribe(
+          listen<DockPointer>(POINTER_PREVIEW, ({ payload }) => {
+            if (!drag && !choosing) queuePreview(payload.x, payload.y, null, payload.source);
+          }),
+        );
+        subscribe(listen<string>(POINTER_CLEAR, ({ payload }) => clearRemote(payload)));
+        subscribe(
+          listen<DockPointer>(POINTER_DROP, ({ payload }) => {
+            clearRemote(payload.source);
+            if (isDockToken(payload.token))
+              void acceptRemote(
+                payload.token,
+                choosing ? null : dropAt(payload.x, payload.y, null),
+              );
+          }),
+        );
+      }
+    });
     page.addEventListener('pointerdown', start);
     page.addEventListener('click', click, true);
     page.addEventListener('lostpointercapture', lostCapture);
     window.addEventListener('keydown', escape, true);
     return () => {
+      disposed = true;
+      for (const unlisten of stops) unlisten();
       page.removeEventListener('pointerdown', start);
       page.removeEventListener('click', click, true);
       page.removeEventListener('lostpointercapture', lostCapture);
       window.removeEventListener('keydown', escape, true);
       clearTimeout(landingTimer);
+      const native = drag?.native;
       stop();
+      clearRemote();
+      if (native) void settleNative(native, 'cancel');
     };
   });
 </script>
@@ -358,14 +694,21 @@
   onpointermove={move}
   onpointerup={finish}
   onpointercancel={cancel}
-  onblur={() => stop()}
+  onblur={() => {
+    if (!drag?.native) stop();
+  }}
+  ondragstart={startNative}
+  ondragover={hoverNative}
+  ondragleave={leaveNative}
+  ondrop={dropNative}
+  ondragend={endNative}
 />
 
 {#if drop}
-  {#key `${drop.id}:${drop.kind === 'pane' ? drop.edge : 'tab'}`}
+  {#key `${drop.id}:${drop.kind === 'pane' ? drop.edge : drop.kind}`}
     <div
       class="dock-preview"
-      class:tab-marker={drop.kind === 'tab'}
+      class:tab-marker={drop.kind !== 'pane'}
       style={drop.style}
       aria-hidden="true"
     ></div>
@@ -427,6 +770,9 @@
     <p>There are no available destination panes.</p>
   {/if}
   {#snippet actions()}
+    {#if choosing && sessions.canExtractPane(choosing)}
+      <button type="button" class="ghost sx-press" onclick={extractWithKeyboard}>New tab</button>
+    {/if}
     <button
       type="button"
       class="ghost sx-press"

@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-05
+
+### Added
+
+* Android workspace: SFTP browse/upload/download with progress and cancel,
+  Android document pickers, app-sandbox local terminal, groups, tags,
+  advanced host settings, identity generation and attachment, SSH-config
+  import, preferences and optional sync. The terminal key strip now includes
+  Shift, Enter, Home, End and page navigation.
+* Signed ARM64 Android release APKs are built and attached automatically
+  alongside desktop packages. Release signing identities persist across
+  versions; release publication verifies the expected Android certificate.
+* In-app stable release notices, manual checks, cancellable downloads with
+  byte progress, version-bound signatures and installation through Tauri or
+  the platform package installer. The release includes a verified update
+  manifest and detached signatures. [ADR 0017](docs/architecture/0017-signed-release-updates.md)
+* Dock connected terminal branches between Termru windows or tear them off
+  outside a window. Extract a split pane into a standalone tab by dropping
+  it on the tab strip. Destination attachment is acknowledged before the
+  source is released. [ADR 0016](docs/architecture/0016-cross-window-docking.md)
+* The supplied crab mascot is used for the app, Android launcher, desktop
+  packages, favicon and README. Its original source is retained.
+
+### Fixed
+
+* Clipboard operations use the native OS text clipboard. Ctrl+Shift+C/V is
+  intercepted before xterm on all platforms; Ctrl+C remains a shell control.
+* SFTP uploads create exclusive staging files and refuse unsafe overwrite
+  when the server cannot replace a file atomically, preserving the old file.
+* Android document and update installer dialogs share a result gate so a
+  late transfer cannot overwrite the other operation's native callback.
+
+### Known limitations
+
+* Android remains a foreground app and its local shell has only the app's
+  permissions. Device-wide SSH agents and desktop window docking are not
+  available on Android. Native installer and multiwindow gestures require
+  platform walkthroughs.
+* Users of 0.4.1 or earlier must install this first updater-enabled version
+  manually. A debug Android build has a separate app identity and data.
+* Existing optional cloud-server concerns remain documented in the
+  [security review](docs/security/2026-12-review.md).
+
 ## [0.4.1] — 2026-12-04
 
 ### Added

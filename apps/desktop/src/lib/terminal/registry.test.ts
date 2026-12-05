@@ -177,6 +177,90 @@ describe('terminal renderer', () => {
 });
 
 describe('terminal keyboard and clipboard', () => {
+  it('captures Linux copy and paste chords before xterm, including on other platforms', async () => {
+    const writeText = vi.fn(async () => undefined);
+    const readText = vi.fn(async () => 'echo safe');
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText, readText },
+      configurable: true,
+    });
+    const onPaste = vi.fn();
+    const handle = createTerminal('pane-1', container(), appearanceFromPrefs(), {
+      ...hooks,
+      onPaste,
+    });
+    const textarea = document.createElement('textarea');
+    handle.element.append(textarea);
+    const shellListener = vi.fn();
+    textarea.addEventListener('keydown', shellListener);
+    terminals[0].selection = 'selected output';
+    const key = (letter: string) =>
+      new KeyboardEvent('keydown', {
+        key: letter,
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+    const copy = key('C');
+    textarea.dispatchEvent(copy);
+    const paste = key('V');
+    textarea.dispatchEvent(paste);
+    await vi.waitFor(() => expect(onPaste).toHaveBeenCalledExactlyOnceWith('echo safe'));
+    expect(copy.defaultPrevented).toBe(true);
+    expect(paste.defaultPrevented).toBe(true);
+    expect(shellListener).not.toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('selected output');
+    expect(terminals[0].keyHandler?.(key('c'))).toBe(false);
+    expect(terminals[0].keyHandler?.(key('v'))).toBe(false);
+  });
+
+  it('does not paste a delayed clipboard read into a replacement connection', async () => {
+    let resolve: (text: string) => void = () => {};
+    const readText = vi.fn(
+      () =>
+        new Promise<string>((done) => {
+          resolve = done;
+        }),
+    );
+    Object.defineProperty(navigator, 'clipboard', { value: { readText }, configurable: true });
+    const onPaste = vi.fn();
+    const handle = createTerminal('pane-1', container(), appearanceFromPrefs(), {
+      ...hooks,
+      onPaste,
+    });
+    handle.element.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'v',
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    handle.generation++;
+    resolve('must not reach another connection');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(readText).toHaveBeenCalledTimes(1);
+    expect(onPaste).not.toHaveBeenCalled();
+  });
+
+  it('keeps Ctrl+C available to the shell and consumes Ctrl+Shift+C with no selection', () => {
+    const handle = createTerminal('pane-1', container(), appearanceFromPrefs(), hooks);
+    const interrupt = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+    handle.element.dispatchEvent(interrupt);
+    expect(interrupt.defaultPrevented).toBe(false);
+    const copy = new KeyboardEvent('keydown', {
+      key: 'c',
+      ctrlKey: true,
+      shiftKey: true,
+      cancelable: true,
+    });
+    handle.element.dispatchEvent(copy);
+    expect(copy.defaultPrevented).toBe(true);
+  });
+
   it('leaves app shortcuts to the window and everything else to the shell', () => {
     const isAppKey = vi.fn((event: KeyboardEvent) => event.key === 'P');
     createTerminal('pane-1', container(), appearanceFromPrefs(), { ...hooks, isAppKey });

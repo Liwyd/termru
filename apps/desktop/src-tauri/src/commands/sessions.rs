@@ -24,7 +24,6 @@ use termru_ssh::{
 use crate::app_error::CommandError;
 use crate::secrets::{SecretKind, SecretStore};
 use crate::state::sessions::spawn_connection;
-#[cfg(not(target_os = "android"))]
 use crate::state::sessions::{LocalOpened, open_local};
 use crate::state::{AppState, ENGINE_PROMPT_TIMEOUT, SessionInfo, SessionUpdate};
 
@@ -554,7 +553,6 @@ pub async fn session_open(
 /// Starts a shell on this machine (the user's login shell, in their home
 /// directory) and returns its session id and shell name. The shell runs from
 /// the moment this returns: its output and its end arrive on `channel`.
-#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn session_open_local(
     state: State<'_, AppState>,
@@ -568,7 +566,6 @@ pub async fn session_open_local(
 
 /// Opens a local shell. Spawning a process is a few milliseconds of blocking
 /// calls (`openpty`, `fork`, `exec`): not for an async worker.
-#[cfg(not(target_os = "android"))]
 async fn start_local(
     state: &AppState,
     geometry: SessionGeometry,
@@ -576,13 +573,32 @@ async fn start_local(
     channel: Channel<SessionUpdate>,
 ) -> Result<LocalOpened, CommandError> {
     let sessions = state.sessions.clone();
+    #[cfg(target_os = "android")]
+    let home = state.shell_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        open_local(
-            &sessions,
-            termru_pty::PtyOptions::login_shell(geometry.cols, geometry.rows),
-            &window,
-            channel,
-        )
+        #[cfg(not(target_os = "android"))]
+        let options = termru_pty::PtyOptions::login_shell(geometry.cols, geometry.rows);
+        #[cfg(target_os = "android")]
+        let options = {
+            std::fs::create_dir_all(&home).map_err(|error| {
+                CommandError::new(format!(
+                    "could not prepare the Android shell directory: {error}"
+                ))
+            })?;
+            let temporary = home.join("tmp");
+            std::fs::create_dir_all(&temporary).map_err(|error| {
+                CommandError::new(format!(
+                    "could not prepare the Android shell directory: {error}"
+                ))
+            })?;
+            termru_pty::PtyOptions::command(["/system/bin/sh", "-i"], geometry.cols, geometry.rows)
+                .with_cwd(&home)
+                .with_env("HOME", &home.to_string_lossy())
+                .with_env("TMPDIR", &temporary.to_string_lossy())
+                .with_env("SHELL", "/system/bin/sh")
+                .with_env("PATH", "/system/bin")
+        };
+        open_local(&sessions, options, &window, channel)
     })
     .await
     .map_err(|error| CommandError::new(format!("the shell could not be started: {error}")))?
@@ -633,7 +649,6 @@ pub async fn session_duplicate(
         .sessions
         .info(&id)
         .ok_or_else(|| CommandError::not_found("session", &id))?;
-    #[cfg(not(target_os = "android"))]
     if info.local {
         // A copy of a local shell is another shell (it starts at home, like
         // every local shell does).

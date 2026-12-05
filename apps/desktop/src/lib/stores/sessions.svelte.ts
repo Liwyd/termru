@@ -1,5 +1,18 @@
 import { api } from '../ipc';
 import {
+  attachDock,
+  cancelDock,
+  claimDock,
+  commitDock,
+  discardDockChannel,
+  routeDock,
+  stageDockChannel,
+  supportsWindowDocking,
+  waitForDock,
+  type DockBranch,
+  type DockDestination,
+} from '../window-docking';
+import {
   canInsertAdjacent,
   collectPanes,
   fromLayoutNode,
@@ -174,6 +187,7 @@ const RECONNECT_WATCHDOG_MS = 30_000;
 const LAYOUT_SAVE_DEBOUNCE_MS = 750;
 /** The largest number of panes a tab may have. */
 const MAX_PANES_PER_TAB = 16;
+const MAX_TABS_PER_WINDOW = 64;
 
 function newTabId(): string {
   return crypto.randomUUID();
@@ -198,6 +212,9 @@ export class SessionStore {
   closeRequest = $state.raw<CloseRequest | null>(null);
   #layoutChanges = $state<string[]>([]);
   #layoutTimer: ReturnType<typeof setTimeout> | undefined;
+  #outgoingDockTab: string | null = null;
+  #movingPanes = new Set<string>();
+  #receivingDock = false;
   /** The pending reconnect watchdog of every pane (one at a time). */
   #watchdogs = new Map<string, ReturnType<typeof setTimeout>>();
   /**
@@ -299,6 +316,7 @@ export class SessionStore {
     const found = this.#resolve(this.tabOfPane(pane.id)?.id ?? '', pane.id);
     if (!found) return;
     const { tab, pane: target } = found;
+    if (this.#layoutChanges.includes(tab.id)) return;
     target.host = null;
     target.local = true;
     target.shell = null;
@@ -413,7 +431,7 @@ export class SessionStore {
    */
   splitActive(direction: 'columns' | 'rows'): Pane | null {
     const tab = this.active;
-    if (!tab) return null;
+    if (!tab || this.#layoutChanges.includes(tab.id)) return null;
     const pane = this.activePaneOf(tab);
     if (!pane) return null;
     if (tab.panes.length >= MAX_PANES_PER_TAB) {
@@ -447,6 +465,7 @@ export class SessionStore {
     const found = this.#resolve(this.tabOfPane(pane.id)?.id ?? '', pane.id);
     if (!found) return;
     const { tab, pane: target } = found;
+    if (this.#layoutChanges.includes(tab.id)) return;
     target.host = host;
     target.title = host.name;
     target.status = { state: 'connecting' };
@@ -476,7 +495,7 @@ export class SessionStore {
    */
   toggleZoom(pane: Pane): void {
     const tab = this.#storedTab(pane.id);
-    if (!tab || tab.panes.length < 2) return;
+    if (!tab || tab.panes.length < 2 || this.#layoutChanges.includes(tab.id)) return;
     tab.zoomedPaneId = tab.zoomedPaneId === pane.id ? null : pane.id;
     tab.activePaneId = pane.id;
     this.activeId = tab.id;
@@ -534,11 +553,15 @@ export class SessionStore {
     if (tab.zoomedPaneId) tab.zoomedPaneId = tab.activePaneId;
   }
 
-  #dockLayout(source: DockSource, targetPaneId: string) {
+  #dockLayout(source: DockSource, targetPaneId: string, preview = false) {
     const from = this.tabs.find((tab) => tab.id === source.tabId);
     const to = this.tabOfPane(targetPaneId);
     if (!from || !to || from.zoomedPaneId || to.zoomedPaneId || this.closeRequest) return null;
-    if (this.#layoutChanges.includes(from.id) || this.#layoutChanges.includes(to.id)) return null;
+    const allowedDuringPreview = preview ? this.#outgoingDockTab : null;
+    if (
+      [from.id, to.id].some((id) => id !== allowedDuringPreview && this.#layoutChanges.includes(id))
+    )
+      return null;
     if (source.paneId ? !hasPane(from.root, source.paneId) : from === to) return null;
     if (source.paneId === targetPaneId) return null;
 
@@ -551,8 +574,8 @@ export class SessionStore {
     return { from, to, branch, destination, remainder, movedIds };
   }
 
-  canDock(source: DockSource, targetPaneId: string): boolean {
-    return this.#dockLayout(source, targetPaneId) !== null;
+  canDock(source: DockSource, targetPaneId: string, preview = false): boolean {
+    return this.#dockLayout(source, targetPaneId, preview) !== null;
   }
 
   /** Moves views within this window. Existing handles and backend sessions keep their pane ids. */
@@ -587,9 +610,275 @@ export class SessionStore {
     return true;
   }
 
+  canExtractPane(source: DockSource, preview = false): boolean {
+    const tab = this.tabs.find((entry) => entry.id === source.tabId);
+    return (
+      !!tab &&
+      !!source.paneId &&
+      !tab.zoomedPaneId &&
+      !this.closeRequest &&
+      tab.panes.length > 1 &&
+      this.tabs.length < MAX_TABS_PER_WINDOW &&
+      hasPane(tab.root, source.paneId) &&
+      (!this.#layoutChanges.includes(tab.id) || (preview && this.#outgoingDockTab === tab.id))
+    );
+  }
+
+  /** Gives an existing pane its own tab, keeping its terminal handle and channel. */
+  extractPane(source: DockSource, beforeTabId?: string): boolean {
+    if (!this.canExtractPane(source)) return false;
+    const pane = this.paneById(source.paneId ?? '');
+    const tab = this.tabOfPane(source.paneId ?? '');
+    if (!pane || !tab) return false;
+    const remainder = removeNode(tab.root, pane.id);
+    if (!remainder) return false;
+    const standalone: Tab = {
+      id: newTabId(),
+      title: pane.title,
+      panes: [pane],
+      activePaneId: pane.id,
+      root: leafTree(pane.id),
+      zoomedPaneId: null,
+    };
+    this.#retainPanes(tab, remainder, new Set([pane.id]));
+    const tabs = [...this.tabs];
+    const before = tabs.findIndex((entry) => entry.id === beforeTabId);
+    const origin = tabs.findIndex((entry) => entry.id === tab.id);
+    const insert = before >= 0 ? before : beforeTabId === '' ? tabs.length : origin + 1;
+    tabs.splice(insert, 0, standalone);
+    this.tabs = tabs;
+    this.activeId = standalone.id;
+    this.scheduleLayoutSave();
+    return true;
+  }
+
+  #retainPanes(tab: Tab, root: TreeNode, removed: ReadonlySet<string>): void {
+    tab.root = root;
+    tab.panes = tab.panes.filter((pane) => !removed.has(pane.id));
+    if (tab.activePaneId && removed.has(tab.activePaneId)) {
+      tab.activePaneId = collectPanes(root)[0] ?? null;
+    }
+    if ((tab.zoomedPaneId && removed.has(tab.zoomedPaneId)) || tab.panes.length < 2) {
+      tab.zoomedPaneId = null;
+    }
+  }
+
+  #windowDockSource(source: DockSource, allowZoom = false) {
+    const tab = this.tabs.find((entry) => entry.id === source.tabId);
+    if (
+      !tab ||
+      (!allowZoom && tab.zoomedPaneId) ||
+      this.closeRequest ||
+      this.#layoutChanges.includes(tab.id)
+    ) {
+      return null;
+    }
+    const panes = source.paneId ? tab.panes.filter((pane) => pane.id === source.paneId) : tab.panes;
+    if (!panes.length || panes.some((pane) => !pane.sessionId || pane.status.state !== 'ready')) {
+      return null;
+    }
+    return { tab, panes };
+  }
+
+  canMoveAcrossWindows(source: DockSource): boolean {
+    return !this.#outgoingDockTab && this.#windowDockSource(source) !== null;
+  }
+
+  isDockMovingPane(paneId: string): boolean {
+    return this.#movingPanes.has(paneId);
+  }
+
+  /** Locks the source branch until the destination commits or the offer is cancelled. */
+  holdWindowDock(
+    source: DockSource,
+    allowZoom = false,
+  ): { branch: DockBranch; finish: (committed: boolean) => void } | null {
+    const resolved = this.#windowDockSource(source, allowZoom);
+    if (!resolved || this.#outgoingDockTab) return null;
+    const { tab, panes } = resolved;
+    const ids = new Set(panes.map((pane) => pane.id));
+    const root = source.paneId ? leafTree(source.paneId) : tab.root;
+    const title = source.paneId ? panes[0].title : tab.title;
+    const branch: DockBranch = {
+      tab: {
+        id: source.paneId ? newTabId() : tab.id,
+        title: cleanTitle(title) ?? 'Terminal',
+        root: toLayoutNode(
+          root,
+          new Map(panes.map((pane) => [pane.id, pane.host?.id ?? null])),
+          new Set(panes.filter((pane) => pane.local).map((pane) => pane.id)),
+        ),
+        active_pane: source.paneId ?? tab.activePaneId ?? undefined,
+      },
+      panes: panes.flatMap((pane) =>
+        pane.sessionId
+          ? [
+              {
+                pane_id: pane.id,
+                session_id: pane.sessionId,
+                title: cleanTitle(pane.title) ?? 'Terminal',
+              },
+            ]
+          : [],
+      ),
+    };
+    this.#layoutChanges.push(tab.id);
+    this.#outgoingDockTab = tab.id;
+    this.#movingPanes = ids;
+    let finished = false;
+    return {
+      branch,
+      finish: (committed) => {
+        if (finished) return;
+        finished = true;
+        this.#outgoingDockTab = null;
+        this.#movingPanes = new Set();
+        this.#layoutChanges = this.#layoutChanges.filter((id) => id !== tab.id);
+        if (!committed) return;
+        for (const pane of panes) {
+          if (pane.sessionId) clearWriteQueue(pane.sessionId);
+          this.#clearWatchdog(pane.id);
+          disposeTerminal(pane.id);
+          disposeFiles(pane.id);
+        }
+        const remainder = source.paneId ? removeNode(tab.root, source.paneId) : null;
+        if (remainder) {
+          this.#retainPanes(tab, remainder, ids);
+          this.scheduleLayoutSave();
+        } else {
+          this.#removeTab(tab.id);
+        }
+      },
+    };
+  }
+
+  canReceiveWindowDock(destination: DockDestination): boolean {
+    if (this.#receivingDock || this.closeRequest) return false;
+    if (supportsWindowDocking() && !this.isSessionWindow && !this.layoutLoaded) return false;
+    if (destination.kind === 'strip') return this.tabs.length < MAX_TABS_PER_WINDOW;
+    const { id } = destination;
+    const tab = this.tabOfPane(id);
+    return (
+      !!tab &&
+      !tab.zoomedPaneId &&
+      !this.#layoutChanges.includes(tab.id) &&
+      tab.panes.length < MAX_PANES_PER_TAB &&
+      canInsertAdjacent(tab.root, id, leafTree(id))
+    );
+  }
+
+  /** Attaches into a temporary channel first, then publishes an acknowledged layout. */
+  async receiveWindowDock(token: string, destination: DockDestination): Promise<string[] | null> {
+    if (!this.canReceiveWindowDock(destination)) {
+      await cancelDock(token).catch(() => {});
+      return null;
+    }
+    const target = destination.kind === 'pane' ? this.tabOfPane(destination.id) : null;
+    this.#receivingDock = true;
+    if (target) this.#layoutChanges.push(target.id);
+    const prepared: ReturnType<typeof stageDockChannel>[] = [];
+    let claimed = false;
+    let committed = false;
+    try {
+      const branch = await claimDock(token);
+      claimed = true;
+      const tree = fromLayoutNode(branch.tab.root);
+      const leaves = layoutLeaves(branch.tab.root);
+      if (
+        leaves.some((leaf) => this.paneById(leaf.pane)) ||
+        (destination.kind === 'strip' && this.tabs.some((tab) => tab.id === branch.tab.id))
+      )
+        throw new Error('the destination already contains a pane or tab in this move');
+      let root: TreeNode | null = tree;
+      if (destination.kind === 'pane') {
+        if (
+          !target ||
+          target.panes.length + leaves.length > MAX_PANES_PER_TAB ||
+          !canInsertAdjacent(target.root, destination.id, tree)
+        )
+          throw new Error('this split cannot fit the moved panes');
+        root = insertAdjacent(target.root, destination.id, tree, destination.edge);
+        if (!root) throw new Error('the destination pane is no longer available');
+      }
+      const moved: Pane[] = [];
+      if (
+        leaves.some((leaf) => !leaf.local && !hosts.hosts.some((host) => host.id === leaf.host_id))
+      ) {
+        await hosts.load();
+      }
+      const live = await api.sessionList();
+      for (const leaf of leaves) {
+        const entry = branch.panes.find((pane) => pane.pane_id === leaf.pane);
+        if (!entry) throw new Error('a moved pane is missing');
+        const host = hosts.hosts.find((item) => item.id === leaf.host_id);
+        if (!leaf.local && !host) throw new Error('a moved pane’s host is unavailable');
+        const pane = leaf.local ? this.#newLocalPane() : this.#newPane(host ?? null, {}, false);
+        pane.id = leaf.pane;
+        pane.title = entry.title;
+        pane.attachTo = entry.session_id;
+        pane.shell = live.find((item) => item.id === entry.session_id)?.shell ?? null;
+        moved.push(pane);
+      }
+      const attachments = moved.map((pane) => {
+        const channel = stageDockChannel(pane.id);
+        prepared.push(channel);
+        return attachDock(token, pane.attachTo ?? '', channel.channel);
+      });
+      await Promise.all(attachments);
+      if (destination.kind === 'strip' && this.tabs.length >= MAX_TABS_PER_WINDOW) {
+        throw new Error('the destination tab strip is full');
+      }
+      if (prepared.some((channel) => !channel.seal())) {
+        throw new Error('the terminal produced too much output while attaching');
+      }
+      try {
+        await commitDock(token);
+        committed = true;
+      } catch (error) {
+        // If the commit reached Rust but its response was interrupted,
+        // cancellation returns the committed result and we still publish.
+        committed = (await cancelDock(token).catch(() => 'cancelled')) === 'committed';
+        if (!committed) throw error;
+      }
+      for (const pane of moved) pane.sessionId = pane.attachTo;
+      const activePaneId = branch.tab.active_pane ?? moved[0]?.id ?? null;
+      if (target) {
+        target.root = root;
+        target.panes = [...target.panes, ...moved];
+        target.activePaneId = activePaneId;
+        this.activeId = target.id;
+      } else {
+        this.tabs = [
+          ...this.tabs,
+          {
+            id: branch.tab.id,
+            title: branch.tab.title ?? 'Terminal',
+            panes: moved,
+            activePaneId,
+            root,
+          },
+        ];
+        this.activeId = branch.tab.id;
+      }
+      this.scheduleLayoutSave();
+      return moved.map((pane) => pane.id);
+    } catch (error) {
+      if (claimed) {
+        await cancelDock(token).catch(() => {});
+        notify({ key: 'session.attach-failed', values: { detail: errorMessage(error) } });
+      }
+      return null;
+    } finally {
+      if (!committed) for (const channel of prepared) channel.discard();
+      if (target) this.#layoutChanges = this.#layoutChanges.filter((id) => id !== target.id);
+      this.#receivingDock = false;
+    }
+  }
+
   /** Adjusts the size of a split. */
   resizeSplit(tab: Tab, splitId: string, ratio: number): void {
     const stored = this.tabs.find((entry) => entry.id === tab.id) ?? tab;
+    if (this.#layoutChanges.includes(stored.id)) return;
     stored.root = setRatio(stored.root, splitId, ratio);
     this.scheduleLayoutSave();
   }
@@ -622,12 +911,13 @@ export class SessionStore {
     }
     // The pane is really removed: only now does its terminal go away.
     this.#clearWatchdog(pane.id);
+    discardDockChannel(pane.id);
     disposeTerminal(pane.id);
     disposeFiles(pane.id);
     const root = removeNode(tab.root, pane.id);
     const panes = tab.panes.filter((entry) => entry.id !== pane.id);
     if (!root || panes.length === 0) {
-      await this.close(tab);
+      await this.#close(tab);
       return;
     }
     const activePaneId =
@@ -658,6 +948,7 @@ export class SessionStore {
    */
   requestClose(tab: Tab): void {
     const stored = this.tabs.find((entry) => entry.id === tab.id) ?? tab;
+    if (this.#layoutChanges.includes(stored.id)) return;
     const live = stored.panes.filter((pane) => this.isLive(pane)).length;
     if (live === 0) {
       void this.close(stored);
@@ -670,7 +961,7 @@ export class SessionStore {
   requestClosePane(pane: Pane): void {
     const tab = this.#storedTab(pane.id);
     const stored = tab?.panes.find((entry) => entry.id === pane.id);
-    if (!tab || !stored) return;
+    if (!tab || !stored || this.#layoutChanges.includes(tab.id)) return;
     if (!this.isLive(stored)) {
       void this.closePane(stored);
       return;
@@ -703,6 +994,7 @@ export class SessionStore {
   }
 
   async #whileLayoutChanges(tabId: string, operation: () => Promise<void>): Promise<void> {
+    if (this.#layoutChanges.includes(tabId) || this.#receivingDock) return;
     this.#layoutChanges.push(tabId);
     try {
       await operation();
@@ -726,6 +1018,7 @@ export class SessionStore {
     }
     for (const pane of stored.panes) {
       this.#clearWatchdog(pane.id);
+      discardDockChannel(pane.id);
       disposeTerminal(pane.id);
       disposeFiles(pane.id);
     }
@@ -953,13 +1246,42 @@ export class SessionStore {
     return tab;
   }
 
-  /**
-   * Moves a tab to new windows: every connected pane gets a window that
-   * attaches to its session. The sessions keep running in the background;
-   * only the views move. Panes that are not connected stay in the tab.
-   */
+  /** Moves the connected branch to a new window, leaving disconnected panes in place. */
   async moveToNewWindow(tab: Tab): Promise<void> {
-    await this.#whileLayoutChanges(tab.id, () => this.#moveToNewWindow(tab));
+    if (!supportsWindowDocking()) {
+      await this.#whileLayoutChanges(tab.id, () => this.#moveToNewWindow(tab));
+      return;
+    }
+    const source = { tabId: tab.id };
+    if (this.#windowDockSource(source, true)) {
+      await this.#openDockWindow(source);
+      return;
+    }
+    const stored = this.tabs.find((entry) => entry.id === tab.id);
+    if (!stored) return;
+    for (const pane of stored.panes) {
+      if (pane.sessionId && pane.status.state === 'ready') {
+        await this.#openDockWindow({ tabId: tab.id, paneId: pane.id });
+      }
+    }
+  }
+
+  async #openDockWindow(source: DockSource): Promise<void> {
+    const move = this.holdWindowDock(source, true);
+    if (!move) return;
+    const token = crypto.randomUUID();
+    let committed = false;
+    try {
+      await routeDock('desktop', token, move.branch);
+      committed = await waitForDock(token);
+      if (!committed) throw new Error('the new window did not accept the terminal');
+    } catch (error) {
+      committed = (await cancelDock(token).catch(() => 'cancelled')) === 'committed';
+      if (!committed)
+        notify({ key: 'session.move-failed', values: { detail: errorMessage(error) } });
+    } finally {
+      move.finish(committed);
+    }
   }
 
   async #moveToNewWindow(tab: Tab): Promise<void> {
@@ -1226,6 +1548,8 @@ export class SessionStore {
    */
   retry(pane: Pane, secrets?: SessionSecrets, remember?: boolean, hops?: HopAnswers): void {
     const target = this.#storedPane(pane) ?? pane;
+    const tab = this.tabOfPane(target.id);
+    if (tab && this.#layoutChanges.includes(tab.id)) return;
     this.#clearWatchdog(target.id);
     target.dead = false;
     target.awaitingReconnect = false;

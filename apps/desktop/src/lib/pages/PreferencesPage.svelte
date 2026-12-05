@@ -6,6 +6,7 @@
   import SessionDialog from '../components/SessionDialog.svelte';
   import TerminalPreview from '../components/TerminalPreview.svelte';
   import Toggle from '../components/Toggle.svelte';
+  import UpdatePanel from '../components/UpdatePanel.svelte';
   import { api } from '../ipc';
   import {
     COMMANDS,
@@ -41,6 +42,7 @@
    * follow the account. Secrets are never part of it.
    */
 
+  let { mobile = false }: { mobile?: boolean } = $props();
   const mac = isMac();
 
   /**
@@ -55,6 +57,10 @@
     { id: 'notices-label', label: 'Notifications' },
     { id: 'about-label', label: 'About' },
   ];
+
+  const sections = $derived(
+    mobile ? SECTIONS.filter((section) => section.id !== 'shortcuts-label') : SECTIONS,
+  );
 
   /** The element that scrolls the page: the section index follows it. */
   let scroller = $state<HTMLElement | null>(null);
@@ -284,7 +290,9 @@
     sizeError = lineError = scrollError = fontError = null;
     customOpen = false;
     try {
-      await prefs.update(defaultPrefs());
+      const defaults = defaultPrefs();
+      if (mobile) defaults.keybindings = { ...prefs.prefs.keybindings };
+      await prefs.update(defaults);
       notify({ key: 'prefs.restored' });
     } catch (err) {
       await prefs.load();
@@ -328,7 +336,7 @@
 
   <div class="stage-wrap">
     <div class="stage">
-      <SectionIndex items={SECTIONS} label="Sections of Preferences" {scroller} />
+      <SectionIndex items={sections} label="Sections of Preferences" {scroller} />
 
       <div class="scroll" bind:this={scroller}>
         <div class="column">
@@ -567,121 +575,124 @@
             </div>
           </section>
 
-          <section class="shortcuts" aria-labelledby="shortcuts-label">
-            <h2 class="sec-title" id="shortcuts-label" tabindex="-1">Keyboard shortcuts</h2>
+          {#if !mobile}
+            <section class="shortcuts" aria-labelledby="shortcuts-label">
+              <h2 class="sec-title" id="shortcuts-label" tabindex="-1">Keyboard shortcuts</h2>
 
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Command</th>
-                  <th scope="col" class:other={!mac}>macOS</th>
-                  <th scope="col" class:other={mac}>Windows / Linux</th>
-                  <th scope="col"><span class="sr-only">Change</span></th>
-                </tr>
-              </thead>
-              {#each groups as group (group.name)}
-                <tbody>
-                  <tr class="group">
-                    <th scope="rowgroup" colspan="4">{group.name}</th>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Command</th>
+                    <th scope="col" class:other={!mac}>macOS</th>
+                    <th scope="col" class:other={mac}>Windows / Linux</th>
+                    <th scope="col"><span class="sr-only">Change</span></th>
                   </tr>
-                  {#each group.commands as command (command.id)}
-                    {@const recording = shortcuts.recording === command.id}
-                    <tr>
-                      <th scope="row">{command.title}</th>
-                      {#each [true, false] as forMac (forMac)}
-                        <td class:other={forMac !== mac}>
-                          {#if recording && forMac === mac}
-                            <span class="recording" role="status">Press the new keys</span>
-                          {:else if keysFor(command.id, forMac).length > 0}
-                            <span class="keys">
-                              {#each keysFor(command.id, forMac) as key, index (index)}
-                                <kbd>{key}</kbd>
-                              {/each}
-                            </span>
+                </thead>
+                {#each groups as group (group.name)}
+                  <tbody>
+                    <tr class="group">
+                      <th scope="rowgroup" colspan="4">{group.name}</th>
+                    </tr>
+                    {#each group.commands as command (command.id)}
+                      {@const recording = shortcuts.recording === command.id}
+                      <tr>
+                        <th scope="row">{command.title}</th>
+                        {#each [true, false] as forMac (forMac)}
+                          <td class:other={forMac !== mac}>
+                            {#if recording && forMac === mac}
+                              <span class="recording" role="status">Press the new keys</span>
+                            {:else if keysFor(command.id, forMac).length > 0}
+                              <span class="keys">
+                                {#each keysFor(command.id, forMac) as key, index (index)}
+                                  <kbd>{key}</kbd>
+                                {/each}
+                              </span>
+                            {:else}
+                              <span class="unbound">{overridden(command.id) ? 'Unbound' : '—'}</span
+                              >
+                            {/if}
+                          </td>
+                        {/each}
+                        <td class="actions">
+                          {#if recording}
+                            <button
+                              type="button"
+                              class="quiet small"
+                              onclick={() => shortcuts.cancel()}
+                            >
+                              Cancel
+                            </button>
                           {:else}
-                            <span class="unbound">{overridden(command.id) ? 'Unbound' : '—'}</span>
+                            <button
+                              type="button"
+                              class="quiet small"
+                              aria-label="Record a shortcut for {command.title}"
+                              onclick={() => shortcuts.start(command.id)}
+                            >
+                              Record
+                            </button>
+                            {#if bound.has(command.id)}
+                              <button
+                                type="button"
+                                class="quiet small"
+                                aria-label="Unbind {command.title}"
+                                onclick={() => unbind(command.id)}
+                              >
+                                Unbind
+                              </button>
+                            {/if}
+                            {#if overridden(command.id)}
+                              <button
+                                type="button"
+                                class="quiet small"
+                                aria-label="Reset {command.title} to its default"
+                                onclick={() => resetBinding(command.id)}
+                              >
+                                Reset
+                              </button>
+                            {/if}
                           {/if}
                         </td>
-                      {/each}
-                      <td class="actions">
-                        {#if recording}
-                          <button
-                            type="button"
-                            class="quiet small"
-                            onclick={() => shortcuts.cancel()}
-                          >
-                            Cancel
-                          </button>
-                        {:else}
-                          <button
-                            type="button"
-                            class="quiet small"
-                            aria-label="Record a shortcut for {command.title}"
-                            onclick={() => shortcuts.start(command.id)}
-                          >
-                            Record
-                          </button>
-                          {#if bound.has(command.id)}
-                            <button
-                              type="button"
-                              class="quiet small"
-                              aria-label="Unbind {command.title}"
-                              onclick={() => unbind(command.id)}
-                            >
-                              Unbind
-                            </button>
-                          {/if}
-                          {#if overridden(command.id)}
-                            <button
-                              type="button"
-                              class="quiet small"
-                              aria-label="Reset {command.title} to its default"
-                              onclick={() => resetBinding(command.id)}
-                            >
-                              Reset
-                            </button>
-                          {/if}
-                        {/if}
+                      </tr>
+                    {/each}
+                  </tbody>
+                {/each}
+                <tbody>
+                  <tr class="group">
+                    <th scope="rowgroup" colspan="4">Built in</th>
+                  </tr>
+                  {#each BUILT_IN as entry (entry.title)}
+                    <tr>
+                      <th scope="row">{entry.title}</th>
+                      <td class:other={!mac}>
+                        <span class="keys">
+                          {#each acceleratorParts(entry.mac, true) as key, index (index)}<kbd
+                              >{key}</kbd
+                            >{/each}
+                        </span>
                       </td>
+                      <td class:other={mac}>
+                        <span class="keys">
+                          {#each acceleratorParts(entry.pc, false) as key, index (index)}<kbd
+                              >{key}</kbd
+                            >{/each}
+                        </span>
+                      </td>
+                      <td class="actions"><span class="fixed">Fixed</span></td>
                     </tr>
                   {/each}
                 </tbody>
-              {/each}
-              <tbody>
-                <tr class="group">
-                  <th scope="rowgroup" colspan="4">Built in</th>
-                </tr>
-                {#each BUILT_IN as entry (entry.title)}
-                  <tr>
-                    <th scope="row">{entry.title}</th>
-                    <td class:other={!mac}>
-                      <span class="keys">
-                        {#each acceleratorParts(entry.mac, true) as key, index (index)}<kbd
-                            >{key}</kbd
-                          >{/each}
-                      </span>
-                    </td>
-                    <td class:other={mac}>
-                      <span class="keys">
-                        {#each acceleratorParts(entry.pc, false) as key, index (index)}<kbd
-                            >{key}</kbd
-                          >{/each}
-                      </span>
-                    </td>
-                    <td class="actions"><span class="fixed">Fixed</span></td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+              </table>
 
-            {#if shortcuts.conflict}
-              <p class="error conflict" role="alert">{shortcuts.conflict}</p>
-            {/if}
-            <p class="note">
-              Press Escape to stop recording. Shortcuts follow the active OS. Ctrl C remains the
-              terminal interrupt on Windows and Linux.
-            </p>
-          </section>
+              {#if shortcuts.conflict}
+                <p class="error conflict" role="alert">{shortcuts.conflict}</p>
+              {/if}
+              <p class="note">
+                Press Escape to stop recording. Shortcuts follow the active OS. Ctrl C remains the
+                terminal interrupt on Windows and Linux.
+              </p>
+            </section>
+          {/if}
 
           <section aria-labelledby="motion-label">
             <h2 class="sec-title" id="motion-label" tabindex="-1">Motion &amp; accessibility</h2>
@@ -775,6 +786,7 @@
               Preferences are saved as you change them. With sync on, they follow your account;
               secrets never do.
             </p>
+            <UpdatePanel />
           </section>
         </div>
       </div>
@@ -784,7 +796,9 @@
   <SessionDialog
     open={restoreOpen}
     title="Restore default preferences?"
-    description="Font, theme, cursor, scrollback, notices, accessibility and every shortcut go back to their defaults. Hosts, identities and credentials are not touched."
+    description={mobile
+      ? 'Font, theme, cursor, scrollback, notices and accessibility go back to their defaults.'
+      : 'Font, theme, cursor, scrollback, notices, accessibility and every shortcut go back to their defaults. Hosts, identities and credentials are not touched.'}
     onclose={() => (restoreOpen = false)}
   >
     {#snippet actions()}

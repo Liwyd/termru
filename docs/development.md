@@ -179,3 +179,34 @@ Release tag validation uses Python 3.11 or newer. Run
 `python3 scripts/test-release-tag.py` to check annotated tags, branch/tag
 name collisions, version mismatches, and prerelease image tags. CI runs
 these regressions before release verification.
+
+## Release signing and update packages
+
+Stable version tags build Debian, RPM, AppImage, NSIS, Flatpak and a signed
+ARM64 Android APK. Publication waits for all formats, then signs each
+package with the Tauri updater key and writes `latest.json`. Official
+Minisign verifies every package against the public key embedded in
+`tauri.conf.json`; the signed trusted comment must match the release version.
+Checksums cover the manifest, packages and detached signatures.
+
+GitHub repository secrets hold `TAURI_SIGNING_PRIVATE_KEY`,
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
+Never commit private signing material. Back up the signing identities and
+passwords securely; losing them can prevent future in-place updates. The
+Android public certificate digest is recorded in
+`packaging/android/release-certificate.sha256` and checked during packaging.
+
+The standalone **Android APK** workflow builds the same signed release
+variant and can be run manually. Version-tag releases invoke it with the
+immutable commit validated by the release job. The local workflow reference
+is pinned by that calling commit; remote actions still require full SHA pins.
+
+Run the release metadata regression helpers before changing this contract:
+
+```sh
+python3 scripts/test-release-tag.py
+python3 scripts/test-update-manifest.py
+python3 scripts/test-verify-updater-signatures.py
+python3 scripts/test-action-pins.py
+```

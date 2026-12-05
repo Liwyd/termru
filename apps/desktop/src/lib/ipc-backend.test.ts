@@ -8,12 +8,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const tauriListen = vi.hoisted(() => vi.fn(async () => () => {}));
+const tauriInvoke = vi.hoisted(() => vi.fn());
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: tauriListen }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), Channel: class {} }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: tauriInvoke, Channel: class {} }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 
-const { listen } = await import('./ipc-backend');
+const { listen, readClipboardText, writeClipboardText } = await import('./ipc-backend');
 
 type Internals = { metadata?: { currentWebview?: { label?: unknown } } };
 
@@ -26,6 +27,34 @@ function setWindowLabel(label: unknown): void {
 afterEach(() => {
   delete (globalThis as { __TAURI_INTERNALS__?: Internals }).__TAURI_INTERNALS__;
   tauriListen.mockClear();
+  tauriInvoke.mockReset();
+});
+
+describe('native clipboard', () => {
+  it('uses the OS clipboard when the WebView clipboard API is denied', async () => {
+    setWindowLabel('main');
+    const denied = vi.fn(async () => {
+      throw new Error('WebView permission denied');
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: denied, writeText: denied },
+    });
+    tauriInvoke.mockResolvedValueOnce('native text').mockResolvedValueOnce(undefined);
+    expect(await readClipboardText()).toBe('native text');
+    await writeClipboardText('selected output');
+    expect(tauriInvoke).toHaveBeenNthCalledWith(1, 'plugin:clipboard-manager|read_text');
+    expect(tauriInvoke).toHaveBeenNthCalledWith(2, 'plugin:clipboard-manager|write_text', {
+      text: 'selected output',
+    });
+    expect(denied).not.toHaveBeenCalled();
+  });
+
+  it('reports native access errors without reading a second clipboard source', async () => {
+    setWindowLabel('session-test');
+    tauriInvoke.mockRejectedValueOnce(new Error('native clipboard unavailable'));
+    await expect(readClipboardText()).rejects.toThrow('native clipboard unavailable');
+  });
 });
 
 describe('listen', () => {

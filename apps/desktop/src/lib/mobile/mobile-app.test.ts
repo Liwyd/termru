@@ -3,7 +3,9 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newHost } from '../host-form.svelte';
 import { connectFlow } from '../stores/connect.svelte';
+import { resetFiles } from '../stores/files.svelte';
 import { hosts } from '../stores/hosts.svelte';
+import { defaultPrefs } from '../stores/prefs.svelte';
 import { route } from '../stores/route.svelte';
 import { sessions } from '../stores/sessions.svelte';
 import { pruneTerminals } from '../terminal/registry';
@@ -15,9 +17,16 @@ import {
   stubBrowserApis,
   type,
 } from '../test-support/dom';
-import { answers, calls, callsOf, failures, resetTauriMock } from '../test-support/tauri-core-mock';
+import {
+  answers,
+  calls,
+  callsOf,
+  channels,
+  failures,
+  resetTauriMock,
+} from '../test-support/tauri-core-mock';
 import { resetXtermMock, terminals } from '../test-support/xterm-mock';
-import type { Host, Identity } from '../types';
+import type { FileEntry, Host, Identity } from '../types';
 import MobileApp from './MobileApp.svelte';
 
 vi.mock('@tauri-apps/api/core', () => import('../test-support/tauri-core-mock'));
@@ -51,6 +60,7 @@ let app: ReturnType<typeof mount> | undefined;
 
 beforeEach(() => {
   resetTauriMock();
+  resetFiles();
   pruneTerminals(new Set());
   resetXtermMock();
   stubBrowserApis();
@@ -104,7 +114,216 @@ function pickFile(file: File | null): void {
   flushSync();
 }
 
+const remoteFile: FileEntry = {
+  name: 'report.txt',
+  path: '/home/deploy/report.txt',
+  kind: 'file',
+  size: 32,
+  modified: null,
+  mode: null,
+};
+
+async function openReadySession(): Promise<void> {
+  answers.set('secret_has', true);
+  click(target.querySelector('.mobile-host')!);
+  await vi.waitFor(() => expect(sessions.activePane?.sessionId).toBe('session-1'));
+  channels
+    .find((stream) => stream.cmd === 'session_open')
+    ?.channel.onmessage({
+      kind: 'status',
+      status: { state: 'ready' },
+    });
+  flushSync();
+}
+
+async function openFiles(entries: FileEntry[]): Promise<void> {
+  answers.set('sftp_list', {
+    path: '/home/deploy',
+    entries,
+    truncated: false,
+    total: entries.length,
+  });
+  await openReadySession();
+  click(findButton(target, 'Files'));
+  await vi.waitFor(() => expect(findButton(target, 'Upload')).not.toBeNull());
+}
+
 describe('the Android workspace', () => {
+  it('renders files in batches and filters the whole loaded folder', async () => {
+    await start();
+    const entries = Array.from({ length: 240 }, (_, index) => ({
+      ...remoteFile,
+      name: `report-${index}.txt`,
+      path: `/home/deploy/report-${index}.txt`,
+    }));
+    await openFiles(entries);
+    const browser = target.querySelector('[aria-label="Remote files"]')!;
+    const rows = () => browser.querySelectorAll('.mobile-list li');
+    const count = () => browser.querySelector('[role="status"]')?.textContent?.replace(/\s+/g, ' ');
+    const filter = browser.querySelector<HTMLInputElement>('[aria-label="Filter files"]')!;
+
+    expect(rows()).toHaveLength(100);
+    expect(count()).toContain('Showing 100 of 240 entries');
+    click(findButton(browser, 'Show 100 more'));
+    expect(rows()).toHaveLength(200);
+    expect(count()).toContain('Showing 200 of 240 entries');
+    expect(browser.textContent).not.toContain('report-239.txt');
+
+    type(filter, 'report-239.txt');
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain('report-239.txt');
+    expect(callsOf('sftp_list')).toHaveLength(1);
+    type(filter, '');
+    expect(rows()).toHaveLength(100);
+  });
+
+  it('prevents pointer focus on terminal keys while keeping button activation', async () => {
+    await start();
+    await openReadySession();
+    Object.assign(terminals[0], { modes: { applicationCursorKeysMode: false } });
+    const keys = target.querySelector('[aria-label="Terminal keys"]')!;
+    const ctrl = findButton(keys, 'Ctrl');
+    const enter = findByLabel(keys, 'Enter');
+
+    for (const button of [ctrl, enter]) {
+      const press = new MouseEvent('pointerdown', { bubbles: true, cancelable: true });
+      button.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+    }
+    click(ctrl);
+    expect(ctrl.getAttribute('aria-pressed')).toBe('true');
+    click(enter);
+    await vi.waitFor(() => expect(callsOf('session_write')).toHaveLength(1));
+    expect(callsOf('session_write')[0]?.args).toEqual({ id: 'session-1', data: [13] });
+  });
+
+  it('uses a picked document reference, asks before overwrite, and cancels an upload', async () => {
+    await start();
+    await openFiles([remoteFile]);
+    answers.set('sftp_pick_document', { id: 'android-document-1', name: 'report.txt' });
+    answers.set('sftp_upload_document', (args: { overwrite: boolean }) => {
+      if (!args.overwrite) throw { code: 'exists', message: 'report.txt already exists' };
+      return 'transfer-1';
+    });
+    click(findButton(target, 'Upload'));
+    await vi.waitFor(() => expect(target.querySelector('[role="alertdialog"] input')).toBeTruthy());
+    const dialog = target.querySelector('[role="alertdialog"]')!;
+    submit(findButton(dialog, 'Upload'));
+    await vi.waitFor(() => expect(dialog.textContent).toContain('Replace existing file?'));
+    submit(findButton(dialog, 'Replace'));
+    await vi.waitFor(() => expect(callsOf('sftp_upload_document')).toHaveLength(2));
+    expect(callsOf('sftp_pick_document')[0]?.args).toEqual({ sessionId: 'session-1' });
+    expect(callsOf('sftp_upload_document')[1]?.args).toMatchObject({
+      sessionId: 'session-1',
+      documentId: 'android-document-1',
+      remotePath: '/home/deploy/report.txt',
+      overwrite: true,
+    });
+    expect(callsOf('sftp_upload_document')[1]?.args).not.toHaveProperty('localPath');
+    const transfer = channels.filter((stream) => stream.cmd === 'sftp_upload_document').at(-1)!;
+    transfer.channel.onmessage({ kind: 'phase', phase: 'uploading' });
+    transfer.channel.onmessage({ kind: 'progress', done: 16, total: 32 });
+    flushSync();
+    expect(target.querySelector('progress')?.value).toBe(16);
+    await vi.waitFor(() => expect(findButton(target, 'Cancel transfer').disabled).toBe(false));
+    click(findButton(target, 'Cancel transfer'));
+    expect(callsOf('sftp_cancel')[0]?.args).toEqual({ transferId: 'transfer-1' });
+    transfer.channel.onmessage({ kind: 'cancelled' });
+    flushSync();
+    expect(target.textContent).toContain('Transfer cancelled');
+    expect(target.querySelector('progress')).toBeNull();
+  });
+
+  it('requires a second confirmation before recursively removing a folder', async () => {
+    await start();
+    const directory = {
+      ...remoteFile,
+      name: 'reports',
+      path: '/home/deploy/reports',
+      kind: 'dir',
+    } as const;
+    await openFiles([directory]);
+    answers.set('sftp_delete', (args: { recursive: boolean }) => {
+      if (!args.recursive) throw { code: 'not_empty', message: 'Folder is not empty' };
+      return { removed: 2 };
+    });
+    click(findByLabel(target, 'Actions for reports'));
+    click(findButton(target.querySelector('[role="dialog"]')!, 'Delete'));
+    submit(findButton(target.querySelector('[role="alertdialog"]')!, 'Delete'));
+    await vi.waitFor(() => expect(target.textContent).toContain('Delete folder and contents?'));
+    expect(callsOf('sftp_delete').map((call) => call.args?.recursive)).toEqual([false]);
+    submit(findButton(target.querySelector('[role="alertdialog"]')!, 'Delete'));
+    await vi.waitFor(() =>
+      expect(callsOf('sftp_delete').map((call) => call.args?.recursive)).toEqual([false, true]),
+    );
+  });
+
+  it('keeps download phases on the session and never requests a desktop path', async () => {
+    await start();
+    await openFiles([remoteFile]);
+    answers.set('sftp_download_document', 'download-1');
+    click(findByLabel(target, 'Actions for report.txt'));
+    click(findButton(target.querySelector('[role="dialog"]')!, 'Download'));
+    await vi.waitFor(() => expect(callsOf('sftp_download_document')).toHaveLength(1));
+    expect(callsOf('sftp_download_document')[0]?.args).toMatchObject({
+      sessionId: 'session-1',
+      remotePath: '/home/deploy/report.txt',
+    });
+    expect(callsOf('sftp_download_document')[0]?.args).not.toHaveProperty('localPath');
+    const transfer = channels.find((stream) => stream.cmd === 'sftp_download_document')!;
+    transfer.channel.onmessage({ kind: 'phase', phase: 'choosing_destination' });
+    flushSync();
+    expect(target.textContent).toContain('Choose where to save the file');
+    transfer.channel.onmessage({ kind: 'phase', phase: 'saving_document' });
+    transfer.channel.onmessage({ kind: 'done', bytes: 32 });
+    flushSync();
+    expect(target.textContent).toContain('Download saved');
+    click(findButton(target, '‹ Terminal'));
+    expect(sessions.activePane?.sessionId).toBe('session-1');
+  });
+
+  it('starts the Android sandbox shell from Sessions', async () => {
+    await start();
+    answers.set('session_open_local', { id: 'android-local', shell: 'sh' });
+    click(findButton(target.querySelector('.mobile-nav')!, 'Sessions'));
+    click(findButton(target, 'Local shell'));
+    await vi.waitFor(() => expect(sessions.activePane?.sessionId).toBe('android-local'));
+    expect(sessions.activePane?.local).toBe(true);
+    expect(callsOf('session_open_local')).toHaveLength(1);
+  });
+
+  it('keeps synced desktop shortcuts when Android preferences are restored', async () => {
+    const keybindings = { palette: 'Ctrl+Alt+P' };
+    answers.set('prefs_get', { ...defaultPrefs(), theme: 'light', keybindings });
+    await start();
+    click(findButton(target.querySelector('.mobile-nav')!, 'Settings'));
+    expect(target.querySelector('#shortcuts-label')).toBeNull();
+    expect(target.querySelector('#terminal-label')).not.toBeNull();
+    click(findButton(target, 'Restore defaults'));
+    await vi.waitFor(() => expect(target.querySelector('[role="alertdialog"]')).not.toBeNull());
+    click(findButton(target.querySelector('[role="alertdialog"]')!, 'Restore defaults'));
+    await vi.waitFor(() => expect(callsOf('prefs_set')).toHaveLength(1));
+    expect(callsOf('prefs_set')[0]?.args?.prefs).toMatchObject({ theme: 'dark', keybindings });
+  });
+
+  it('confirms detaching a private key and leaves the identity in the library', async () => {
+    await start([key]);
+    answers.set('identity_public_key_android', {
+      public_key: 'ssh-ed25519 example Work key',
+      fingerprint: key.fingerprint,
+      algorithm: 'ssh-ed25519',
+      encrypted: false,
+    });
+    click(findButton(target, 'Keys'));
+    click(target.querySelector('.mobile-host')!);
+    await vi.waitFor(() => expect(findButton(target, 'Detach from Android')).toBeTruthy());
+    click(findButton(target, 'Detach from Android'));
+    expect(callsOf('identity_unlink_android')).toHaveLength(0);
+    const dialog = target.querySelector('[role="alertdialog"]')!;
+    click(findButton(dialog, 'Remove from Android'));
+    await vi.waitFor(() => expect(callsOf('identity_unlink_android')).toHaveLength(1));
+    expect(hosts.identities).toContainEqual(key);
+  });
   it('opens SSH sessions and keeps their terminal instances when switching tabs', async () => {
     await start();
     answers.set('secret_has', true);

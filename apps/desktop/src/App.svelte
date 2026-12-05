@@ -1,7 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from './lib/ipc';
-  import { listen } from './lib/ipc-backend';
+  import { listen, windowLabel } from './lib/ipc-backend';
+  import {
+    DOCK_MIME,
+    dockTransport,
+    isDockToken,
+    POINTER_DROP,
+    rejectDock,
+    type DockPointer,
+  } from './lib/window-docking';
   import { palette } from './lib/stores/palette.svelte';
   import { buildPaletteEntries } from './lib/palette-entries';
   import { matchBinding, type CommandId } from './lib/keybindings';
@@ -28,6 +36,7 @@
   import AuthPromptDialog from './lib/components/AuthPromptDialog.svelte';
   import HostKeyDialog from './lib/components/HostKeyDialog.svelte';
   import Toasts from './lib/components/Toasts.svelte';
+  import UpdatePanel from './lib/components/UpdatePanel.svelte';
   import FoldersPage from './lib/pages/FoldersPage.svelte';
   import HostEditPage from './lib/pages/HostEditPage.svelte';
   import HostsPage from './lib/pages/HostsPage.svelte';
@@ -54,7 +63,15 @@
     sessions.scheduleLayoutSave();
   });
 
+  const nativeLabel = windowLabel();
+
   onMount(() => {
+    const query = new URLSearchParams(window.location.search);
+    const dock = query.get('dock');
+    const attachId = query.get('attach');
+    if (nativeLabel?.startsWith('session-')) sessions.windowLabel = nativeLabel;
+    if (isDockToken(dock) && nativeLabel === `session-${dock}`) route.go('sessions');
+    void dockTransport();
     void (async () => {
       // The preferences come first: the settings page copies them when it
       // opens, and a slow load would show the defaults.
@@ -62,7 +79,11 @@
       await hosts.load();
       // A window opened for a moved session attaches to it instead of
       // restoring the saved layout. It never owns the saved layout.
-      const attachId = new URLSearchParams(window.location.search).get('attach');
+      if (isDockToken(dock) && nativeLabel === `session-${dock}`) {
+        const moved = await sessions.receiveWindowDock(dock, { kind: 'strip' });
+        if (!moved) await api.windowClose(nativeLabel).catch(() => {});
+        return;
+      }
       if (attachId) {
         sessions.windowLabel = `session-${attachId}`;
         await attachToSession(attachId);
@@ -85,11 +106,34 @@
     // The backend applied a sync (pulled records): the local copies are
     // stale until they are read again.
     let unlistenSync: (() => void) | undefined;
+    let unlistenDrop: (() => void) | undefined;
     let disposed = false;
     void listen('sync-applied', () => void sync.reloadApplied()).then((fn) => {
       if (disposed) fn();
       else unlistenSync = fn;
     });
+
+    if (nativeLabel) {
+      void listen<DockPointer>(POINTER_DROP, ({ payload }) => {
+        if (route.route !== 'sessions' && isDockToken(payload.token))
+          void rejectDock(payload.token);
+      })
+        .then((unlisten) => {
+          if (disposed) unlisten();
+          else unlistenDrop = unlisten;
+        })
+        .catch(() => {});
+    }
+    const onOtherPageDrop = (event: DragEvent) => {
+      if (route.route === 'sessions' || !event.dataTransfer?.types.includes(DOCK_MIME)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      if (event.type !== 'drop') return;
+      const token = event.dataTransfer.getData(DOCK_MIME);
+      if (isDockToken(token)) void rejectDock(token);
+    };
+    window.addEventListener('dragover', onOtherPageDrop);
+    window.addEventListener('drop', onOtherPageDrop);
 
     const onKeyDown = (event: KeyboardEvent) => {
       // The palette owns the keyboard while it is open.
@@ -108,6 +152,9 @@
     return () => {
       disposed = true;
       unlistenSync?.();
+      unlistenDrop?.();
+      window.removeEventListener('dragover', onOtherPageDrop);
+      window.removeEventListener('drop', onOtherPageDrop);
       window.removeEventListener('keydown', onKeyDown);
     };
   });
@@ -318,6 +365,9 @@
 </script>
 
 <AppShell onpalette={() => openPalette()}>
+  {#if !nativeLabel || nativeLabel === 'main'}
+    <UpdatePanel mode="banner" />
+  {/if}
   {#if route.route === 'hosts'}
     <HostsPage onconnect={(host) => void connectFlow.request(host)} onopen={openHost} />
   {:else if route.route === 'sessions'}

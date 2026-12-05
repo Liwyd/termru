@@ -2,15 +2,30 @@ name: Android APK
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      commit:
+        description: Immutable commit validated by the release workflow
+        required: true
+        type: string
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: true
+      ANDROID_KEYSTORE_PASSWORD:
+        required: true
+      ANDROID_KEY_ALIAS:
+        required: true
+      ANDROID_KEY_PASSWORD:
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   apk:
-    name: Build ARM64 debug APK
+    name: Build signed ARM64 release APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -18,6 +33,8 @@ jobs:
       ANDROID_BUILD_TOOLS: 37.0.0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit || github.sha }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -25,6 +42,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: . -> target
+          key: android-arm64-release
 
       - name: Install Android SDK components
         run: |
@@ -37,24 +58,101 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Package and verify the APK
+      - name: Build and align the unsigned release APK
         working-directory: apps/desktop
         run: |
-          npm run tauri -- android build --ci --debug --apk --target aarch64
+          set -euo pipefail
+          npm run tauri -- android build --ci --apk --target aarch64
           ../../scripts/check-no-mock-in-dist.sh
-          apk=src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
-          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify "$apk"
+          unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          test -s "$unsigned"
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/zipalign" -f -P 16 4 \
+            "$unsigned" "$RUNNER_TEMP/termru-release-aligned.apk"
+
+      - name: Sign the aligned APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TERMRU_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TERMRU_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TERMRU_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" && test -n "$TERMRU_ANDROID_KEYSTORE_PASSWORD" \
+            && test -n "$TERMRU_ANDROID_KEY_ALIAS" && test -n "$TERMRU_ANDROID_KEY_PASSWORD" \
+            || { echo 'Android release signing is not configured' >&2; exit 1; }
+          umask 077
+          key_dir="$(mktemp -d "$RUNNER_TEMP/termru-key.XXXXXX")"
+          trap 'rm -f "$key_dir/signing.p12"; rmdir "$key_dir"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key_dir/signing.p12"
+          unset KEYSTORE_BASE64
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" sign \
+            --ks "$key_dir/signing.p12" --ks-type PKCS12 \
+            --ks-pass env:TERMRU_ANDROID_KEYSTORE_PASSWORD \
+            --ks-key-alias "$TERMRU_ANDROID_KEY_ALIAS" \
+            --key-pass env:TERMRU_ANDROID_KEY_PASSWORD \
+            --v1-signing-enabled false --v2-signing-enabled true \
+            --out "$RUNNER_TEMP/termru-release-signed.apk" "$RUNNER_TEMP/termru-release-aligned.apk"
+
+      - name: Verify and collect the signed APK
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/termru-release-signed.apk"
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify --verbose --print-certs "$apk" \
+            > "$RUNNER_TEMP/apk-certificate.txt"
           "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
-          python3 - "$apk" <<'PYZIP'
-          import sys, zipfile
-          with zipfile.ZipFile(sys.argv[1]) as apk_file:
-              for name in ('LICENSE', 'OFL-Geist.txt', 'IBM-Plex-Mono-OFL.txt'):
-                  assert len(apk_file.read('assets/licenses/' + name)) > 100, name
-          PYZIP
-          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump badging "$apk" | grep -F 'arm64-v8a'
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump badging "$apk" \
+            > "$RUNNER_TEMP/apk-badging.txt"
+          version="$(python3 - "$apk" "$RUNNER_TEMP" <<'PYAPK'
+          import json
+          import re
+          import shlex
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          apk, runner_temp = map(Path, sys.argv[1:])
+          config = json.loads(Path('src-tauri/tauri.conf.json').read_text())
+          expected_cert = Path('../../packaging/android/release-certificate.sha256').read_text().strip().lower()
+          signing = (runner_temp / 'apk-certificate.txt').read_text()
+          certificates = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)\s*$', signing, re.M)
+          if [digest.lower() for digest in certificates] != [expected_cert]:
+              sys.exit('The APK does not have the expected release certificate')
+          if 'Verified using v2 scheme (APK Signature Scheme v2): true' not in signing.splitlines():
+              sys.exit('The APK must have an Android v2 signature')
+
+          version = config['version']
+          major, minor, patch = map(int, version.split('-', 1)[0].split('.'))
+          version_code = major * 1_000_000 + minor * 1_000 + patch
+          if minor >= 1_000 or patch >= 1_000 or not 0 < version_code <= 2_100_000_000:
+              sys.exit('The release version cannot map to a unique Android version code')
+          badging = (runner_temp / 'apk-badging.txt').read_text().splitlines()
+          package = next((line for line in badging if line.startswith('package: ')), '')
+          metadata = dict(re.findall(r"\b(name|versionCode|versionName)='([^']*)'", package))
+          if metadata != {'name': config['identifier'], 'versionCode': str(version_code), 'versionName': version}:
+              sys.exit(f'The APK package or version differs from the expected Termru release ({metadata})')
+          abis = [shlex.split(line.partition(':')[2]) for line in badging if line.startswith('native-code:')]
+          if abis != [['arm64-v8a']]:
+              sys.exit(f'The APK must contain only ARM64 native code ({abis})')
+
+          licenses = {
+              'LICENSE': '../../LICENSE',
+              'OFL-Geist.txt': 'src/assets/fonts/OFL-Geist.txt',
+              'IBM-Plex-Mono-OFL.txt': '../../packaging/linux/IBM-Plex-Mono-OFL.txt',
+          }
+          with zipfile.ZipFile(apk) as archive:
+              for name, source in licenses.items():
+                  if archive.read(f'assets/licenses/{name}') != Path(source).read_bytes():
+                      sys.exit(f'The APK license differs from its source ({name})')
+          print(version)
+          PYAPK
+          )"
+          mkdir -p ../../dist-artifacts
+          cp "$apk" "../../dist-artifacts/Termru_${version}_arm64-v8a.apk"
+          (cd ../../dist-artifacts && sha256sum ./*.apk > ANDROID-SHA256SUMS)
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: termru-android-arm64-debug
-          path: apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+          name: desktop-android
+          path: dist-artifacts/*
           if-no-files-found: error

@@ -1,22 +1,61 @@
 export interface TerminalModifiers {
   ctrl: boolean;
   alt: boolean;
+  shift: boolean;
 }
 
-export type TerminalKey = 'Escape' | 'Tab' | 'ArrowLeft' | 'ArrowUp' | 'ArrowDown' | 'ArrowRight';
+export const noTerminalModifiers: TerminalModifiers = { ctrl: false, alt: false, shift: false };
 
-const cursorKeys: Record<Exclude<TerminalKey, 'Escape' | 'Tab'>, string> = {
+export type TerminalKey =
+  | 'Escape'
+  | 'Tab'
+  | 'Enter'
+  | 'ArrowLeft'
+  | 'ArrowUp'
+  | 'ArrowDown'
+  | 'ArrowRight'
+  | 'Home'
+  | 'End'
+  | 'PageUp'
+  | 'PageDown';
+
+const cursorKeys = {
   ArrowUp: 'A',
   ArrowDown: 'B',
   ArrowRight: 'C',
   ArrowLeft: 'D',
+  Home: 'H',
+  End: 'F',
+} as const;
+
+const shiftedSymbols: Record<string, string> = {
+  '`': '~',
+  '1': '!',
+  '2': '@',
+  '3': '#',
+  '4': '$',
+  '5': '%',
+  '6': '^',
+  '7': '&',
+  '8': '*',
+  '9': '(',
+  '0': ')',
+  '-': '_',
+  '=': '+',
+  '[': '{',
+  ']': '}',
+  '\\': '|',
+  ';': ':',
+  "'": '"',
+  ',': '<',
+  '.': '>',
+  '/': '?',
 };
 
-/** Apply sticky modifiers to the next character emitted by the IME. */
-export function withModifiers(data: string, { ctrl, alt }: TerminalModifiers): string {
-  // An IME may commit several characters at once. Leave such text intact.
+/** Apply one-shot modifiers to a printable character emitted by the IME. */
+export function withModifiers(data: string, { ctrl, alt, shift }: TerminalModifiers): string {
   if (!/^[\x20-\x7e]$/u.test(data)) return data;
-  let key = data;
+  let key = shift ? (shiftedSymbols[data] ?? data.toUpperCase()) : data;
   if (ctrl) {
     if (key === ' ') key = '\x00';
     else if (key === '?') key = '\x7f';
@@ -30,15 +69,19 @@ export function withModifiers(data: string, { ctrl, alt }: TerminalModifiers): s
 /** Encode toolbar keys as an xterm keyboard would in the current cursor mode. */
 export function encodeTerminalKey(
   key: TerminalKey,
-  modifiers: TerminalModifiers,
+  { ctrl, alt, shift }: TerminalModifiers,
   applicationCursor: boolean,
 ): string {
-  if (key === 'Escape' || key === 'Tab') {
-    const character = key === 'Escape' ? '\x1b' : '\t';
-    return modifiers.alt ? `\x1b${character}` : character;
+  if (key === 'Escape' || key === 'Tab' || key === 'Enter') {
+    const character = key === 'Escape' ? '\x1b' : key === 'Enter' ? '\r' : shift ? '\x1b[Z' : '\t';
+    return alt ? `\x1b${character}` : character;
+  }
+  const mode = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
+  if (key === 'PageUp' || key === 'PageDown') {
+    const page = key === 'PageUp' ? '5' : '6';
+    return mode === 1 ? `\x1b[${page}~` : `\x1b[${page};${mode}~`;
   }
   const suffix = cursorKeys[key];
-  const mode = 1 + (modifiers.alt ? 2 : 0) + (modifiers.ctrl ? 4 : 0);
   if (mode !== 1) return `\x1b[1;${mode}${suffix}`;
   return `\x1b${applicationCursor ? 'O' : '['}${suffix}`;
 }

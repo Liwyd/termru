@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { writeClipboardText } from '../ipc-backend';
   import { onMount, tick, untrack } from 'svelte';
   import Field from '../components/Field.svelte';
   import { formatCount } from '../count-line';
@@ -278,7 +279,7 @@
 
   async function copy(kind: 'fingerprint' | 'public', text: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(text);
+      await writeClipboardText(text);
     } catch {
       notify({ key: 'clipboard.copy-failed' });
       return;

@@ -1,10 +1,12 @@
 # Termru
 
-A cross-platform SSH terminal workspace: connection manager, multiplexed
-terminals, workspaces — desktop app (Tauri) with an optional self-hosted
-sync server.
+<p align="center"><img src="assets/brand/termru-mascot.png" width="240" alt="Termru mascot: a red crab holding a terminal" /></p>
 
-**Status: 0.4.1, pre-1.0.** The SSH engine, SFTP, the local terminal, the
+A cross-platform SSH terminal workspace: connection manager, multiplexed
+terminals, workspaces — desktop and Android apps (Tauri) with an optional
+self-hosted sync server.
+
+**Status: 0.5.0, pre-1.0.** The SSH engine, SFTP, the local terminal, the
 local store, the desktop UI, the optional cloud sync API and the release
 pipeline are implemented and covered by automated tests on Linux. The
 Windows installer is built but untested, there is no macOS package at all
@@ -17,17 +19,20 @@ manager). See [TODO.md](TODO.md) for what is done and open, and
 
 ```bash
 # Debian / Ubuntu
-curl -fLO https://github.com/Liwyd/termru/releases/download/v0.4.1/Termru_0.4.1_amd64.deb
-sudo apt install ./Termru_0.4.1_amd64.deb
+curl -fLO https://github.com/Liwyd/termru/releases/download/v0.5.0/Termru_0.5.0_amd64.deb
+sudo apt install ./Termru_0.5.0_amd64.deb
 
 # Fedora
-curl -fLO https://github.com/Liwyd/termru/releases/download/v0.4.1/Termru-0.4.1-1.x86_64.rpm
-sudo dnf install ./Termru-0.4.1-1.x86_64.rpm
+curl -fLO https://github.com/Liwyd/termru/releases/download/v0.5.0/Termru-0.5.0-1.x86_64.rpm
+sudo dnf install ./Termru-0.5.0-1.x86_64.rpm
 ```
 
-Windows, Flatpak, the AppImage and the details are in
-[the install guide](docs/install.md). The packages are not signed: the
-`SHA256SUMS` file of the release is the trust anchor.
+Windows, Flatpak, AppImage and Android APK downloads are in
+[the releases](https://github.com/Liwyd/termru/releases/latest) and
+[the install guide](docs/install.md). Update packages carry version-bound
+Tauri signatures; Android APKs also use a persistent Android signing
+identity. Windows installers have no Authenticode certificate. Checksums
+are published beside the packages.
 
 ## Stack
 
@@ -56,13 +61,26 @@ Windows, Flatpak, the AppImage and the details are in
 * **A tabbed terminal workspace**: split panes, several windows (a tab can move
   to another without dropping its session), find, links, a paste guard, a
   command palette that reaches every host, page and action, and remappable
-  keybindings. In the development branch, dock panes and tab branches at the
-  edge of another pane in the same window.
+  keybindings. Dock panes and tab branches at any edge, drag a pane back to
+  the tab strip, move a connected branch between Termru windows, or release
+  it outside to create a window. Same-window moves keep the xterm instance;
+  cross-window moves attach to the existing connection and replay bounded output.
 * **Files (SFTP)**: browse, upload, download, rename and delete on the
   session's own connection, with progress, cancel and a question before
   anything is replaced (files only for now: no folder transfer or resume).
 * **Local terminal**: a shell on this computer in a tab or a pane, with the
   same panes, find and layout.
+* **Android workspace**: SSH, SFTP through the Android document picker,
+  local shells inside the app sandbox, identities, host groups/tags, jump
+  hosts and forwarding, preferences and optional configuration sync. A
+  compact terminal key strip provides Ctrl, Alt, Shift, Esc, Tab, Enter and
+  navigation keys. See [the Android guide](docs/android.md).
+* **In-app updates**: startup notices and manual checks, download progress,
+  cancellation and signature verification. Windows/AppImage use Tauri's
+  installer; Android and system-managed Linux packages use their system
+  installer with the required OS confirmation.
+* **Terminal clipboard**: native text clipboard with Ctrl+Shift+C/V on all
+  platforms, preserving Ctrl+C for the shell.
 * **Host-key trust on first use**, with a hard warning when a key changes.
 * **Optional sync** of the configuration (never of secrets) across your
   devices, with explicit conflicts; a startup command, agent forwarding,

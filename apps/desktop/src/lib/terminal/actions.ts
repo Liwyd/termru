@@ -13,6 +13,7 @@ import { notify } from '../notify.svelte';
 import { copyText, isOpenGesture, openLink, type OpenResult } from './links';
 import { pasteGate } from './paste.svelte';
 import { getTerminal } from './registry';
+import { readClipboardText } from '../ipc-backend';
 
 export type TerminalActionId =
   | 'copy'
@@ -118,9 +119,12 @@ export async function runTerminalAction(
       return;
     }
     case 'paste': {
+      const generation = handle?.generation;
       try {
-        const text = await navigator.clipboard.readText();
-        pasteGate.request(paneId, text);
+        const text = await readClipboardText();
+        if (handle && getTerminal(paneId) === handle && handle.generation === generation) {
+          pasteGate.request(paneId, text);
+        }
       } catch {
         notify({ key: 'clipboard.read-failed' });
       }

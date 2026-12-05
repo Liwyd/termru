@@ -1,13 +1,15 @@
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "android")]
+mod android_documents;
 mod app_error;
 mod commands;
 #[cfg(not(target_os = "android"))]
 mod keygen;
 mod secrets;
 mod state;
-#[cfg(not(target_os = "android"))]
 pub mod sync;
+mod updates;
 
 use std::sync::OnceLock;
 
@@ -17,14 +19,12 @@ use tracing_subscriber::prelude::*;
 
 pub use app_error::CommandError;
 pub use state::sessions::spawn_connection;
-#[cfg(not(target_os = "android"))]
 pub use state::sessions::{LocalOpened, open_local};
 pub use state::{
     AppState, AuthPrompts, ForwardUpdate, HostKeyPrompts, SessionInfo, SessionManager,
     SessionStatusDto, SessionUpdate,
 };
 
-#[cfg(not(target_os = "android"))]
 pub use state::{SftpManager, TransferUpdate};
 
 #[cfg_attr(target_os = "android", tauri::mobile_entry_point)]
@@ -42,7 +42,6 @@ pub fn run() {
     app.run(|handle, event| {
         if let tauri::RunEvent::Exit = event {
             if let Some(state) = handle.try_state::<AppState>() {
-                #[cfg(not(target_os = "android"))]
                 state.sync_scheduler.shutdown();
                 tauri::async_runtime::block_on(state.sessions.shutdown());
             }
@@ -68,19 +67,37 @@ fn build() -> tauri::Result<tauri::App> {
         // Desktop file pickers for identities and SFTP. Android imports a
         // user-selected Document through the WebView's file input.
         .plugin(tauri_plugin_dialog::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android_documents::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(updates::android_plugin());
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
+        .manage(updates::UpdateState::default())
         // A link in terminal output opens in the system browser. The
         // capability allows only http, https and mailto addresses.
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         // A window that is closed releases its views. A session that no
         // window shows any more is not closed at once (its tab may be moving
         // to a window that has not attached yet): its connection task closes
         // it when no view attached within the grace period.
         .on_window_event(|window, event| {
+            #[cfg(not(target_os = "android"))]
+            if matches!(event, tauri::WindowEvent::Focused(true)) {
+                commands::windows::docking_window_focus(window.app_handle(), window.label());
+            }
             if !matches!(event, tauri::WindowEvent::Destroyed) {
                 return;
             }
             let state = window.app_handle().state::<AppState>();
+            #[cfg(not(target_os = "android"))]
+            commands::windows::docking_window_destroyed(
+                window.app_handle(),
+                window.label(),
+                &state,
+            );
             state.sessions.drop_window_views(window.label());
         })
         .setup(|app| {
@@ -94,11 +111,20 @@ fn build() -> tauri::Result<tauri::App> {
             let store = termru_store::Store::open(&data_dir.join("termru.sqlite"))
                 .map_err(Box::<dyn std::error::Error>::from)?;
             app.manage(AppState::new(store, handle, data_dir));
+            #[cfg(not(target_os = "android"))]
+            app.manage(commands::windows::DockBroker::default());
             apply_window_decorations(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info::app_info,
+            updates::update_check,
+            updates::update_download,
+            updates::update_cancel,
+            updates::update_install,
+            updates::update_open_release,
+            #[cfg(target_os = "linux")]
+            updates::update_save_package,
             commands::hosts::host_list,
             commands::hosts::host_save,
             commands::hosts::host_exec_review,
@@ -117,6 +143,14 @@ fn build() -> tauri::Result<tauri::App> {
             android::identity_import,
             #[cfg(target_os = "android")]
             android::identity_forget,
+            #[cfg(target_os = "android")]
+            android::identity_generate_android,
+            #[cfg(target_os = "android")]
+            android::identity_public_key_android,
+            #[cfg(target_os = "android")]
+            android::identity_attach_android,
+            #[cfg(target_os = "android")]
+            android::identity_unlink_android,
             #[cfg(not(target_os = "android"))]
             commands::hosts::identity_save,
             #[cfg(not(target_os = "android"))]
@@ -134,7 +168,6 @@ fn build() -> tauri::Result<tauri::App> {
             commands::prefs::prefs_get,
             commands::prefs::prefs_set,
             commands::sessions::session_open,
-            #[cfg(not(target_os = "android"))]
             commands::sessions::session_open_local,
             commands::sessions::session_retry,
             commands::sessions::session_duplicate,
@@ -146,28 +179,46 @@ fn build() -> tauri::Result<tauri::App> {
             commands::sessions::session_detach,
             commands::sessions::host_key_prompt_resolve,
             commands::sessions::auth_prompt_resolve,
-            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_list,
-            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_stat,
-            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_mkdir,
-            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_rename,
-            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_delete,
             #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_upload,
             #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_download,
-            #[cfg(not(target_os = "android"))]
             commands::sftp::sftp_cancel,
+            #[cfg(target_os = "android")]
+            android_documents::sftp_pick_document,
+            #[cfg(target_os = "android")]
+            android_documents::sftp_discard_document,
+            #[cfg(target_os = "android")]
+            android_documents::sftp_upload_document,
+            #[cfg(target_os = "android")]
+            android_documents::sftp_download_document,
             commands::layout::layout_save,
             commands::layout::layout_load,
             #[cfg(not(target_os = "android"))]
             commands::windows::window_open_session,
             #[cfg(not(target_os = "android"))]
             commands::windows::window_close,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_offer,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_claim,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_attach,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_commit,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_cancel,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_result,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_route,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_transport,
             commands::secrets::secret_set,
             commands::secrets::secret_delete,
             commands::secrets::secret_has,
@@ -175,17 +226,15 @@ fn build() -> tauri::Result<tauri::App> {
             commands::ssh_import::ssh_config_preview,
             #[cfg(not(target_os = "android"))]
             commands::ssh_import::ssh_config_import,
-            #[cfg(not(target_os = "android"))]
+            #[cfg(target_os = "android")]
+            commands::ssh_import::ssh_config_preview_android,
+            #[cfg(target_os = "android")]
+            commands::ssh_import::ssh_config_import_android,
             commands::sync::sync_status,
-            #[cfg(not(target_os = "android"))]
             commands::sync::sync_sign_in,
-            #[cfg(not(target_os = "android"))]
             commands::sync::sync_sign_out,
-            #[cfg(not(target_os = "android"))]
             commands::sync::sync_now,
-            #[cfg(not(target_os = "android"))]
             commands::sync::sync_conflicts,
-            #[cfg(not(target_os = "android"))]
             commands::sync::sync_resolve_conflict,
         ])
         .build(tauri::generate_context!())

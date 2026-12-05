@@ -4,20 +4,23 @@ One command per operating system. Nothing has to be compiled, and nothing
 is piped into a shell.
 
 The packages are published on the [release page](https://github.com/Liwyd/termru/releases).
-Nothing is signed: the trust anchor is the `SHA256SUMS` file next to the
-assets (see [Verifying the download](#verifying-the-download)).
+Every update package has a version-bound Tauri signature and the release
+publishes `latest.json` for the in-app updater. Android APKs also carry a
+persistent Android release certificate. Windows installers have no
+Authenticode certificate. `SHA256SUMS` is available for manual download
+integrity checks (see [Verifying the download](#verifying-the-download)).
 
 Set the version you want once:
 
 ```bash
-VERSION=0.4.1
+VERSION=0.5.0
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 ```
 
 ## Debian / Ubuntu (`.deb`)
 
 ```bash
-VERSION=0.4.1
+VERSION=0.5.0
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru_${VERSION}_amd64.deb"
 sudo apt install ./Termru_${VERSION}_amd64.deb
 ```
@@ -35,7 +38,7 @@ sudo apt install --root=$HOME/.local ./Termru_${VERSION}_amd64.deb
 ## Fedora / RHEL / openSUSE (`.rpm`)
 
 ```bash
-VERSION=0.4.1
+VERSION=0.5.0
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru-${VERSION}-1.x86_64.rpm"
 sudo dnf install ./Termru-${VERSION}-1.x86_64.rpm
 ```
@@ -45,7 +48,7 @@ sudo dnf install ./Termru-${VERSION}-1.x86_64.rpm
 No installation, no root rights:
 
 ```bash
-VERSION=0.4.1
+VERSION=0.5.0
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru_${VERSION}_amd64.AppImage"
 chmod +x Termru_${VERSION}_amd64.AppImage
 ./Termru_${VERSION}_amd64.AppImage
@@ -147,3 +150,29 @@ curl -fsSLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/compo
 sha256sum --check compose.yaml.sha256
 docker compose up -d
 ```
+
+## Android
+
+Download `Termru_<version>_arm64-v8a.apk` from the
+[latest release](https://github.com/Liwyd/termru/releases/latest) to a 64-bit
+ARM device running Android 7 or newer, then open it and follow Android's
+installation confirmation. The release package is `com.liwyd.termru`.
+Debug APKs have a separate package identity and data. See the
+[Android guide](android.md) for features, development builds and testing.
+
+## Updates from inside Termru
+
+The main window checks for newer stable releases at startup. You can also
+use **Preferences → About** (Android: **Settings → Preferences → About**).
+The app shows download bytes and progress, supports cancellation and retry,
+and verifies the package before installation. Windows and AppImage updates
+save the main workspace and restart through Tauri. Move detached sessions
+back to the main window first; restarting ends live connections and restores
+the saved tabs for reconnecting.
+
+Debian, RPM and Flatpak open the downloaded, verified package in the system
+installer. If no installer is associated, save the package and use your
+normal package manager. Android uses its system installer and may ask you
+to allow Termru to install updates. Application permissions still apply.
+Users of 0.4.1 or earlier need to install the first updater-enabled version
+manually.

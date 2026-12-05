@@ -6,11 +6,8 @@ pub mod layout;
 pub mod prefs;
 pub(crate) mod secrets;
 pub mod sessions;
-#[cfg(not(target_os = "android"))]
 pub mod sftp;
-#[cfg(not(target_os = "android"))]
 pub mod ssh_import;
-#[cfg(not(target_os = "android"))]
 pub mod sync;
 #[cfg(not(target_os = "android"))]
 pub mod windows;

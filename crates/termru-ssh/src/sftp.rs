@@ -716,7 +716,7 @@ impl SftpClient {
             .sftp
             .open_with_flags_and_attributes(
                 partial.clone(),
-                OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
+                OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
                 attrs,
             )
             .await
@@ -921,26 +921,21 @@ impl SftpClient {
             .map_err(|error| map_proto(error, remote))
     }
 
-    /// Moves `from` over the existing file `to`: atomically when the server
-    /// has `posix-rename`, otherwise by removing the old file first.
+    /// Replaces an existing file only if the server can do it atomically.
+    /// Unlinking the target first can lose it if the subsequent rename fails.
     async fn replace(&self, from: &str, to: &str) -> Result<(), SftpError> {
         match self
             .sftp
             .posix_rename(from.to_string(), to.to_string())
             .await
         {
-            Ok(true) => return Ok(()),
-            Ok(false) => {}
-            Err(error) => return Err(map_proto(error, to)),
+            Ok(true) => Ok(()),
+            Ok(false) => Err(SftpError::Remote(
+                "The server cannot safely replace an existing file. Choose a different name."
+                    .into(),
+            )),
+            Err(error) => Err(map_proto(error, to)),
         }
-        self.sftp
-            .remove_file(to.to_string())
-            .await
-            .map_err(|error| map_proto(error, to))?;
-        self.sftp
-            .rename(from.to_string(), to.to_string())
-            .await
-            .map_err(|error| map_proto(error, to))
     }
 
     async fn is_non_empty(&self, path: &str) -> bool {
@@ -1095,6 +1090,47 @@ async fn check_download_target(local: &Path, overwrite: bool) -> Result<(), Sftp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_unextended_server_keeps_the_original_when_replacement_is_refused() {
+        use russh_sftp::protocol::{SftpString, Status};
+        use russh_sftp::server::{self, Handler};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        struct Server(Arc<AtomicBool>);
+
+        impl Handler for Server {
+            type Error = StatusCode;
+
+            fn unimplemented(&self) -> Self::Error {
+                StatusCode::OpUnsupported
+            }
+
+            async fn remove(&mut self, id: u32, _file: SftpString) -> Result<Status, Self::Error> {
+                self.0.store(true, Ordering::SeqCst);
+                Ok(Status {
+                    id,
+                    status_code: StatusCode::Ok,
+                    error_message: String::new(),
+                    language_tag: "en".into(),
+                })
+            }
+        }
+
+        let original_removed = Arc::new(AtomicBool::new(false));
+        let (local, remote) = tokio::io::duplex(4096);
+        server::run(remote, Server(original_removed.clone())).await;
+        let client = SftpClient {
+            sftp: Arc::new(SftpSession::new(local).await.expect("SFTP negotiation")),
+        };
+
+        let error = client
+            .replace("/report-new", "/report")
+            .await
+            .expect_err("safe failure");
+        assert!(error.to_string().contains("cannot safely replace"));
+        assert!(!original_removed.load(Ordering::SeqCst));
+    }
 
     #[test]
     fn join_and_parent_are_inverse_for_absolute_paths() {

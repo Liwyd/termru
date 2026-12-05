@@ -28,3 +28,9 @@ invariants the tests protect.
 
 Conventions: ADRs are immutable once accepted; superseding a decision means
 adding a new ADR and marking the old one *Superseded by NNNN*.
+
+* [0016: Cross-window docking](0016-cross-window-docking.md)
+
+* [0017: Signed release updates](0017-signed-release-updates.md)
+
+* [0018: Android workspace](0018-android-workspace.md)

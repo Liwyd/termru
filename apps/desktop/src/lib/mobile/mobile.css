@@ -68,7 +68,19 @@
 }
 
 .mobile-nav button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   flex: 1;
+  min-width: 0;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+
+.mobile-nav img {
+  flex: none;
+  border-radius: 4px;
 }
 
 .mobile-tabs button {
@@ -225,5 +237,140 @@
   .mobile-session-actions:not(:has(.mobile-primary)),
   .mobile-resume {
     display: none;
+  }
+}
+
+.mobile-shell {
+  --termru-input-h: 44px;
+}
+
+.mobile-shell input:is([type='checkbox'], [type='radio']) {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  accent-color: var(--termru-accent);
+}
+
+.mobile-shell textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--termru-border);
+  border-radius: 6px;
+  background: var(--termru-raised);
+  color: var(--termru-text);
+  font: inherit;
+}
+
+.mobile-host-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-block: 14px 4px;
+}
+
+.mobile-host-filters select {
+  grid-column: 1 / -1;
+}
+
+.mobile-host-filters [aria-pressed='true'] {
+  color: var(--termru-accent-text);
+}
+
+.mobile-section-title {
+  margin-top: 24px;
+}
+
+.mobile-details {
+  border: 1px solid var(--termru-border);
+  border-radius: 10px;
+  background: var(--termru-side);
+}
+
+.mobile-details summary {
+  padding: 11px 12px;
+  cursor: pointer;
+}
+
+.mobile-details > .mobile-fields {
+  padding: 0 12px 12px;
+}
+
+.mobile-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.mobile-fields label {
+  display: grid;
+  gap: 3px;
+}
+
+.mobile-fields fieldset {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  margin: 0;
+  border: 1px solid var(--termru-line);
+  border-radius: 7px;
+}
+
+.mobile-fields legend {
+  padding-inline: 5px;
+  color: var(--termru-text-2);
+}
+
+.mobile-shell .mobile-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+}
+
+.mobile-shell .mobile-check input {
+  margin: 0;
+  flex: 0 0 20px;
+}
+
+.mobile-shell .editor-row button {
+  min-width: 36px;
+  padding-inline: 7px;
+}
+
+.mobile-shell .forward-fields {
+  padding: 8px;
+  border: 1px solid var(--termru-line);
+  border-radius: 8px;
+  background: var(--termru-base);
+}
+
+.mobile-session-actions button {
+  background: transparent;
+}
+
+.mobile-session-tools {
+  padding: 5px 8px 9px;
+  max-height: 32vh;
+  overflow: auto;
+  flex: none;
+  border-bottom: 1px solid var(--termru-border);
+}
+
+.mobile-session-tools small {
+  display: block;
+  font-family: var(--termru-font-mono);
+}
+
+.mobile-panes button {
+  font-size: 13px;
+}
+
+.mobile-shell :is(.workpage, .sx-dialog) input[type='checkbox'] {
+  min-height: 0;
+}
+
+@media (max-height: 350px) {
+  .mobile-shell .mobile-terminal:has(.mobile-files) {
+    min-height: 0;
   }
 }

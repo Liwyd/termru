@@ -1,16 +1,62 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.4.1 prepared for publication** (2026-12-04).
-Version 0.3.0 was tagged and published on 2026-11-29. The first 0.4.0
-publication attempt was cancelled before publishing after the independent CI
-audit found RUSTSEC-2026-0620; 0.4.1 upgrades the affected dependency and
-makes the supply-chain audit a release gate. The 0.4.1 release adds
-session docking, Android foreground SSH and automatic Flatpak packaging.
+State of the tree: **0.5.0 committed; release built by GitHub Actions**
+(2026-12-05). Version 0.4.1 was published with all five desktop package
+formats. 0.5.0 adds the Android workspace and signed APK, signed in-app
+updates, the new mascot, native clipboard support and transactional docking
+across desktop windows.
 
-This file is honest about two kinds of "done": *built and tested by the
-automated suites on Linux* and *seen working in a real window*. Nothing below
-is in the second kind yet: the build machine has no window manager, so the
-Tauri window has never been driven by a person (see "Walkthrough").
+Browser and jsdom checks do not prove native installer or window-manager
+behavior. The native Android/Windows/multiwindow walkthroughs below are
+still open for 0.5.0.
+
+---
+
+## Release checkpoint — 0.5.0
+
+### Verification before the commit
+
+* Rust: full workspace tests with PostgreSQL passed (about 614 tests,
+  including sshd, auth chain, cloud API and sync e2e); `cargo fmt --check`
+  and `cargo clippy --workspace --all-targets -- -D warnings` are clean on
+  the final tree. Android-only dead code was gated with `cfg` after the last
+  local Android check; CI's Android build is the final proof of that.
+* Frontend: full vitest suite (1540 tests / 88 files), ESLint, Prettier and
+  svelte-check passed with zero errors and warnings.
+* Android Kotlin compiled (`:app:compileUniversalDebugKotlin`), including
+  the documents and update plugins and the shared activity-result gate.
+* Release helpers (action pins, release tag, update manifest, signature
+  verifier) pass; all 12 action pins resolve to real commits (54 uses). A
+  real Tauri signer + Minisign smoke test verified all six package formats.
+* Security review of the new surfaces: updater (canonical GitHub URLs, size
+  bounds, `requireSignedVersion`, verification before install), Android
+  installer (cache-scoped non-exported FileProvider, package, version code
+  and signer checks, system installer only), cross-window docking (owner-bound
+  tokens, one pending move per window, expiry), workflows (signing secrets
+  only on tag/dispatch paths) and capabilities (clipboard text only). No new
+  issue found.
+
+### Release procedure
+
+* Heavy builds run on GitHub Actions, not locally. Pushing `main` runs CI;
+  pushing a fresh `v0.5.0` tag runs `release.yml`, which builds the desktop
+  packages, Flatpak, the signed Android APK (reusable `android.yml`), the
+  detached updater signatures, `latest.json`, checksums and the cloud image,
+  then publishes. Never move a published tag.
+* Signing secrets are configured in GitHub. Do **not** generate replacement
+  keys. The public updater key is in the Tauri config; the Android release
+  certificate digest is `packaging/android/release-certificate.sha256`.
+* The first upgrade from 0.4.1, or from a debug Android build, is manual.
+* Still required after publication: confirm the release asset set, then the
+  native walkthroughs (signed update installation, cross-window drag,
+  Android device session).
+
+### Existing serious concerns outside this feature work
+
+The optional cloud server still has a **SEVERE** pre-auth rate-limiter state
+exhaustion/bypass issue and a **WARNING** refresh-token rotation race. They
+are documented in `docs/security/2026-12-review.md`; do not describe them as
+fixed. Mention the remaining severe issue when delivering a public release.
 
 ---
 
@@ -95,9 +141,10 @@ macOS has no package: building and running there is its own task (see below).
 ## Open work
 
 ### Platforms and release
-- [ ] Exercise a release-tag workflow with the new Flatpak job; local
-  packaging passed with GNOME Platform 51. Verify installation, the keyring,
-  agent, file portal, and sandbox shell with the release binary.
+- [x] Exercise a release-tag workflow with Flatpak: `v0.4.1` published all
+  five desktop formats and the cloud image.
+- [ ] Verify Flatpak installation, keyring, agent, file portal and sandbox
+  shell in a native desktop session.
 - [ ] The walkthrough above, on Ubuntu, Fedora and Windows. Nothing in the
   UI has been seen in WebKitGTK, WebView2 or WKWebView; the pages were checked
   in headless Chrome (DOM renderer) and jsdom.
@@ -115,10 +162,15 @@ macOS has no package: building and running there is its own task (see below).
   `-l` login shells, `⌘` shortcuts, the overlay title bar and WKWebView.
 - [x] Run `scripts/check-no-mock-in-dist.sh` in CI after the production
   frontend build.
-- [ ] CI runs on Linux only; a Windows job running the engine and pty tests
-  would turn "compiles" into "tested".
-- [ ] Publish `v0.4.1` and verify its packages, checksums and cloud image
-  tags `0.4.1` and `latest`; the previous `v0.3.0` release is already live.
+- [x] Add a Windows CI job for desktop Clippy, PTY configuration tests and
+  PE validation. Native ConPTY/window walkthrough remains open above.
+- [x] Publish `v0.4.1` and verify all package assets and cloud image jobs.
+- [ ] Publish `v0.5.0` with the signed Android APK, detached update
+  signatures and `latest.json`; verify the uploaded asset set.
+- [ ] Walk through signed update installation on Windows, AppImage,
+  system-managed Linux and Android; test cancellation and data retention.
+- [ ] Walk through native cross-window drag, desktop tear-off, Escape and
+  pane-to-tab extraction on Windows/X11/Wayland, including mixed DPI.
 - [x] Run the cloud-server tests, including v2 host payloads, against a
   local PostgreSQL instance as part of the full Rust suite (2026-12-04).
 

@@ -85,6 +85,23 @@ export function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
   return mock ? mock.invoke<T>(cmd, args) : tauriInvoke<T>(cmd, args);
 }
 
+/** Use the OS clipboard in a packaged app; WebView clipboard permissions differ by platform. */
+export async function readClipboardText(): Promise<string> {
+  if (!mock && windowLabel() !== null) {
+    return tauriInvoke<string>('plugin:clipboard-manager|read_text');
+  }
+  return navigator.clipboard.readText();
+}
+
+/** Plain text only: no clipboard images, HTML, or implicit background reads. */
+export async function writeClipboardText(text: string): Promise<void> {
+  if (!mock && windowLabel() !== null) {
+    await tauriInvoke<void>('plugin:clipboard-manager|write_text', { text });
+    return;
+  }
+  await navigator.clipboard.writeText(text);
+}
+
 /**
  * A stream from the backend (Tauri's `Channel`, or its mock). It is passed
  * to a command as an argument; `onmessage` receives the updates.
@@ -106,7 +123,7 @@ export const Channel = class BackendChannel<T> {
  * The label of the window this script runs in, as Tauri's own
  * `getCurrentWebviewWindow()` reads it; `null` outside Tauri (tests).
  */
-function windowLabel(): string | null {
+export function windowLabel(): string | null {
   const internals = (
     globalThis as {
       __TAURI_INTERNALS__?: { metadata?: { currentWebview?: { label?: unknown } } };

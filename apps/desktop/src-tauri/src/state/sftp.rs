@@ -12,16 +12,18 @@
 //! send) cancels its transfers; a session that ends cancels its own.
 
 use std::collections::HashMap;
+#[cfg(not(target_os = "android"))]
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "android"))]
 use tauri::ipc::Channel;
 use termru_ssh::{Session, SftpClient, SftpError};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use super::sessions::SessionManager;
+#[cfg(not(target_os = "android"))]
 use crate::app_error::CommandError;
 
 /// What a transfer tells the window that started it.
@@ -39,7 +41,10 @@ pub enum TransferUpdate {
 }
 
 impl TransferUpdate {
-    fn failed(error: &SftpError) -> Self {
+    /// Only the desktop transfer path and the tests build a failure from an
+    /// [`SftpError`]; Android reports failures from its own document errors.
+    #[cfg(any(test, not(target_os = "android")))]
+    pub(crate) fn failed(error: &SftpError) -> Self {
         match error {
             SftpError::Cancelled => Self::Cancelled,
             other => Self::Failed {
@@ -67,7 +72,6 @@ pub struct SftpManager {
     /// two channels at once.
     clients: Mutex<HashMap<String, Arc<AsyncMutex<Option<Cached>>>>>,
     transfers: Mutex<HashMap<String, Transfer>>,
-    next_transfer: AtomicU64,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -77,6 +81,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Which way a file moves.
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Upload,
@@ -84,6 +89,7 @@ pub enum Direction {
 }
 
 /// What a transfer moves: a local file to or from a remote path.
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone)]
 pub struct TransferRequest {
     pub session_id: String,
@@ -181,6 +187,7 @@ impl SftpManager {
     /// Starts a transfer in the background and returns its id. An existing
     /// target the caller did not agree to replace is reported here, before
     /// anything starts (`code: "exists"`), so the window can ask.
+    #[cfg(not(target_os = "android"))]
     pub async fn start_transfer(
         self: &Arc<Self>,
         sessions: &SessionManager,
@@ -208,19 +215,8 @@ impl SftpManager {
             client.check_upload_target(&remote, overwrite).await?;
         }
 
-        let id = format!(
-            "t{}",
-            self.next_transfer.fetch_add(1, Ordering::Relaxed) + 1
-        );
-        let (cancel_tx, cancel_rx) = watch::channel(false);
-        let cancel = Arc::new(cancel_tx);
-        lock(&self.transfers).insert(
-            id.clone(),
-            Transfer {
-                session_id,
-                cancel: cancel.clone(),
-            },
-        );
+        let id = uuid::Uuid::new_v4().to_string();
+        let (cancel, cancel_rx) = self.register_transfer(&id, session_id);
 
         let transfer_id = id.clone();
         let manager = self.clone();
@@ -275,7 +271,24 @@ impl SftpManager {
         Ok(id)
     }
 
-    fn finish(&self, transfer_id: &str) {
+    pub(crate) fn register_transfer(
+        &self,
+        id: &str,
+        session_id: String,
+    ) -> (Arc<watch::Sender<bool>>, watch::Receiver<bool>) {
+        let (sender, receiver) = watch::channel(false);
+        let sender = Arc::new(sender);
+        lock(&self.transfers).insert(
+            id.to_string(),
+            Transfer {
+                session_id,
+                cancel: sender.clone(),
+            },
+        );
+        (sender, receiver)
+    }
+
+    pub(crate) fn finish(&self, transfer_id: &str) {
         lock(&self.transfers).remove(transfer_id);
     }
 
@@ -303,6 +316,7 @@ impl SftpManager {
     }
 
     /// How many transfers run (tests).
+    #[cfg(any(test, not(target_os = "android")))]
     pub fn active_transfers(&self) -> usize {
         lock(&self.transfers).len()
     }

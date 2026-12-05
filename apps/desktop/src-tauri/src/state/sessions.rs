@@ -50,7 +50,6 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use termru_core::ForwardKind;
 use termru_core::ids::HostId;
-#[cfg(not(target_os = "android"))]
 use termru_pty::{PtyEvent, PtySession};
 use termru_ssh::{
     ConnectParams, ErrorCategory, ForwardState, ForwardStatus, ReconnectPolicy, ReplayRing,
@@ -62,9 +61,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use super::prompts::SessionDirectory;
 use crate::app_error::CommandError;
 
-#[cfg(not(target_os = "android"))]
 mod local;
-#[cfg(not(target_os = "android"))]
 pub use local::{LocalOpened, open_local};
 
 /// Per-session event buffer between the SSH engine and the forwarder.
@@ -312,8 +309,12 @@ impl Stream {
     /// views itself while delivering output, and re-checks right after, so
     /// that path needs no wake-up.)
     fn remove_window(&mut self, window: &str) {
+        self.remove_views(|view| view.window == window);
+    }
+
+    fn remove_views(&mut self, remove: impl Fn(&View) -> bool) {
         let before = self.views.len();
-        self.views.retain(|view| view.window.as_str() != window);
+        self.views.retain(|view| !remove(view));
         if self.views.len() != before {
             // `notify_one` keeps a permit when the pump is not waiting right
             // now, so the wake-up cannot be lost.
@@ -327,13 +328,7 @@ fn session_info(id: &str, entry: &Managed) -> SessionInfo {
     SessionInfo {
         id: id.to_string(),
         host_id: entry.origin.host_id(),
-        #[cfg(not(target_os = "android"))]
         local: matches!(entry.origin, Origin::Local { .. }),
-        #[cfg(target_os = "android")]
-        local: false,
-        #[cfg(target_os = "android")]
-        shell: None,
-        #[cfg(not(target_os = "android"))]
         shell: match &entry.origin {
             Origin::Local { shell } => Some(shell.clone()),
             Origin::Ssh { .. } => None,
@@ -360,7 +355,6 @@ enum Origin {
     },
     /// A shell on this machine. It has nothing to reconnect to: when the
     /// shell ends, the session ends.
-    #[cfg(not(target_os = "android"))]
     Local { shell: String },
 }
 
@@ -368,7 +362,6 @@ impl Origin {
     fn host_id(&self) -> Option<HostId> {
         match self {
             Self::Ssh { host_id, .. } => Some(*host_id),
-            #[cfg(not(target_os = "android"))]
             Self::Local { .. } => None,
         }
     }
@@ -381,7 +374,6 @@ impl Origin {
 #[derive(Clone)]
 enum Live {
     Ssh(Session),
-    #[cfg(not(target_os = "android"))]
     Local(PtySession),
 }
 
@@ -389,7 +381,6 @@ impl Live {
     fn try_write(&self, data: Vec<u8>) -> Result<(), CommandError> {
         match self {
             Self::Ssh(session) => Ok(session.try_write(data)?),
-            #[cfg(not(target_os = "android"))]
             Self::Local(pty) => Ok(pty.try_write(data)?),
         }
     }
@@ -397,7 +388,6 @@ impl Live {
     async fn write(&self, data: Vec<u8>) -> Result<(), CommandError> {
         match self {
             Self::Ssh(session) => Ok(session.write(data).await?),
-            #[cfg(not(target_os = "android"))]
             Self::Local(pty) => Ok(pty.write(data).await?),
         }
     }
@@ -405,7 +395,6 @@ impl Live {
     fn try_resize(&self, cols: u16, rows: u16) -> Result<(), CommandError> {
         match self {
             Self::Ssh(session) => Ok(session.try_resize(cols, rows)?),
-            #[cfg(not(target_os = "android"))]
             Self::Local(pty) => Ok(pty.try_resize(cols, rows)?),
         }
     }
@@ -415,7 +404,6 @@ impl Live {
             Self::Ssh(session) => {
                 let _ = session.close().await;
             }
-            #[cfg(not(target_os = "android"))]
             Self::Local(pty) => {
                 let _ = pty.close().await;
             }
@@ -562,7 +550,6 @@ impl SessionManager {
     /// Registers a local shell that is already running: it is `ready` from the
     /// start (there is nothing to connect). The returned receiver ends the
     /// session's pump when the session is closed.
-    #[cfg(not(target_os = "android"))]
     pub fn register_local(
         &self,
         id: &str,
@@ -656,7 +643,6 @@ impl SessionManager {
         // entry from being treated as finished while the task runs.
         let params = match &entry.origin {
             Origin::Ssh { params, .. } => params,
-            #[cfg(not(target_os = "android"))]
             Origin::Local { .. } => {
                 return Err(CommandError::new(
                     "a local terminal cannot be reconnected; open a new one instead",
@@ -691,27 +677,43 @@ impl SessionManager {
         window: &str,
         view: Channel<SessionUpdate>,
     ) -> Result<(), CommandError> {
+        self.attach_view_now(id, window, view)
+    }
+
+    /// Synchronous subscription so a docking offer can hold its lock while
+    /// attaching. A failed channel is never counted as an attached view.
+    pub(crate) fn attach_view_now(
+        &self,
+        id: &str,
+        window: &str,
+        channel: Channel<SessionUpdate>,
+    ) -> Result<(), CommandError> {
         let stream = self
             .stream(id)
             .ok_or_else(|| CommandError::not_found("session", id))?;
-        let view = Self::new_view(window, view);
+        let view = Self::new_view(window, channel);
         let mut guard = lock_stream(&stream);
+        let send = |update| {
+            view.channel
+                .send(update)
+                .map_err(|_| CommandError::new("the terminal view is no longer available"))
+        };
         let snapshot = guard.ring.snapshot();
         if !snapshot.is_empty() {
-            let _ = view.channel.send(SessionUpdate::Data {
+            send(SessionUpdate::Data {
                 base64: encode(&snapshot),
-            });
+            })?;
         }
-        let _ = view.channel.send(SessionUpdate::Status {
+        send(SessionUpdate::Status {
             status: guard.status.clone(),
-        });
+        })?;
         for forward in guard.forwards.values() {
-            let _ = view.channel.send(SessionUpdate::Forward {
+            send(SessionUpdate::Forward {
                 forward: forward.clone(),
-            });
+            })?;
         }
         if guard.exec_pending {
-            let _ = view.channel.send(SessionUpdate::ExecPending);
+            send(SessionUpdate::ExecPending)?;
         }
         guard.add_view(view);
         Ok(())
@@ -757,6 +759,66 @@ impl SessionManager {
     /// is before that window's webview has loaded and attached; closing the
     /// session at this point would kill the tab that is being moved.
     pub fn detach_window_views(&self, id: &str, window: &str) -> Result<(), CommandError> {
+        self.detach_views(id, |stream| stream.remove_window(window))
+    }
+
+    /// Removes only the channel that belongs to a cancelled docking offer.
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn detach_dock_view(
+        &self,
+        id: &str,
+        window: &str,
+        channel_id: u32,
+    ) -> Result<(), CommandError> {
+        self.detach_views(id, |stream| {
+            stream.remove_views(|view| view.window == window && view.channel.id() == channel_id);
+        })
+    }
+
+    /// Validates the whole incoming branch under the session and stream locks
+    /// before releasing any source channel.
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn commit_dock_views(
+        &self,
+        source: &str,
+        target: &str,
+        attached: &HashMap<String, u32>,
+    ) -> Result<(), CommandError> {
+        let sessions = self.lock();
+        let mut streams = Vec::with_capacity(attached.len());
+        for (id, channel_id) in attached {
+            let entry = sessions
+                .get(id)
+                .ok_or_else(|| CommandError::not_found("session", id))?;
+            let stream = lock_stream(&entry.stream);
+            if !stream
+                .views
+                .iter()
+                .any(|view| view.window == target && view.channel.id() == *channel_id)
+            {
+                return Err(CommandError::new(
+                    "a destination terminal is no longer available",
+                ));
+            }
+            streams.push(stream);
+        }
+        for stream in &mut streams {
+            stream.remove_window(source);
+        }
+        Ok(())
+    }
+
+    #[cfg(all(test, not(target_os = "android")))]
+    pub(crate) fn has_dock_view(&self, id: &str, window: &str, channel_id: u32) -> bool {
+        self.stream(id).is_some_and(|stream| {
+            lock_stream(&stream)
+                .views
+                .iter()
+                .any(|view| view.window == window && view.channel.id() == channel_id)
+        })
+    }
+
+    fn detach_views(&self, id: &str, detach: impl FnOnce(&mut Stream)) -> Result<(), CommandError> {
         let finished = {
             let mut guard = self.lock();
             let entry = guard
@@ -764,7 +826,7 @@ impl SessionManager {
                 .ok_or_else(|| CommandError::not_found("session", id))?;
             let finished = {
                 let mut stream = lock_stream(&entry.stream);
-                stream.remove_window(window);
+                detach(&mut stream);
                 stream.views.is_empty() && !entry.task_alive
             };
             if finished {
@@ -809,7 +871,6 @@ impl SessionManager {
 
     /// Forgets the process of a local session that ended (the entry stays, so
     /// the pane can say how it ended).
-    #[cfg(not(target_os = "android"))]
     fn clear_local(&self, id: &str) {
         if let Some(entry) = self.lock().get_mut(id) {
             if matches!(entry.session, Some(Live::Local(_))) {
@@ -819,7 +880,6 @@ impl SessionManager {
     }
 
     /// The program of a local session, `None` for SSH or an unknown id.
-    #[cfg(not(target_os = "android"))]
     pub fn local_shell(&self, id: &str) -> Option<String> {
         match &self.lock().get(id)?.origin {
             Origin::Local { shell } => Some(shell.clone()),
@@ -857,7 +917,6 @@ impl SessionManager {
     pub fn params(&self, id: &str) -> Option<ConnectParams> {
         match &self.lock().get(id)?.origin {
             Origin::Ssh { params, .. } => Some(ConnectParams::clone(params)),
-            #[cfg(not(target_os = "android"))]
             Origin::Local { .. } => None,
         }
     }
@@ -953,7 +1012,6 @@ impl SessionManager {
     /// The engine session of `id` while it is connected (`None` while it
     /// connects or reconnects, and for an id nobody knows). The file pane
     /// opens its SFTP channel on it.
-    #[cfg(not(target_os = "android"))]
     pub fn engine_session(&self, id: &str) -> Option<Session> {
         match self.lock().get(id)?.session.as_ref()? {
             Live::Ssh(session) => Some(session.clone()),
@@ -1310,7 +1368,6 @@ impl Chunk for SessionEvent {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 impl Chunk for PtyEvent {
     fn from_data(bytes: Vec<u8>) -> Self {
         Self::Data(bytes)

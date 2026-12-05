@@ -114,7 +114,7 @@
 
 <aside class="side" class:rail aria-label="Sidebar">
   <div class="brand">
-    <span class="mark" aria-hidden="true">&gt;_</span>
+    <img class="mark" src="/termru-mascot.png" alt="" width="36" height="36" />
     <span class="wordmark">termru</span>
     {#if !rail}
       <button
@@ -405,15 +405,10 @@
   }
 
   .mark {
-    display: grid;
-    place-items: center;
+    width: 36px;
+    height: 36px;
     flex: none;
-    width: 20px;
-    height: 20px;
-    border-radius: 6px;
-    background: var(--termru-accent);
-    color: var(--termru-accent-ink);
-    font: 700 11px var(--termru-font-mono);
+    object-fit: contain;
   }
 
   .wordmark {

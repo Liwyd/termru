@@ -25,9 +25,9 @@ use termru_core::host::{AuthMethod, Host};
 use termru_core::identity::Identity;
 use termru_core::ids::{HostId, IdentityId};
 use termru_core::validate::{JumpNode, resolve_jump_chain, strip_brackets};
-use termru_ssh::ssh_config::{
-    self, ImportCandidate, IncludeLoader, JumpRef, LoadedFile, ParsedConfig,
-};
+use termru_ssh::ssh_config::{self, ImportCandidate, JumpRef, ParsedConfig};
+#[cfg(not(target_os = "android"))]
+use termru_ssh::ssh_config::{IncludeLoader, LoadedFile};
 use termru_store::{ImportBatch, ImportedIdentity, Store};
 
 use crate::app_error::CommandError;
@@ -36,6 +36,7 @@ use crate::state::AppState;
 /// A config file larger than this is refused: nobody writes one by hand.
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 /// Files one `Include` pattern may expand to.
+#[cfg(not(target_os = "android"))]
 const MAX_GLOB_MATCHES: usize = 128;
 
 // ---------------------------------------------------------------- DTOs ----
@@ -108,6 +109,7 @@ pub(crate) struct Library {
 }
 
 pub(crate) struct Context<'a> {
+    agent_available: bool,
     pub home: Option<&'a Path>,
     /// This machine's user name: the user of a host that names none.
     pub user: Option<&'a str>,
@@ -233,6 +235,15 @@ impl Planner<'_> {
     /// (a host uses one key); without any, the host authenticates through the
     /// agent, which is what `ssh` falls back to.
     fn attach_identity(&mut self, candidate: &ImportCandidate, host: &mut Host) {
+        if !self.ctx.agent_available {
+            if !candidate.identity_files.is_empty() {
+                self.draft.warnings.push(format!(
+                    "{}: import the private key through Keys, then select it in the host editor",
+                    host.name
+                ));
+            }
+            return;
+        }
         let mut unusable = Vec::new();
         let mut chosen: Option<PathBuf> = None;
         for file in &candidate.identity_files {
@@ -418,12 +429,14 @@ fn home<'a>(ctx: &'a Context<'_>) -> Result<&'a Path, String> {
 /// Resolves `Include` patterns on disk: `~` is the home directory, a relative
 /// pattern is anchored in `~/.ssh`, wildcards expand like `glob(3)` (sorted,
 /// hidden files only when the pattern names them).
+#[cfg(not(target_os = "android"))]
 pub(crate) struct FsIncludeLoader {
     home: PathBuf,
     /// What could not be read, for the user.
     pub notes: Vec<String>,
 }
 
+#[cfg(not(target_os = "android"))]
 impl FsIncludeLoader {
     pub(crate) fn new(home: PathBuf) -> Self {
         Self {
@@ -448,6 +461,7 @@ impl FsIncludeLoader {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl IncludeLoader for FsIncludeLoader {
     fn load(&mut self, pattern: &str) -> Vec<LoadedFile> {
         let mut files = Vec::new();
@@ -469,6 +483,7 @@ impl IncludeLoader for FsIncludeLoader {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn read_limited(path: &Path) -> Result<String, String> {
     let size = std::fs::metadata(path)
         .map_err(|error| error.to_string())?
@@ -479,6 +494,7 @@ fn read_limited(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|error| error.to_string())
 }
 
+#[cfg(not(target_os = "android"))]
 fn has_wildcard(component: &str) -> bool {
     component.contains(['*', '?'])
 }
@@ -486,6 +502,7 @@ fn has_wildcard(component: &str) -> bool {
 /// Expands the wildcards of `pattern`, component by component. A path
 /// without wildcards is returned as it is (whether it exists is the
 /// caller's question).
+#[cfg(not(target_os = "android"))]
 pub(crate) fn expand_glob(pattern: &Path) -> Vec<PathBuf> {
     let mut results: Vec<PathBuf> = vec![PathBuf::new()];
     for component in pattern.components() {
@@ -517,6 +534,7 @@ pub(crate) fn expand_glob(pattern: &Path) -> Vec<PathBuf> {
 // ----------------------------------------------------------- commands -----
 
 /// This machine's user name, for hosts whose configuration names no `User`.
+#[cfg(not(target_os = "android"))]
 fn local_user() -> Option<String> {
     ["USER", "USERNAME", "LOGNAME"]
         .iter()
@@ -540,6 +558,7 @@ fn library(store: &Store) -> Result<Library, CommandError> {
 }
 
 /// What reading `~/.ssh/config` produced.
+#[cfg(not(target_os = "android"))]
 struct Loaded {
     config: ParsedConfig,
     path: PathBuf,
@@ -547,6 +566,7 @@ struct Loaded {
 }
 
 /// `Ok(None)`: there is no such file.
+#[cfg(not(target_os = "android"))]
 fn load_config(home: &Path) -> Result<Option<Loaded>, CommandError> {
     let path = home.join(".ssh").join("config");
     if !path.is_file() {
@@ -628,6 +648,7 @@ pub(crate) fn preview(
 }
 
 /// Lists what `~/.ssh/config` could contribute.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn ssh_config_preview(
     state: State<'_, AppState>,
@@ -642,6 +663,7 @@ pub async fn ssh_config_preview(
     .map_err(|error| CommandError::new(format!("the import could not be prepared: {error}")))?
 }
 
+#[cfg(not(target_os = "android"))]
 fn preview_blocking(
     store: &Store,
     home: Option<&Path>,
@@ -660,6 +682,7 @@ fn preview_blocking(
         });
     };
     let ctx = Context {
+        agent_available: true,
         home: Some(home),
         user,
         key_exists: &|path| path.is_file(),
@@ -677,6 +700,7 @@ fn preview_blocking(
 
 /// Imports the hosts named by `selection` (aliases from the preview), with
 /// the jump hosts they route through and the identities of their key files.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn ssh_config_import(
     state: State<'_, AppState>,
@@ -691,6 +715,7 @@ pub async fn ssh_config_import(
     .map_err(|error| CommandError::new(format!("the import failed: {error}")))?
 }
 
+#[cfg(not(target_os = "android"))]
 pub(crate) fn import_blocking(
     store: &Store,
     home: Option<&Path>,
@@ -707,11 +732,18 @@ pub(crate) fn import_blocking(
         ))
     })?;
     let ctx = Context {
+        agent_available: true,
         home: Some(home),
         user,
         key_exists: &|path| path.is_file(),
     };
-    let mut plan = plan(&loaded.config, selection, &library(store)?, &ctx);
+    apply_plan(
+        store,
+        plan(&loaded.config, selection, &library(store)?, &ctx),
+    )
+}
+
+fn apply_plan(store: &Store, mut plan: Plan) -> Result<SshConfigImportReport, CommandError> {
     let imported: Vec<ImportedHost> = plan
         .batch
         .hosts
@@ -743,7 +775,74 @@ pub(crate) fn import_blocking(
     })
 }
 
-#[cfg(test)]
+/// Android can only read the user-selected document. Device-specific SSH
+/// paths, Includes and an ambient agent are not available to the importer.
+#[cfg(any(test, target_os = "android"))]
+fn android_config(source: &str) -> Result<ParsedConfig, CommandError> {
+    if source.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(CommandError::new("The SSH config exceeds 1 MiB"));
+    }
+    Ok(ssh_config::parse(
+        "Selected SSH config",
+        source,
+        &mut ssh_config::NoIncludes,
+    ))
+}
+
+#[cfg(any(test, target_os = "android"))]
+fn android_context(user: &str) -> Context<'_> {
+    Context {
+        agent_available: false,
+        home: None,
+        user: Some(user.trim()).filter(|user| !user.is_empty()),
+        key_exists: &|_| false,
+    }
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub(crate) async fn ssh_config_preview_android(
+    state: State<'_, AppState>,
+    source: String,
+    username: String,
+) -> Result<SshConfigPreview, CommandError> {
+    let store = state.store.clone();
+    super::secrets::blocking(move || {
+        let config = android_config(&source)?;
+        let candidates = preview(&config, &library(&store)?, &android_context(&username));
+        Ok(SshConfigPreview {
+            found: true,
+            path: "Selected SSH config".to_string(),
+            candidates,
+            warnings: config.warnings,
+        })
+    })
+    .await
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub(crate) async fn ssh_config_import_android(
+    state: State<'_, AppState>,
+    source: String,
+    username: String,
+    selection: Vec<String>,
+) -> Result<SshConfigImportReport, CommandError> {
+    let store = state.store.clone();
+    super::secrets::blocking(move || {
+        let config = android_config(&source)?;
+        let plan = plan(
+            &config,
+            &selection,
+            &library(&store)?,
+            &android_context(&username),
+        );
+        apply_plan(&store, plan)
+    })
+    .await
+}
+
+#[cfg(all(test, not(target_os = "android")))]
 mod tests {
     use super::*;
 
@@ -753,6 +852,7 @@ mod tests {
         exists: &'a dyn Fn(&Path) -> bool,
     ) -> Context<'a> {
         Context {
+            agent_available: true,
             home: Some(home),
             user,
             key_exists: exists,
@@ -1018,6 +1118,7 @@ Host plain
             assert!(expand_key_path(raw, &ctx).is_err(), "{raw}");
         }
         let no_home = Context {
+            agent_available: true,
             home: None,
             user: None,
             key_exists: &yes,
@@ -1078,8 +1179,14 @@ Host plain
     // ------------------------------------------------------ file system --
 
     fn write(path: &Path, text: &str) {
-        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
-        std::fs::write(path, text).expect("write");
+        let Some(parent) = path.parent() else {
+            panic!("fixture path has no parent: {}", path.display());
+        };
+        if let Err(error) =
+            std::fs::create_dir_all(parent).and_then(|()| std::fs::write(path, text))
+        {
+            panic!("could not create fixture {}: {error}", path.display());
+        }
     }
 
     #[test]
@@ -1243,5 +1350,40 @@ Host plain
         let preview = preview_blocking(&store, Some(home.path()), Some("me")).expect("no error");
         assert!(!preview.found && preview.candidates.is_empty());
         assert!(preview.path.ends_with("config"));
+    }
+}
+
+#[cfg(test)]
+mod android_import_tests {
+    use super::*;
+
+    #[test]
+    fn a_selected_config_keeps_the_jump_route_without_local_key_paths() {
+        let source = "Host gateway
+ HostName gateway.example
+Host service
+ HostName service.example
+ ProxyJump gateway
+ IdentityFile ~/.ssh/id_ed25519
+";
+        let config = android_config(source).expect("selected config");
+        let plan = plan(
+            &config,
+            &["service".into()],
+            &Library::default(),
+            &android_context("deploy"),
+        );
+        assert_eq!(plan.batch.hosts.len(), 2);
+        assert!(plan.batch.identities.is_empty());
+        let gateway = &plan.batch.hosts[0];
+        let service = &plan.batch.hosts[1];
+        assert_eq!(service.jump_chain, vec![gateway.id]);
+        assert_eq!(service.username, "deploy");
+        assert_eq!(service.auth, AuthMethod::Password);
+        assert!(
+            plan.warnings
+                .iter()
+                .any(|warning| warning.contains("import the private key"))
+        );
     }
 }

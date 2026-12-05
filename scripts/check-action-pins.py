@@ -25,9 +25,12 @@ import urllib.request
 from pathlib import Path
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
-# `uses: owner/repo@<sha> # <tag>`; the tag is only a comment for the reader.
-USE = re.compile(r"uses:\s*([\w.-]+/[\w.-]+)@([0-9a-fA-F]{40})\s*(?:#\s*(\S+))?")
-UNPINNED = re.compile(r"uses:\s*(?![\w.-]+/[\w.-]+@)[^\s#]+")
+# Accept the block-style workflow keys used in this repository, including
+# quoted action references and optional comments after the value.
+USES_KEY = re.compile(r"""^\s*(?:-\s+)?(?:uses|'uses'|"uses")\s*:\s*""")
+USES_VALUE = re.compile(r"""(?:"([^"]+)"|'([^']+)'|([^"'\s#]+))\s*(?:#.*)?""")
+REMOTE = re.compile(r"([\w.-]+/[\w.-]+)(?:/[\w.-]+)*@([0-9a-fA-F]{40})", re.ASCII)
+LOCAL = re.compile(r"\./\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml")
 
 
 def request(url: str, token: str | None) -> dict:
@@ -55,20 +58,34 @@ def main() -> int:
     cache: dict[tuple[str, str], dict] = {}
     reported: set[tuple[str, str]] = set()
 
-    for workflow in sorted(WORKFLOWS.glob("*.yml")):
+    for workflow in sorted(WORKFLOWS.glob("*.y*ml")):
+        if workflow.suffix not in (".yml", ".yaml"):
+            continue
         for number, line in enumerate(workflow.read_text().splitlines(), start=1):
-            if not line.strip().startswith("- uses:") and "uses:" not in line:
+            key_match = USES_KEY.match(line)
+            if key_match is None:
+                continue
+            value_match = USES_VALUE.fullmatch(line[key_match.end():])
+            if value_match is None:
+                failures.append(f"{workflow.name}:{number}: invalid action reference: {line.strip()}")
+                continue
+            reference = next(value for value in value_match.groups() if value is not None)
+
+            # Local reusable workflows are part of the calling Git commit.
+            # Restrict the reference to a real workflow in this checkout;
+            # remote workflows and actions still require an explicit SHA.
+            if LOCAL.fullmatch(reference):
+                local = WORKFLOWS.parent.parent / reference
+                if not local.is_file() or local.is_symlink():
+                    failures.append(f"{workflow.name}:{number}: local workflow does not exist as a file: {reference}")
                 continue
 
-            match = USE.search(line)
+            match = REMOTE.fullmatch(reference)
             if match is None:
-                if UNPINNED.search(line):
-                    failures.append(
-                        f"{workflow.name}:{number}: the action is not pinned to a commit: {line.strip()}"
-                    )
+                failures.append(f"{workflow.name}:{number}: the action is not pinned to a commit: {reference}")
                 continue
 
-            repository, sha, tag = match.group(1), match.group(2), match.group(3)
+            repository, sha = match.group(1), match.group(2).lower()
             checked += 1
             key = (repository, sha)
             if key not in cache:
@@ -76,7 +93,7 @@ def main() -> int:
                     f"https://api.github.com/repos/{repository}/commits/{sha}", token
                 )
             commit = cache[key]
-            if "sha" in commit:
+            if commit.get("sha") == sha:
                 continue
             detail = commit.get("_message", "the commit does not exist")
             if commit.get("_error") in (403, 429) or "rate limit" in str(detail).lower():
@@ -84,7 +101,7 @@ def main() -> int:
                     reported.add(key)
                     warnings.append(f"{repository}@{sha[:12]}: {detail} (the check was skipped)")
             else:
-                failures.append(f"{workflow.name}:{number}: {repository}@{sha[:12]} ({tag}): {detail}")
+                failures.append(f"{workflow.name}:{number}: {repository}@{sha[:12]}: {detail}")
 
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)

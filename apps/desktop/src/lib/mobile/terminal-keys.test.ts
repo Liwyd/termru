@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { encodeTerminalKey, withModifiers } from './terminal-keys';
+import { encodeTerminalKey, noTerminalModifiers, withModifiers } from './terminal-keys';
 
 describe('Android terminal keys', () => {
-  const none = { ctrl: false, alt: false };
-  const both = { ctrl: true, alt: true };
+  const none = noTerminalModifiers;
+  const both = { ...none, ctrl: true, alt: true };
 
   it('encodes control and alt with printable IME input', () => {
     expect(withModifiers('c', both)).toBe('\x1b\x03');
@@ -19,5 +19,14 @@ describe('Android terminal keys', () => {
     expect(encodeTerminalKey('ArrowUp', none, true)).toBe('\x1bOA');
     expect(encodeTerminalKey('ArrowLeft', both, true)).toBe('\x1b[1;7D');
     expect(encodeTerminalKey('Tab', { ...none, alt: true }, false)).toBe('\x1b\t');
+  });
+  it('encodes Shift, Enter, and page navigation', () => {
+    const shift = { ...none, shift: true };
+    expect(withModifiers('a', shift)).toBe('A');
+    expect(withModifiers('2', shift)).toBe('@');
+    expect(encodeTerminalKey('Tab', shift, false)).toBe('\x1b[Z');
+    expect(encodeTerminalKey('Enter', none, false)).toBe('\r');
+    expect(encodeTerminalKey('ArrowRight', { ...both, shift: true }, true)).toBe('\x1b[1;8C');
+    expect(encodeTerminalKey('PageDown', shift, false)).toBe('\x1b[6;2~');
   });
 });

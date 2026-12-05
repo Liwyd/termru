@@ -93,7 +93,7 @@
 
 <div class="page" bind:this={page} data-sx-page>
   <div class="topbar">
-    <nav class="strip-nav" aria-label="Open sessions">
+    <nav class="strip-nav" data-dock-strip aria-label="Open sessions">
       <ul class="strip">
         {#each sessions.tabs as tab (tab.id)}
           <TabBar {tab} active={tab.id === sessions.activeId} />
@@ -200,8 +200,10 @@
 
   .strip-nav {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: 2px;
+    height: 100%;
     min-width: 0;
   }
 

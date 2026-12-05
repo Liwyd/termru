@@ -12,7 +12,7 @@
  * sandbox that refuses it) the address is copied instead.
  */
 
-import { openUrl } from '../ipc-backend';
+import { openUrl, writeClipboardText } from '../ipc-backend';
 
 /** The schemes a terminal link may open. */
 const OPENABLE_PROTOCOLS = new Set(['http:', 'https:']);
@@ -45,7 +45,7 @@ export type OpenResult = 'opened' | 'copied' | 'refused' | 'failed';
 /** Copies text to the clipboard; false when the browser refuses. */
 export async function copyText(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeClipboardText(text);
     return true;
   } catch {
     return false;

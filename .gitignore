@@ -52,3 +52,7 @@ compose.override.yaml
 
 # Screenshots from scripts/screens.sh
 /screens/
+
+# Python helper caches
+__pycache__/
+*.pyc

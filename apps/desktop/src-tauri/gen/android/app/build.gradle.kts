@@ -13,6 +13,7 @@ val tauriProperties = Properties().apply {
         propFile.inputStream().use { load(it) }
     }
 }
+val releaseKeystorePath = System.getenv("TERMRU_ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
 
 android {
     compileSdk = 37
@@ -26,6 +27,14 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        create("release") {
+            releaseKeystorePath?.let { storeFile = file(it) }
+            storePassword = System.getenv("TERMRU_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("TERMRU_ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("TERMRU_ANDROID_KEY_PASSWORD")
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -42,6 +51,9 @@ android {
             }
         }
         getByName("release") {
+            if (releaseKeystorePath != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                enable = true
             }

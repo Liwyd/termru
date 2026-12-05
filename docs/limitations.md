@@ -49,16 +49,18 @@ security-relevant part of this list is also tracked in the
 
 ## Product
 
-* **The second window can only show a moved tab.** There is no per-window
-  tab bar: a window that was opened to take over a session has exactly that
-  session, and no tabs of its own.
-* **Docking is within one window.** Drag or use the Dock dialog to move an
-  existing pane or tab branch beside another pane. A stacked layout offers
-  above and below. Use Detach to send a connected tab to another OS window.
-* **Android is a foreground SSH client.** Local terminal, SFTP, cloud sync,
-  desktop window controls and SSH-agent integration are outside this
-  version. Android may suspend or end the process after the app leaves the
-  foreground. See the [Android guide](android.md).
+* **Docking across windows replays bounded output.** Same-window moves keep
+  the xterm instance. A cross-window move attaches to the running session
+  and reconstructs terminal output from the backend replay buffer; history
+  older than that bound does not follow. Detached window layouts are
+  temporary. A stacked layout offers above and below. See
+  [ADR 0016](architecture/0016-cross-window-docking.md).
+* **Android sessions run in the foreground.** Android may suspend or end
+  sessions when the app leaves the foreground. The local shell runs inside
+  Termru's Android sandbox, and panes are shown one at a time. Detached OS
+  windows and system SSH agent integration are desktop features. SFTP uses
+  Android's document picker and requires temporary free space in the app's
+  private cache. See the [Android guide](android.md).
 * **Restored tabs are placeholders.** After a restart the layout comes back
   (the tabs, the order and the pane tree), but the sessions do not: the
   user reconnects (a local pane opens a fresh shell). A remote shell can not
@@ -272,3 +274,13 @@ See [ADR 0008](architecture/0008-authentication.md).
   path yet).
 * **The revision counter is per user.** Deleting an account and creating a
   new one with the same name starts at 1 again.
+
+## Update installation
+
+The first updater-enabled release must be installed manually. Debug Android
+and release Android are separate app identities. Updates need GitHub access
+and the matching package/signing identity. Windows/AppImage restart ends
+live connections after saving the main tab layout; detached sessions must
+be brought back first. Android and Linux package-manager formats use their
+system installer, so download verification is distinct from completed
+installation. Native installer walkthroughs remain open in TODO.md.

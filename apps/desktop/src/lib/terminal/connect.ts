@@ -19,11 +19,12 @@ import { decodeBase64 } from './codec';
 import { fitTerminal, terminalSize, whenFontsReady } from './create';
 import type { TerminalHandle } from './registry';
 import { clearWriteQueue, writeToSession } from './write-queue';
+import { takeDockChannel } from '../window-docking';
 
 /** Sends what the user typed to the session of a pane. */
 export function sendInput(paneId: string, data: string): void {
   const sessionId = sessions.paneById(paneId)?.sessionId;
-  if (!sessionId) return;
+  if (!sessionId || sessions.isDockMovingPane(paneId)) return;
   // Not a bare `session_write` per keystroke: concurrent invokes may be
   // delivered out of order, and a full input queue must not drop input.
   writeToSession(sessionId, data);
@@ -73,9 +74,8 @@ export async function startConnection(
   // The previous attempt's channel must not update the pane any more.
   if (handle.channel) handle.channel.onmessage = () => {};
 
-  const channel = new Channel<SessionUpdate>();
   const paneId = pane.id;
-  channel.onmessage = (update) => {
+  const onUpdate = (update: SessionUpdate) => {
     // A stale channel or a removed pane is ignored.
     if (handle.disposed || handle.channel !== channel) return;
     if (update.kind === 'data') {
@@ -85,7 +85,14 @@ export async function startConnection(
     const stored = sessions.paneById(paneId);
     if (stored) sessions.applyUpdate(stored, update);
   };
+  const prepared = takeDockChannel(paneId, onUpdate);
+  const channel = prepared ?? new Channel<SessionUpdate>();
+  channel.onmessage = onUpdate;
   handle.channel = channel;
+
+  // An acknowledged window move already subscribed to this running session.
+  // Keep its channel and let the usual terminal fit send the new geometry.
+  if (prepared && pane.attachTo) pane.sessionId = pane.attachTo;
 
   /** True while this attempt is still the one the pane wants. */
   const current = (): boolean =>
@@ -102,7 +109,10 @@ export async function startConnection(
   const geometry = terminalSize(handle);
 
   try {
-    const opened = await openOrAttach(pane, handle, channel, geometry);
+    const opened =
+      prepared && pane.sessionId
+        ? { sessionId: pane.sessionId, created: false }
+        : await openOrAttach(pane, handle, channel, geometry);
     if (!current()) {
       // Superseded (or the pane was removed): drop the session we started.
       if (opened.created) void api.sessionClose(opened.sessionId).catch(() => {});

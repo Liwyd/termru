@@ -2,7 +2,12 @@
   import { onMount, untrack } from 'svelte';
   import { matchBinding } from '../keybindings';
   import TerminalKeys from '../mobile/TerminalKeys.svelte';
-  import { encodeTerminalKey, withModifiers, type TerminalKey } from '../mobile/terminal-keys';
+  import {
+    encodeTerminalKey,
+    noTerminalModifiers,
+    withModifiers,
+    type TerminalKey,
+  } from '../mobile/terminal-keys';
   import { prefs } from '../stores/prefs.svelte';
   import { sessions } from '../stores/sessions.svelte';
   import { terminalUi } from '../stores/terminal-ui.svelte';
@@ -46,11 +51,11 @@
 
   // These variables live with the xterm callback as long as the pane's
   // registry entry does. Mobile keeps terminal components mounted across tabs.
-  let modifiers = $state({ ctrl: false, alt: false });
+  let modifiers = $state({ ...noTerminalModifiers });
   function sendKey(key: TerminalKey): void {
     if (!handle) return;
     const bytes = encodeTerminalKey(key, modifiers, handle.term.modes.applicationCursorKeysMode);
-    modifiers = { ctrl: false, alt: false };
+    modifiers = { ...noTerminalModifiers };
     sendInput(pane.id, bytes);
     handle.term.focus();
   }
@@ -74,9 +79,9 @@
       existing ??
       createTerminal(paneId, host, appearanceFromPrefs(), {
         onData: (data) => {
-          if (mobile && (modifiers.ctrl || modifiers.alt)) {
+          if (mobile && (modifiers.ctrl || modifiers.alt || modifiers.shift)) {
             data = withModifiers(data, modifiers);
-            modifiers = { ctrl: false, alt: false };
+            modifiers = { ...noTerminalModifiers };
           }
           sendInput(paneId, data);
         },
@@ -152,7 +157,7 @@
 
   $effect(() => {
     void pane.generation;
-    if (mobile) modifiers = { ctrl: false, alt: false };
+    if (mobile) modifiers = { ...noTerminalModifiers };
   });
 
   // Appearance changes (font, theme, scrollback, cursor) apply to the live

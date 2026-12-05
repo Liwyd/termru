@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# Tauri loads the Android bridges and their commands through reflection.
+-keep class com.liwyd.termru.UpdatePlugin { *; }
+-keep class com.liwyd.termru.DocumentsPlugin { *; }

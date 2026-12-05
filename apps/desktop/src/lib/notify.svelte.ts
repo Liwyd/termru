@@ -392,7 +392,7 @@ const COPY: Record<NoticeKey, Copy> = {
   'clipboard.read-failed': {
     kind: 'error',
     title: 'Could not read the clipboard',
-    description: () => 'Termru did not get any text from it',
+    description: () => 'Clipboard access failed. Focus Termru and try copying the text again.',
   },
   'ssh.command-copied': {
     kind: 'success',

@@ -16,6 +16,7 @@ import {
 } from '../test-support/tauri-core-mock';
 import { resetXtermMock, terminals } from '../test-support/xterm-mock';
 import type { Host, SessionInfo, SessionUpdate, WorkspaceDoc } from '../types';
+import { stageDockChannel } from '../window-docking';
 import { appearanceFromPrefs } from './appearance';
 import { sendInput, startConnection } from './connect';
 import { createTerminal } from './create';
@@ -226,6 +227,30 @@ describe('a restored pane', () => {
 });
 
 describe('a view for a session of another window', () => {
+  it('adopts the staged docking channel and sees its replay exactly once', async () => {
+    const tab = sessions.attachTab('moved-session', host());
+    const pane = sessions.activePaneOf(tab);
+    if (!pane) throw new Error('no pane');
+    const staged = stageDockChannel(pane.id);
+    staged.channel.onmessage({ kind: 'data', base64: btoa('replay') });
+    staged.channel.onmessage({ kind: 'status', status: { state: 'ready' } });
+
+    const handle = terminalFor(pane);
+    await startConnection(pane, handle, pane.generation);
+    staged.channel.onmessage({ kind: 'data', base64: btoa('live') });
+
+    expect(handle.channel).toBe(staged.channel);
+    expect(terminals[0].writes.map((bytes) => new TextDecoder().decode(bytes))).toEqual([
+      'replay',
+      'live',
+    ]);
+    expect(pane.sessionId).toBe('moved-session');
+    expect(pane.status.state).toBe('ready');
+    expect(callsOf('session_attach')).toHaveLength(0);
+    expect(callsOf('session_open')).toHaveLength(0);
+    expect(callsOf('session_close')).toHaveLength(0);
+  });
+
   it('attaches to it and never closes it', async () => {
     const web = host();
     const tab = sessions.attachTab('moved-session', web);

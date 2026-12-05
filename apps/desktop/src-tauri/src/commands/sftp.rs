@@ -6,15 +6,19 @@
 //! the window. Failures carry a stable `code` next to the message
 //! (`CommandError::code`): `exists` is a question for the user, not an error.
 
+#[cfg(not(target_os = "android"))]
 use std::path::PathBuf;
 
 use serde::Serialize;
 use tauri::State;
+#[cfg(not(target_os = "android"))]
 use tauri::ipc::Channel;
 use termru_ssh::{Listing, SftpEntry};
 
 use crate::app_error::CommandError;
-use crate::state::{AppState, Direction, TransferRequest, TransferUpdate};
+use crate::state::AppState;
+#[cfg(not(target_os = "android"))]
+use crate::state::{Direction, TransferRequest, TransferUpdate};
 
 /// What `sftp_delete` removed.
 #[derive(Debug, Clone, Serialize)]
@@ -118,6 +122,7 @@ pub async fn sftp_delete(
 /// Starts uploading a local file. Returns the transfer id at once; progress
 /// and the end come on `channel`. A target that exists is `code: "exists"`
 /// unless `overwrite`.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn sftp_upload(
     state: State<'_, AppState>,
@@ -145,6 +150,7 @@ pub async fn sftp_upload(
 
 /// Starts downloading a remote file to `local_path`. An existing local file
 /// is replaced only with `overwrite` (the save dialog already asked).
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn sftp_download(
     state: State<'_, AppState>,

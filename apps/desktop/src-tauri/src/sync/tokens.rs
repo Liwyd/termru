@@ -3,7 +3,10 @@
 //! The tokens are credentials: they live in the OS credential store, never in
 //! the local database, never in the sync payload and never in a log.
 
+#[cfg(not(target_os = "android"))]
 use keyring::{Entry, Error as KeyringError};
+#[cfg(target_os = "android")]
+use keyring_core::{Entry, Error as KeyringError};
 
 use crate::app_error::CommandError;
 use crate::secrets::SERVICE;

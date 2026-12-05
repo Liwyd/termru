@@ -330,3 +330,134 @@ describe('input that waits for a session', () => {
     expect(callsOf('session_write')).toHaveLength(writes);
   });
 });
+
+describe('preserving the terminal while docking across layouts', () => {
+  function readyLocalBranch(store: SessionStore): { tab: Tab; first: Pane; second: Pane } {
+    const tab = store.openLocal();
+    const first = paneOf(store, tab);
+    const created = store.splitActive('rows');
+    const second = paneOf(store, tab);
+    expect(second.id).toBe(created?.id);
+    first.sessionId = 'first-shell';
+    second.sessionId = 'second-shell';
+    store.applyStatus(first, { state: 'ready' });
+    store.applyStatus(second, { state: 'ready' });
+    return { tab, first, second };
+  }
+
+  it('extracts a split pane into a new tab with the same pane and session', () => {
+    const store = new SessionStore();
+    const { tab, first, second } = readyLocalBranch(store);
+    const generation = second.generation;
+
+    expect(store.extractPane({ tabId: tab.id, paneId: second.id })).toBe(true);
+
+    expect(store.tabs.map((entry) => entry.root)).toEqual([
+      { kind: 'leaf', pane: first.id },
+      { kind: 'leaf', pane: second.id },
+    ]);
+    expect(store.activePane).toBe(second);
+    expect(store.activePane?.sessionId).toBe('second-shell');
+    expect(store.activePane?.generation).toBe(generation);
+    expect(callsOf('session_detach')).toHaveLength(0);
+    expect(callsOf('session_close')).toHaveLength(0);
+  });
+
+  it('uses an acknowledged window handoff for the ready pane of a mixed tab', async () => {
+    vi.stubGlobal('__TAURI_INTERNALS__', { metadata: { currentWebview: { label: 'main' } } });
+    try {
+      const store = new SessionStore();
+      const { tab, first, second } = readyLocalBranch(store);
+      store.applyStatus(second, { state: 'failed', category: 'network', message: 'stopped' });
+      answers.set('window_dock_route', true);
+      answers.set('window_dock_result', 'committed');
+
+      await store.moveToNewWindow(tab);
+
+      const opened = callsOf('window_dock_route');
+      expect(opened).toHaveLength(1);
+      expect(opened[0].args?.branch).toMatchObject({
+        panes: [{ pane_id: first.id, session_id: 'first-shell' }],
+      });
+      expect(store.tabs[0].panes.map((pane) => pane.id)).toEqual([second.id]);
+      expect(callsOf('window_open_session')).toHaveLength(0);
+      expect(callsOf('session_close')).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('holds a source branch during a move and leaves it unchanged on cancellation', async () => {
+    const store = new SessionStore();
+    const { tab, first } = readyLocalBranch(store);
+    const move = store.holdWindowDock({ tabId: tab.id });
+    expect(move).not.toBeNull();
+
+    await store.close(tab);
+    expect(store.splitActive('columns')).toBeNull();
+    expect(store.isDockMovingPane(first.id)).toBe(true);
+    move?.finish(false);
+
+    expect(store.tabs[0].panes).toHaveLength(2);
+    expect(store.paneById(first.id)?.sessionId).toBe('first-shell');
+    expect(store.isDockMovingPane(first.id)).toBe(false);
+    expect(callsOf('session_close')).toHaveLength(0);
+  });
+
+  it('attaches the whole split before committing and preserves the source focus and ratio', async () => {
+    const source = new SessionStore();
+    const { tab, first, second } = readyLocalBranch(source);
+    const origin = source.tabs[0];
+    if (origin.root.kind !== 'split') throw new Error('missing split');
+    source.resizeSplit(tab, origin.root.id, 0.35);
+    const move = source.holdWindowDock({ tabId: tab.id });
+    answers.set('window_dock_claim', move?.branch);
+
+    const receiver = new SessionStore();
+    const target = paneOf(receiver, receiver.openLocal());
+    answers.set('window_dock_commit', () => {
+      expect(callsOf('window_dock_attach').map((call) => call.args?.id)).toEqual([
+        'first-shell',
+        'second-shell',
+      ]);
+      expect(receiver.tabs[0].panes).toHaveLength(1);
+    });
+
+    const moved = await receiver.receiveWindowDock('token', {
+      kind: 'pane',
+      id: target.id,
+      edge: 'right',
+    });
+    move?.finish(moved !== null);
+
+    expect(moved).toEqual([first.id, second.id]);
+    expect(receiver.activePane?.id).toBe(second.id);
+    expect(receiver.active?.root).toMatchObject({
+      kind: 'split',
+      direction: 'columns',
+      first: { kind: 'leaf', pane: target.id },
+      second: { kind: 'split', direction: 'rows', ratio: 0.35 },
+    });
+    expect(source.tabs).toHaveLength(0);
+    expect(callsOf('session_close')).toHaveLength(0);
+    expect(callsOf('session_detach')).toHaveLength(0);
+  });
+
+  it('rolls back staged channels when a destination attachment fails', async () => {
+    const source = new SessionStore();
+    const { tab } = readyLocalBranch(source);
+    const move = source.holdWindowDock({ tabId: tab.id });
+    answers.set('window_dock_claim', move?.branch);
+    failures.set('window_dock_attach', 'failed to attach');
+    const receiver = new SessionStore();
+
+    expect(await receiver.receiveWindowDock('token', { kind: 'strip' })).toBeNull();
+    move?.finish(false);
+
+    expect(callsOf('window_dock_cancel')).toHaveLength(1);
+    expect(callsOf('window_dock_commit')).toHaveLength(0);
+    expect(callsOf('session_close')).toHaveLength(0);
+    expect(source.tabs[0].panes).toHaveLength(2);
+    expect(receiver.tabs).toHaveLength(0);
+  });
+});
