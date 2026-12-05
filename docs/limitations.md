@@ -55,10 +55,19 @@ security-relevant part of this list is also tracked in the
   older than that bound does not follow. Detached window layouts are
   temporary. A stacked layout offers above and below. See
   [ADR 0016](architecture/0016-cross-window-docking.md).
-* **Wayland: no drop onto another Termru window yet.** A terminal released
-  outside its window opens a window of its own; placing it on the tab strip or
-  a pane of another window needs the pointer position, which Wayland keeps
-  private. Moves inside a window work the same on every platform
+* **Wayland: dragging between windows is the system's own drag.** Wayland
+  keeps the pointer position private, so a terminal dragged out of its window
+  becomes a GTK drag between Termru's webviews: the windows under it show the
+  landing zones, a release on one docks the terminal there, and a release over
+  nothing (the desktop, another application) opens a window of its own. It
+  needs the compositor to start the drag, so it is a drag you hold: it cannot
+  be started from the keyboard (use **Move to new window**), and if the system
+  refuses it a release outside opens a window of its own. If it misbehaves, the
+  steps are logged with the target `termru::dock` in `logs/termru.log` of the
+  data directory (`~/.local/share/com.liwyd.termru/logs/`); with `RUST_LOG` set,
+  use `RUST_LOG=info,termru::dock=debug`
+  ([ADR 0020](architecture/0020-wayland-gtk-docking.md)). Moves inside a window
+  work the same on every platform
   ([ADR 0019](architecture/0019-pointer-docking.md)).
 * **Android sessions run in the foreground.** Android may suspend or end
   sessions when the app leaves the foreground. The local shell runs inside

@@ -4,7 +4,12 @@
   import { dockTargets, moveToNewTab, paneSource } from '../dock-entries';
   import { listen } from '../ipc-backend';
   import { notify } from '../notify.svelte';
-  import { beginOutsideTransfer, type OutsideTransfer } from '../outside-transfer';
+  import {
+    beginOutsideTransfer,
+    moveToNewWindow,
+    type NativeOutcome,
+    type OutsideTransfer,
+  } from '../outside-transfer';
   import { presence } from '../presence.svelte';
   import { dockUi } from '../stores/dock-ui.svelte';
   import { errorMessage } from '../stores/hosts.svelte';
@@ -15,6 +20,12 @@
     cancelDock,
     dockTransport,
     isDockToken,
+    NATIVE_CANCEL,
+    NATIVE_DROP,
+    NATIVE_DROPPED,
+    NATIVE_LEAVE,
+    NATIVE_OVER,
+    NATIVE_RELEASE,
     POINTER_CLEAR,
     POINTER_DROP,
     POINTER_PREVIEW,
@@ -24,6 +35,8 @@
     type DockDestination,
     type DockPointer,
     type DockTransport,
+    type NativeDockPoint,
+    type NativeDockToken,
   } from '../window-docking';
   import SessionDialog from './SessionDialog.svelte';
 
@@ -48,6 +61,14 @@
    * (native transport). Escape and a window blur cancel; the layout changes
    * only on release. The keyboard has the same moves in the Move… dialog
    * (`dock-entries.ts`), opened from a menu.
+   *
+   * On the native transport (Wayland) the drag that left the window becomes a
+   * system drag (GTK, ADR 0020) and the page gets no more pointer events: that
+   * is not a cancel. The host then tells every window where the drag is: the
+   * windows under it show the same preview from `window-dock-native-over`, and
+   * a drop is taken from `window-dock-native-drop`. The window the drag began
+   * in hears how it ended. Coming back over it, the drag is shown and dropped
+   * from the same events.
    */
   let { scope, stacked }: { scope: HTMLElement | undefined; stacked: boolean } = $props();
 
@@ -108,6 +129,8 @@
   let suppressClick = false;
   let transport: DockTransport | null = null;
   let remoteSource: string | null = null;
+  /** The drag of this window, when a system drag that began here is over it again. */
+  let remoteCurrent: Drag | null = null;
   let remoteFrame = 0;
   let remotePosition = { x: 0, y: 0 };
   let hintSent = false;
@@ -176,6 +199,9 @@
   }
 
   function start(event: PointerEvent): void {
+    // A press while a system drag is believed to go on: the system does not
+    // give presses to the page during a drag, so that drag is over.
+    if (drag?.outside?.native) stop();
     if (event.button !== 0 || event.isPrimary === false || drag || dockUi.choosing) return;
     suppressClick = false;
     const handle = fromPage(event, '[data-pane-drag], [data-tab-drag]');
@@ -364,11 +390,26 @@
     if (transport !== 'native') return;
     const outside = outsideWindow(position.x, position.y);
     if (outside && !current.outside) {
-      current.outside = beginOutsideTransfer(current.source);
-    } else if (!outside && current.outside) {
+      current.outside = beginOutsideTransfer(current.source, {
+        title: current.label,
+        started: () => {
+          if (drag === current) nativeStarted(current);
+        },
+        ended: () => {
+          if (drag === current) stop();
+        },
+      });
+    } else if (!outside && current.outside && !current.outside.native) {
       current.outside.cancel();
       current.outside = null;
     }
+  }
+
+  /** The system draws the chip and owns the pointer from here: the page lets go of it. */
+  function nativeStarted(current: Drag): void {
+    ghost = null;
+    if (scope?.hasPointerCapture?.(current.pointerId))
+      scope.releasePointerCapture(current.pointerId);
   }
 
   function placeChip(): void {
@@ -395,6 +436,7 @@
   function move(event: PointerEvent): void {
     const current = drag;
     if (!current || event.pointerId !== current.pointerId) return;
+    if (current.outside?.native) return;
     if (!sourceExists(current.source)) {
       stop();
       return;
@@ -588,26 +630,28 @@
   function finish(event: PointerEvent): void {
     const current = drag;
     if (!current || event.pointerId !== current.pointerId) return;
+    // The system drag has the pointer; the host says how it ends.
+    if (current.outside?.native) return;
     if (!current.started) {
       stop(false);
       return;
     }
     const final = dropAt(event.clientX, event.clientY, current);
     const released = event.pointerType !== 'touch' && outsideWindow(event.clientX, event.clientY);
+    const tearOff = !final && released && transport === 'native';
     // A release outside belongs to the transfer; `stop` must not cancel it.
-    const transfer =
-      !final && released && transport === 'native'
-        ? (current.outside ?? beginOutsideTransfer(current.source))
-        : null;
-    if (transfer) current.outside = null;
+    // Without one (the pointer was never seen outside) the terminal is torn off.
+    const transfer = tearOff ? current.outside : null;
+    if (tearOff) current.outside = null;
     stop(final?.kind !== 'pane');
     if (final) commitLocal(current, final);
-    else if (transfer) void transfer.release();
+    else if (tearOff) void (transfer ? transfer.release() : moveToNewWindow(current.source));
     else if (released && transport === 'pointer') void finishPointerDrop(current.source);
   }
 
+  /** A cancelled pointer while the system takes the drag over is not a cancel of the drag. */
   function cancel(event: PointerEvent): void {
-    if (drag?.pointerId === event.pointerId) stop();
+    if (drag?.pointerId === event.pointerId && !drag.outside?.active) stop();
   }
 
   function lostCapture(event: PointerEvent): void {
@@ -622,14 +666,25 @@
     }
   }
 
-  /** A drag from another window: the preview and the drop, with no chip of ours. */
-  function queueRemotePreview(x: number, y: number, source: string): void {
+  /**
+   * A drag from another window: the preview and the drop, with no chip of
+   * ours. `current` is the drag of this window when the system drag that began
+   * here is over it again: the zones are the ones of an in-window drag.
+   */
+  function queueRemotePreview(
+    x: number,
+    y: number,
+    source: string,
+    current: Drag | null = null,
+  ): void {
     remotePosition = { x, y };
     remoteSource = source;
+    remoteCurrent = current;
     if (remoteFrame) cancelAnimationFrame(remoteFrame);
     remoteFrame = requestAnimationFrame(() => {
       remoteFrame = 0;
-      setZone(dropAt(remotePosition.x, remotePosition.y, null));
+      if (remoteCurrent && drag !== remoteCurrent) return;
+      setZone(dropAt(remotePosition.x, remotePosition.y, remoteCurrent));
     });
   }
 
@@ -638,8 +693,50 @@
     if (remoteFrame) cancelAnimationFrame(remoteFrame);
     remoteFrame = 0;
     remoteSource = null;
-    if (!drag) setZone(null);
+    remoteCurrent = null;
+    // The pointer of a drag of this window owns the preview, unless the system has it.
+    if (!drag || drag.outside?.native) setZone(null);
     clearHover();
+  }
+
+  /** The system drag of this window, when it is the one `token` names. */
+  function ownTransfer(token: string): { current: Drag; outside: OutsideTransfer } | null {
+    const current = drag;
+    const outside = current?.outside;
+    return current && outside?.active && outside.token === token ? { current, outside } : null;
+  }
+
+  function nativeOver({ token, x, y }: NativeDockPoint): void {
+    if (!isDockToken(token)) return;
+    const own = ownTransfer(token);
+    if (own) queueRemotePreview(x, y, token, own.current);
+    else if (!drag && !dockUi.choosing) queueRemotePreview(x, y, token);
+  }
+
+  function nativeDrop({ token, x, y }: NativeDockPoint): void {
+    if (!isDockToken(token)) return;
+    clearRemote(token);
+    const own = ownTransfer(token);
+    if (own) void dropOnSource(own.current, own.outside, x, y);
+    else void acceptRemote(token, dockUi.choosing ? null : dropAt(x, y, null));
+  }
+
+  /** The system drag that began here was dropped here: a move inside the window, or nothing. */
+  async function dropOnSource(
+    current: Drag,
+    outside: OutsideTransfer,
+    x: number,
+    y: number,
+  ): Promise<void> {
+    const final = dropAt(x, y, current);
+    if (!(await outside.dropHere()) || drag !== current) return;
+    stop(final?.kind !== 'pane');
+    if (final) commitLocal(current, final);
+  }
+
+  function nativeEnd(outcome: NativeOutcome, { token }: NativeDockToken): void {
+    const outside = drag?.outside;
+    if (isDockToken(token) && outside?.token === token) void outside.settle(outcome);
   }
 
   async function acceptRemote(token: string, final: Zone | null): Promise<void> {
@@ -685,11 +782,27 @@
     void dockTransport().then((value) => {
       if (disposed) return;
       transport = value;
-      if (value !== 'pointer') return;
       const subscribe = (cancel: Promise<() => void>) =>
         void cancel
           .then((unlisten) => (disposed ? unlisten() : stops.push(unlisten)))
           .catch(() => {});
+      if (value === 'native') {
+        subscribe(listen<NativeDockPoint>(NATIVE_OVER, ({ payload }) => nativeOver(payload)));
+        subscribe(
+          listen<NativeDockToken>(NATIVE_LEAVE, ({ payload }) => clearRemote(payload.token)),
+        );
+        subscribe(listen<NativeDockPoint>(NATIVE_DROP, ({ payload }) => nativeDrop(payload)));
+        subscribe(
+          listen<NativeDockToken>(NATIVE_RELEASE, ({ payload }) => nativeEnd('release', payload)),
+        );
+        subscribe(
+          listen<NativeDockToken>(NATIVE_CANCEL, ({ payload }) => nativeEnd('cancel', payload)),
+        );
+        subscribe(
+          listen<NativeDockToken>(NATIVE_DROPPED, ({ payload }) => nativeEnd('dropped', payload)),
+        );
+      }
+      if (value !== 'pointer') return;
       subscribe(
         listen<DockPointer>(POINTER_PREVIEW, ({ payload }) => {
           if (!drag && !dockUi.choosing) queueRemotePreview(payload.x, payload.y, payload.source);
@@ -729,7 +842,10 @@
   onpointermove={move}
   onpointerup={finish}
   onpointercancel={cancel}
-  onblur={() => stop()}
+  onblur={() => {
+    // Handing the drag to the system takes the focus from the page.
+    if (!drag?.outside?.active) stop();
+  }}
 />
 
 {#if preview.mounted && previewZone}

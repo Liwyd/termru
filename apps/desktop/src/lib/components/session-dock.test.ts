@@ -24,17 +24,60 @@ import { click, newTarget, press, stubBrowserApis, type } from '../test-support/
 import { answers, callsOf, resetTauriMock } from '../test-support/tauri-core-mock';
 import { resetXtermMock, terminals } from '../test-support/xterm-mock';
 import type { Host, SessionStatus } from '../types';
-import type { DockTransport } from '../window-docking';
+import {
+  NATIVE_CANCEL,
+  NATIVE_DROP,
+  NATIVE_DROPPED,
+  NATIVE_LEAVE,
+  NATIVE_OVER,
+  NATIVE_RELEASE,
+  type DockTransport,
+} from '../window-docking';
+import type { OutsideHooks } from '../outside-transfer';
 
-const seam = vi.hoisted(() => ({
-  transport: null as DockTransport | null,
-  release: vi.fn(async () => {}),
-  cancel: vi.fn(),
-  begin: vi.fn(),
-}));
+/**
+ * The transfer of the seam, and the events of the host. The transfer's own work
+ * is in `outside-transfer.test.ts`; here it is a recording fake that the tests
+ * move from phase to phase.
+ */
+const seam = vi.hoisted(() => {
+  const token = '7d1b4f2a-93c0-4b5e-8a61-0c2f5d9e1a37';
+  const state = {
+    transport: null as DockTransport | null,
+    token,
+    hooks: null as OutsideHooks | null,
+    active: true,
+    native: false,
+    events: new Map<string, ((event: { payload: unknown }) => void)[]>(),
+    begin: vi.fn(),
+    release: vi.fn(async () => {}),
+    cancel: vi.fn(),
+    settle: vi.fn(async (_outcome: string) => {
+      state.active = false;
+      state.native = false;
+      state.hooks?.ended();
+    }),
+    dropHere: vi.fn(async () => true),
+  };
+  return state;
+});
+
+/** The host tells this window something. */
+function emit(event: string, payload: unknown): void {
+  for (const handler of seam.events.get(event) ?? []) handler({ payload });
+}
 
 vi.mock('@tauri-apps/api/core', () => import('../test-support/tauri-core-mock'));
-vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (event: string, handler: (event: { payload: unknown }) => void) => {
+    seam.events.set(event, [...(seam.events.get(event) ?? []), handler]);
+    return () =>
+      seam.events.set(
+        event,
+        (seam.events.get(event) ?? []).filter((h) => h !== handler),
+      );
+  },
+}));
 vi.mock('@xterm/xterm', () => import('../test-support/xterm-mock'));
 vi.mock('@xterm/addon-fit', () => import('../test-support/xterm-mock'));
 vi.mock('@xterm/addon-webgl', () => import('../test-support/xterm-mock'));
@@ -46,9 +89,22 @@ vi.mock('../window-docking', async (original) => ({
 }));
 vi.mock('../outside-transfer', async (original) => ({
   ...(await original<typeof import('../outside-transfer')>()),
-  beginOutsideTransfer: (source: unknown) => {
-    seam.begin(source);
-    return { release: seam.release, cancel: seam.cancel };
+  beginOutsideTransfer: (source: unknown, hooks: OutsideHooks) => {
+    seam.begin(source, hooks);
+    seam.hooks = hooks;
+    return {
+      token: seam.token,
+      get active() {
+        return seam.active;
+      },
+      get native() {
+        return seam.native;
+      },
+      release: seam.release,
+      cancel: seam.cancel,
+      settle: seam.settle,
+      dropHere: seam.dropHere,
+    };
   },
 }));
 
@@ -97,9 +153,12 @@ beforeEach(() => {
   dockUi.reset();
   prefs.prefs = { ...defaultPrefs(), keybindings: {} };
   seam.transport = null;
-  seam.release.mockClear();
-  seam.cancel.mockClear();
-  seam.begin.mockClear();
+  seam.hooks = null;
+  seam.active = true;
+  seam.native = false;
+  seam.events.clear();
+  for (const fake of [seam.begin, seam.release, seam.cancel, seam.settle, seam.dropHere])
+    fake.mockClear();
   hit = null;
   Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => hit });
   target = newTarget();
@@ -685,7 +744,9 @@ describe('a drag that leaves the window', () => {
     await pickUp(tabElement(tab.id));
     pointer(window, 'pointermove', -20, 10);
     await vi.waitFor(() => expect(seam.begin).toHaveBeenCalledTimes(1));
-    expect(seam.begin).toHaveBeenCalledWith({ tabId: tab.id });
+    expect(seam.begin.mock.calls[0][0]).toEqual({ tabId: tab.id });
+    // The icon of the system drag is named like the chip.
+    expect(seam.hooks?.title).toBe('one');
     pointer(window, 'pointermove', -40, 12);
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(seam.begin).toHaveBeenCalledTimes(1);
@@ -710,15 +771,17 @@ describe('a drag that leaves the window', () => {
     expect(seam.cancel).not.toHaveBeenCalled();
   });
 
-  it('begins the transfer on release even if the last move was never drawn', async () => {
+  it('tears the terminal off on release even if the last move was never drawn', async () => {
     seam.transport = 'native';
+    const move = vi.spyOn(sessions, 'moveToNewWindow').mockResolvedValue();
     const { tab } = openTab('one');
     mountPage();
-    await Promise.resolve();
+    await reconnectAll();
     await pickUp(tabElement(tab.id));
     pointer(window, 'pointerup', -30, 10);
-    expect(seam.begin).toHaveBeenCalledTimes(1);
-    expect(seam.release).toHaveBeenCalledTimes(1);
+    // A system drag cannot start with the button already up.
+    expect(seam.begin).not.toHaveBeenCalled();
+    expect(move).toHaveBeenCalledExactlyOnceWith(tab);
   });
 
   it('cancels the transfer with Escape', async () => {
@@ -763,6 +826,304 @@ describe('a drag that leaves the window', () => {
     await vi.waitFor(() =>
       expect(callsOf('window_dock_route').map((call) => call.args?.action)).toContain('drop'),
     );
+  });
+});
+
+describe('the system drag between windows', () => {
+  const FOREIGN = 'c3b9e0d4-5a77-4c1f-9d28-6e41a0b7f5c2';
+
+  /** The windows' events are subscribed once the transport is known. */
+  async function mountNative(): Promise<void> {
+    seam.transport = 'native';
+    mountPage();
+    await vi.waitFor(() => expect(seam.events.get(NATIVE_OVER)).toHaveLength(1));
+  }
+
+  /** Picks `handle` up and takes it out of the window; the system has the drag. */
+  async function carryOut(handle: Element): Promise<void> {
+    await pickUp(handle);
+    pointer(window, 'pointermove', -20, 10);
+    await vi.waitFor(() => expect(seam.begin).toHaveBeenCalledTimes(1));
+    seam.native = true;
+    seam.hooks?.started();
+    await vi.waitFor(() => expect(ghost()).toBeNull());
+  }
+
+  describe('in the window under it', () => {
+    it('shows the preview where the drag is, gliding, and clears it when the drag leaves', async () => {
+      const { pane } = openTab('target');
+      await mountNative();
+      const section = layoutPane(pane.id);
+      hit = section;
+      emit(NATIVE_OVER, { token: FOREIGN, x: 110, y: 200 });
+      await vi.waitFor(() => expect(preview()?.classList.contains('shown')).toBe(true));
+      expect(previewBox()).toEqual({ x: 104, y: 104, width: 92, height: 192 });
+      // No chip of ours: the system draws it.
+      expect(ghost()).toBeNull();
+
+      const element = preview();
+      emit(NATIVE_OVER, { token: FOREIGN, x: 290, y: 200 });
+      await vi.waitFor(() => expect(previewBox().x).toBe(204));
+      expect(preview()).toBe(element);
+
+      emit(NATIVE_LEAVE, { token: FOREIGN });
+      await gone();
+    });
+
+    it('previews the end of the strip for a terminal that was not here', async () => {
+      openTab('a');
+      openTab('b');
+      await mountNative();
+      layoutStrip();
+      hit = strip();
+      emit(NATIVE_OVER, { token: FOREIGN, x: 60, y: 20 });
+      await vi.waitFor(() => expect(preview()?.classList.contains('marker')).toBe(true));
+      // A terminal from another window is added at the end of the strip.
+      expect(previewBox()).toEqual({ x: 199, y: 7, width: 3, height: 32 });
+    });
+
+    it('takes the drop on the pane under it: the terminal is received there', async () => {
+      const receive = vi.spyOn(sessions, 'receiveWindowDock').mockResolvedValue(['moved']);
+      const { pane } = openTab('target');
+      await mountNative();
+      hit = layoutPane(pane.id);
+      emit(NATIVE_OVER, { token: FOREIGN, x: 110, y: 200 });
+      await vi.waitFor(() => expect(preview()).not.toBeNull());
+      emit(NATIVE_LEAVE, { token: FOREIGN });
+      emit(NATIVE_DROP, { token: FOREIGN, x: 290, y: 200 });
+      await vi.waitFor(() =>
+        expect(receive).toHaveBeenCalledExactlyOnceWith(FOREIGN, {
+          kind: 'pane',
+          id: pane.id,
+          edge: 'right',
+        }),
+      );
+      await vi.waitFor(() => expect(said()).toBe('Pane moved here'));
+    });
+
+    it('takes the drop on the strip as a tab of this window', async () => {
+      const receive = vi.spyOn(sessions, 'receiveWindowDock').mockResolvedValue(['one', 'two']);
+      openTab('a');
+      await mountNative();
+      layoutStrip();
+      hit = strip();
+      emit(NATIVE_DROP, { token: FOREIGN, x: 60, y: 20 });
+      await vi.waitFor(() =>
+        expect(receive).toHaveBeenCalledExactlyOnceWith(FOREIGN, { kind: 'strip' }),
+      );
+      await vi.waitFor(() => expect(said()).toBe('Tab moved here'));
+    });
+
+    it('turns a drop away where nothing takes it', async () => {
+      const receive = vi.spyOn(sessions, 'receiveWindowDock').mockResolvedValue(['moved']);
+      openTab('target');
+      await mountNative();
+      hit = null;
+      emit(NATIVE_DROP, { token: FOREIGN, x: 5, y: 5 });
+      await vi.waitFor(() =>
+        expect(callsOf('window_dock_cancel')[0]?.args).toEqual({ token: FOREIGN }),
+      );
+      expect(receive).not.toHaveBeenCalled();
+    });
+
+    it('turns a drop away while the Move… dialog is open', async () => {
+      const receive = vi.spyOn(sessions, 'receiveWindowDock').mockResolvedValue(['moved']);
+      const { tab, pane } = openTab('target');
+      await mountNative();
+      dockUi.choosing = { tabId: tab.id };
+      flushSync();
+      hit = layoutPane(pane.id);
+      emit(NATIVE_DROP, { token: FOREIGN, x: 110, y: 200 });
+      await vi.waitFor(() => expect(callsOf('window_dock_cancel')).toHaveLength(1));
+      expect(receive).not.toHaveBeenCalled();
+    });
+
+    it('ignores what is not a token', async () => {
+      const receive = vi.spyOn(sessions, 'receiveWindowDock').mockResolvedValue(['moved']);
+      const { pane } = openTab('target');
+      await mountNative();
+      hit = layoutPane(pane.id);
+      emit(NATIVE_OVER, { token: 'nope', x: 110, y: 200 });
+      emit(NATIVE_DROP, { token: 'nope', x: 110, y: 200 });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(preview()).toBeNull();
+      expect(receive).not.toHaveBeenCalled();
+      expect(callsOf('window_dock_cancel')).toHaveLength(0);
+    });
+
+    it('does not listen on the pointer transport', async () => {
+      seam.transport = 'pointer';
+      openTab('target');
+      mountPage();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(seam.events.get(NATIVE_OVER)).toBeUndefined();
+    });
+  });
+
+  describe('in the window the drag began in', () => {
+    it('lets go of the pointer and takes the chip off when the system has the drag', async () => {
+      const { tab } = openTab('one');
+      await mountNative();
+      await carryOut(tabElement(tab.id));
+      // The drag goes on: the tab is still lifted until the host reports its end.
+      expect(dockUi.dragging).toEqual({ tabId: tab.id });
+      expect(document.documentElement.dataset.dockDrag).toBeDefined();
+    });
+
+    it.each(['pointercancel', 'lostpointercapture', 'blur'])(
+      'is not cancelled by %s while the system takes the drag over',
+      async (how) => {
+        const { tab } = openTab('one');
+        await mountNative();
+        await pickUp(tabElement(tab.id));
+        pointer(window, 'pointermove', -20, 10);
+        await vi.waitFor(() => expect(seam.begin).toHaveBeenCalledTimes(1));
+        // The drag is being started: the page may already have lost the pointer.
+        for (const phase of ['starting', 'native']) {
+          seam.native = phase === 'native';
+          if (how === 'blur') window.dispatchEvent(new Event('blur'));
+          else if (how === 'lostpointercapture') pointer(page(), how);
+          else pointer(window, how);
+          flushSync();
+          expect(dockUi.dragging).toEqual({ tabId: tab.id });
+          expect(seam.cancel).not.toHaveBeenCalled();
+        }
+      },
+    );
+
+    it('ignores the pointer events that are left over once the system has the drag', async () => {
+      const { tab } = openTab('one');
+      await mountNative();
+      await carryOut(tabElement(tab.id));
+      // Back inside, a stray move does not take the drag back; a stray release does not drop it.
+      pointer(window, 'pointermove', 60, 60);
+      pointer(window, 'pointerup', 5000, 10);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(seam.cancel).not.toHaveBeenCalled();
+      expect(seam.release).not.toHaveBeenCalled();
+      expect(dockUi.dragging).toEqual({ tabId: tab.id });
+    });
+
+    it.each([
+      ['release', NATIVE_RELEASE],
+      ['cancel', NATIVE_CANCEL],
+      ['dropped', NATIVE_DROPPED],
+    ] as const)('carries out what the host reports: %s', async (outcome, event) => {
+      const { tab } = openTab('one');
+      await mountNative();
+      await carryOut(tabElement(tab.id));
+      emit(event, { token: seam.token });
+      await vi.waitFor(() => expect(seam.settle).toHaveBeenCalledExactlyOnceWith(outcome));
+      // The page forgot its drag: the tab is no longer lifted.
+      expect(dockUi.dragging).toBeNull();
+      expect(document.documentElement.dataset.dockDrag).toBeUndefined();
+      expect(tabElement(tab.id).classList.contains('lifted')).toBe(false);
+    });
+
+    it('brings the tab it opened back to the first one when the drag is cancelled', async () => {
+      const { tab: source, pane } = openTab('source');
+      sessions.splitActive('rows');
+      const { tab: other } = openTab('target');
+      sessions.setActive(source.id);
+      await mountNative();
+      await pickUp(paneHeader(pane.id));
+      hit = tabElement(other.id);
+      pointer(window, 'pointermove', 250, 20);
+      await vi.waitFor(() => expect(sessions.activeId).toBe(other.id), { timeout: 4000 });
+      pointer(window, 'pointermove', -20, 10);
+      await vi.waitFor(() => expect(seam.begin).toHaveBeenCalledTimes(1));
+      seam.native = true;
+      seam.hooks?.started();
+      emit(NATIVE_CANCEL, { token: seam.token });
+      await vi.waitFor(() => expect(sessions.activeId).toBe(source.id));
+    });
+
+    it('ignores the report of a drag that is not its own', async () => {
+      const { tab } = openTab('one');
+      await mountNative();
+      await carryOut(tabElement(tab.id));
+      emit(NATIVE_RELEASE, { token: FOREIGN });
+      emit(NATIVE_CANCEL, { token: 'nope' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(seam.settle).not.toHaveBeenCalled();
+      expect(dockUi.dragging).toEqual({ tabId: tab.id });
+    });
+
+    it('shows the zones of the window where its own drag comes back, and drops it there', async () => {
+      const { tab, pane } = openTab('target');
+      const moved = sessions.splitActive('rows')!;
+      await mountNative();
+      const section = layoutPane(pane.id);
+      await carryOut(paneHeader(moved.id));
+      hit = section;
+      emit(NATIVE_OVER, { token: seam.token, x: 110, y: 200 });
+      await vi.waitFor(() => expect(preview()?.classList.contains('shown')).toBe(true));
+      expect(previewBox()).toEqual({ x: 104, y: 104, width: 92, height: 192 });
+
+      emit(NATIVE_LEAVE, { token: seam.token });
+      await gone();
+      emit(NATIVE_OVER, { token: seam.token, x: 110, y: 200 });
+      await vi.waitFor(() => expect(preview()?.classList.contains('shown')).toBe(true));
+      emit(NATIVE_DROP, { token: seam.token, x: 110, y: 200 });
+      await vi.waitFor(() => expect(seam.dropHere).toHaveBeenCalledTimes(1));
+      // A move inside the window, as with the pointer.
+      await vi.waitFor(() => expect(dockUi.dragging).toBeNull());
+      const root = tab.root;
+      expect(root.kind === 'split' && root.direction).toBe('columns');
+      expect(root.kind === 'split' ? root.first : null).toMatchObject({
+        kind: 'leaf',
+        pane: moved.id,
+      });
+      expect(said()).toBe('Pane moved');
+      // It was not received as a drop of another window.
+      expect(callsOf('window_dock_claim')).toHaveLength(0);
+    });
+
+    it('changes nothing when its own drag is dropped where nothing takes it', async () => {
+      const { tab } = openTab('only');
+      await mountNative();
+      const root = tab.root;
+      await carryOut(tabElement(tab.id));
+      hit = null;
+      emit(NATIVE_DROP, { token: seam.token, x: 5, y: 5 });
+      await vi.waitFor(() => expect(seam.dropHere).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(dockUi.dragging).toBeNull());
+      expect(tab.root).toBe(root);
+      expect(order()).toEqual([tab.id]);
+    });
+
+    it('gives the drag back when its own drop comes after it was ended', async () => {
+      const { tab } = openTab('one');
+      await mountNative();
+      await carryOut(tabElement(tab.id));
+      seam.dropHere.mockResolvedValueOnce(false);
+      hit = null;
+      emit(NATIVE_DROP, { token: seam.token, x: 5, y: 5 });
+      await vi.waitFor(() => expect(seam.dropHere).toHaveBeenCalledTimes(1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // The transfer said it was not holding the terminal: the page did not touch the layout.
+      expect(order()).toEqual([tab.id]);
+    });
+
+    it('ends the system drag when a press shows the page has the pointer again', async () => {
+      const { tab } = openTab('one');
+      openTab('two');
+      await mountNative();
+      await carryOut(tabElement(tab.id));
+      pointer(tabElement(tab.id), 'pointerdown', 20, 20);
+      expect(seam.cancel).toHaveBeenCalledTimes(1);
+      expect(dockUi.dragging).toBeNull();
+    });
+
+    it('ends the system drag when the page goes away', async () => {
+      const { tab } = openTab('one');
+      await mountNative();
+      await carryOut(tabElement(tab.id));
+      unmount(component!);
+      component = null;
+      expect(seam.cancel).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

@@ -1,8 +1,33 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionUpdate } from './types';
-import { discardDockChannel, stageDockChannel, takeDockChannel } from './window-docking';
+import { callsOf, resetTauriMock } from './test-support/tauri-core-mock';
+import {
+  abortNativeDock,
+  beginNativeDock,
+  discardDockChannel,
+  offerDock,
+  stageDockChannel,
+  takeDockChannel,
+  type DockBranch,
+} from './window-docking';
 
 vi.mock('@tauri-apps/api/core', () => import('./test-support/tauri-core-mock'));
+
+describe('the commands of the system drag', () => {
+  it('offer the branch, begin with the name on the icon, and abort by token', async () => {
+    resetTauriMock();
+    const branch = { tab: { id: 't' }, panes: [] } as unknown as DockBranch;
+    await offerDock('token-1', branch);
+    await beginNativeDock('token-1', 'web-1');
+    await abortNativeDock('token-1');
+    expect(callsOf('window_dock_offer')[0].args).toEqual({ token: 'token-1', branch });
+    expect(callsOf('window_dock_native_begin')[0].args).toEqual({
+      token: 'token-1',
+      title: 'web-1',
+    });
+    expect(callsOf('window_dock_native_abort')[0].args).toEqual({ token: 'token-1' });
+  });
+});
 
 describe('staging the terminal channel for a handoff', () => {
   it('refuses to commit after overflowing during attachment', () => {

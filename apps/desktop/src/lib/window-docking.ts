@@ -7,6 +7,19 @@ export const POINTER_PREVIEW = 'window-dock-pointer-preview';
 export const POINTER_CLEAR = 'window-dock-pointer-clear';
 export const POINTER_DROP = 'window-dock-pointer-drop';
 
+/**
+ * The system drag of the native transport (ADR 0020). A window under the drag
+ * hears `over`, `leave` and `drop`; the window it began in hears how it ended:
+ * `release` (over nothing of Termru), `cancel`, or `dropped` (another window
+ * took it).
+ */
+export const NATIVE_OVER = 'window-dock-native-over';
+export const NATIVE_LEAVE = 'window-dock-native-leave';
+export const NATIVE_DROP = 'window-dock-native-drop';
+export const NATIVE_DROPPED = 'window-dock-native-dropped';
+export const NATIVE_RELEASE = 'window-dock-native-release';
+export const NATIVE_CANCEL = 'window-dock-native-cancel';
+
 export type DockTransport = 'pointer' | 'native';
 export type DockResult = 'pending' | 'claimed' | 'committed' | 'cancelled';
 export type DockDestination = { kind: 'pane'; id: string; edge: DockEdge } | { kind: 'strip' };
@@ -21,6 +34,17 @@ export interface DockPointer {
   x: number;
   y: number;
   token: string | null;
+}
+
+/** Where the system drag is in a window: CSS pixels from the top left of the page. */
+export interface NativeDockPoint {
+  token: string;
+  x: number;
+  y: number;
+}
+
+export interface NativeDockToken {
+  token: string;
 }
 
 const tokenPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -44,6 +68,12 @@ export const routeDock = (
   token?: string,
   branch?: DockBranch,
 ) => invoke<boolean>('window_dock_route', { action, token, branch });
+export const offerDock = (token: string, branch: DockBranch) =>
+  invoke<void>('window_dock_offer', { token, branch });
+export const beginNativeDock = (token: string, title: string) =>
+  invoke<void>('window_dock_native_begin', { token, title });
+export const abortNativeDock = (token: string) =>
+  invoke<void>('window_dock_native_abort', { token });
 export const claimDock = (token: string) => invoke<DockBranch>('window_dock_claim', { token });
 export const attachDock = (token: string, id: string, channel: Channel<SessionUpdate>) =>
   invoke<void>('window_dock_attach', { token, id, channel });

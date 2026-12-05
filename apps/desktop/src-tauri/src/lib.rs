@@ -113,6 +113,8 @@ fn build() -> tauri::Result<tauri::App> {
             app.manage(AppState::new(store, handle, data_dir));
             #[cfg(not(target_os = "android"))]
             app.manage(commands::windows::DockBroker::default());
+            #[cfg(target_os = "linux")]
+            app.manage(commands::windows::NativeDock::default());
             apply_window_decorations(app);
             Ok(())
         })
@@ -223,6 +225,10 @@ fn build() -> tauri::Result<tauri::App> {
             commands::windows::window_dock_route,
             #[cfg(not(target_os = "android"))]
             commands::windows::window_dock_transport,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_native_begin,
+            #[cfg(not(target_os = "android"))]
+            commands::windows::window_dock_native_abort,
             commands::secrets::secret_set,
             commands::secrets::secret_delete,
             commands::secrets::secret_has,

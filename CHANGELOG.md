@@ -25,9 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Move to new tab** and **Move to new window** are in the right-click menu of
   a tab and of a pane header, and in the More menu of the toolbar.
   [ADR 0019](docs/architecture/0019-pointer-docking.md)
-* On Wayland a terminal dragged out of its window and released outside opens
-  a window of its own, as Detach does. Dropping it onto another Termru window
-  is not supported there yet.
+* On Wayland a terminal can be dragged from one Termru window onto another,
+  and onto empty space to give it a window of its own. Leaving the window turns
+  the drag into the system's own (GTK, the only way Wayland tells a window where
+  the pointer is): the windows under it show the same landing preview as inside
+  a window, with a chip that carries the name, a release docks the terminal
+  where the preview is, and a release over nothing opens a window. Escape
+  cancels. Each step is logged with the target `termru::dock`.
+  [ADR 0020](docs/architecture/0020-wayland-gtk-docking.md)
 
 ### Fixed
 

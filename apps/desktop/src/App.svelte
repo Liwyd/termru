@@ -5,9 +5,11 @@
   import {
     dockTransport,
     isDockToken,
+    NATIVE_DROP,
     POINTER_DROP,
     rejectDock,
     type DockPointer,
+    type NativeDockPoint,
   } from './lib/window-docking';
   import { palette } from './lib/stores/palette.svelte';
   import { buildPaletteEntries } from './lib/palette-entries';
@@ -106,6 +108,7 @@
     // stale until they are read again.
     let unlistenSync: (() => void) | undefined;
     let unlistenDrop: (() => void) | undefined;
+    let unlistenNativeDrop: (() => void) | undefined;
     let disposed = false;
     void listen('sync-applied', () => void sync.reloadApplied()).then((fn) => {
       if (disposed) fn();
@@ -120,6 +123,17 @@
         .then((unlisten) => {
           if (disposed) unlisten();
           else unlistenDrop = unlisten;
+        })
+        .catch(() => {});
+      // The same for a system drag (Wayland) dropped on a window that is not
+      // on the sessions page: it has nowhere to put the terminal.
+      void listen<NativeDockPoint>(NATIVE_DROP, ({ payload }) => {
+        if (route.route !== 'sessions' && isDockToken(payload.token))
+          void rejectDock(payload.token);
+      })
+        .then((unlisten) => {
+          if (disposed) unlisten();
+          else unlistenNativeDrop = unlisten;
         })
         .catch(() => {});
     }
@@ -142,6 +156,7 @@
       disposed = true;
       unlistenSync?.();
       unlistenDrop?.();
+      unlistenNativeDrop?.();
       window.removeEventListener('keydown', onKeyDown);
     };
   });

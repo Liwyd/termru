@@ -62,6 +62,9 @@ pub fn window_close(app: AppHandle, label: String) -> Result<(), CommandError> {
 
 #[path = "window_docking.rs"]
 mod docking;
+#[cfg(target_os = "linux")]
+#[path = "window_dock_native.rs"]
+mod native;
 
 use docking::{CLAIM_TIMEOUT, DockBranch, DockResult, OFFER_TIMEOUT};
 use serde::{Deserialize, Serialize};
@@ -72,6 +75,8 @@ use uuid::Uuid;
 use crate::state::SessionUpdate;
 
 pub use docking::DockBroker;
+#[cfg(target_os = "linux")]
+pub use native::NativeDock;
 
 #[tauri::command]
 pub fn window_dock_offer(
@@ -335,9 +340,13 @@ fn create_dock_window(
     Ok(())
 }
 
-/// Wayland keeps global coordinates private. Its compositor can route an
-/// in-process HTML drag to the destination or tell GTK that no target accepted
-/// the release. GTK reports Escape separately as UserCancelled.
+/// Which drag carries a terminal between windows. Wayland keeps the global
+/// coordinates private: there the windows of Termru are told by the system's own
+/// drag and drop (`window_dock_native_begin`, ADR 0020). Everywhere else the
+/// cursor position routes the drag (`window_dock_route`).
+///
+/// On Wayland this also connects the handlers of that drag to the webview of
+/// the window, once, however often the page asks.
 #[tauri::command]
 pub async fn window_dock_transport(window: WebviewWindow) -> Result<&'static str, CommandError> {
     #[cfg(target_os = "linux")]
@@ -350,23 +359,12 @@ pub async fn window_dock_transport(window: WebviewWindow) -> Result<&'static str
             .with_webview(move |platform| {
                 let webview = platform.inner();
                 let wayland = webview.display().type_().name() == "GdkWaylandDisplay";
+                let transport = if wayland { "native" } else { "pointer" };
+                tracing::debug!(target: "termru::dock", window = label.as_str(), transport, "the dock transport");
                 if wayland {
-                    webview.connect_drag_failed(move |_, _, result| {
-                        if result == gtk::DragResult::NoTarget
-                            && let Some(token) = app
-                                .try_state::<DockBroker>()
-                                .and_then(|broker| broker.desktop_release_token(&label))
-                        {
-                            let _ = app.emit_to(
-                                EventTarget::webview_window(&label),
-                                "window-dock-native-release",
-                                token,
-                            );
-                        }
-                        gtk::glib::Propagation::Proceed
-                    });
+                    native::install(&webview, &app, &label);
                 }
-                let _ = send.send(if wayland { "native" } else { "pointer" });
+                let _ = send.send(transport);
             })
             .map_err(|error| CommandError::new(error.to_string()))?;
         receive
@@ -380,6 +378,48 @@ pub async fn window_dock_transport(window: WebviewWindow) -> Result<&'static str
     }
 }
 
+/// Starts the system drag of the offer `token` (made with `window_dock_offer`)
+/// from the invoking window, whose pointer has left it with the button held.
+/// `title` is the name on the drag icon. An error means no drag started; the
+/// page then falls back to a window of its own on release.
+#[tauri::command]
+pub async fn window_dock_native_begin(
+    window: WebviewWindow,
+    token: Uuid,
+    title: String,
+) -> Result<(), CommandError> {
+    #[cfg(target_os = "linux")]
+    {
+        native::begin(window, token, title).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (window, token, title);
+        Err(CommandError::new(
+            "the system drag between windows is only used on Wayland",
+        ))
+    }
+}
+
+/// Ends the system drag `token` for the page (it was cancelled before it
+/// finished). Nothing is told back to the page. Does nothing when no such drag
+/// is going on.
+#[tauri::command]
+pub async fn window_dock_native_abort(
+    window: WebviewWindow,
+    token: Uuid,
+) -> Result<(), CommandError> {
+    #[cfg(target_os = "linux")]
+    {
+        native::abort(window, token).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (window, token);
+        Ok(())
+    }
+}
+
 pub fn docking_window_focus(app: &AppHandle, label: &str) {
     if let Some(broker) = app.try_state::<DockBroker>() {
         broker.focus(label);
@@ -390,6 +430,10 @@ pub fn docking_window_destroyed(app: &AppHandle, label: &str, state: &AppState) 
     if let Some(broker) = app.try_state::<DockBroker>() {
         clear_hover(app, &broker, label, None);
         broker.window_destroyed(label, &state.sessions);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(native) = app.try_state::<NativeDock>() {
+        native.window_destroyed(label);
     }
 }
 
