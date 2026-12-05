@@ -279,6 +279,8 @@ describe('what only an SSH session has', () => {
       'Restart',
       'Find in terminal',
       'Clear scrollback',
+      'Move…',
+      'Move to new window',
       'Close session',
     ]);
     expect(item('Open files').getAttribute('aria-disabled')).toBe('true');

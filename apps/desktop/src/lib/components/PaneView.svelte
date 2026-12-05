@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { openMoveMenu, paneSource } from '../dock-entries';
+  import { dockUi } from '../stores/dock-ui.svelte';
   import { sessions } from '../stores/sessions.svelte';
   import { connectFlow } from '../stores/connect.svelte';
   import { hosts } from '../stores/hosts.svelte';
@@ -33,6 +35,10 @@
    * header; a pane alone in its tab has neither (there is nothing to tell it
    * from). A change of focus does not animate: a key moves it as often as a
    * click does.
+   *
+   * The header is the handle of a drag (`SessionDock`), except the buttons in
+   * it and except while the pane is expanded; a right click on it opens the
+   * Move menu. A pane that dims is the one being dragged.
    */
   let {
     pane,
@@ -104,6 +110,8 @@
   /** An empty pane is waiting for a host, not in trouble: no tone. */
   const tone = $derived(hasSession(pane) ? paneTone(pane) : 'empty');
   const reconnect = $derived(reconnectState(pane));
+  /** This pane is the one being dragged: it dims until it lands. */
+  const lifted = $derived(dockUi.dragging?.paneId === pane.id);
 
   /** The grid just changed: show it for a moment (not for the first measure). */
   let sizeShown = $state(false);
@@ -135,6 +143,7 @@
   class="pane"
   class:focused={focused && !single}
   class:single
+  class:lifted
   aria-label={landmark}
   aria-current={focused && !single ? 'true' : undefined}
   data-pane-id={pane.id}
@@ -143,25 +152,21 @@
     if (!focused) sessions.focusPane(pane);
   }}
 >
-  <header class="head">
+  <!-- svelte-ignore a11y_no_static_element_interactions (the header is the pointer's handle; the keyboard moves a pane from the More menu) -->
+  <header
+    class="head"
+    class:grab={!zoomed}
+    data-pane-drag={zoomed ? undefined : pane.id}
+    oncontextmenu={(event) => openMoveMenu(paneSource(pane.id), event, event.currentTarget)}
+  >
     <span class="path" title={where}>{path}</span>
     {#if size && !filesOpen}<span class="size" class:recent={sizeShown}>{size}</span>{/if}
-    {#if !zoomed && (!single || sessions.tabs.length > 1)}
-      <button
-        type="button"
-        class="tool sx-press dock"
-        data-pane-dock={pane.id}
-        aria-label={`Dock pane ${landmark}`}
-        title="Drag to dock the pane, or click to choose a destination"
-      >
-        <SessionIcon name="dock" size={14} />
-      </button>
-    {/if}
     {#if !single}
       {#if hasSession(pane)}
         <button
           type="button"
           class="tool sx-press"
+          data-no-drag
           aria-label={zoomed ? 'Restore the panes' : 'Expand the pane'}
           title={zoomed ? 'Restore the panes' : 'Expand the pane'}
           onclick={() => sessions.toggleZoom(pane)}
@@ -172,6 +177,7 @@
       <button
         type="button"
         class="tool sx-press"
+        data-no-drag
         aria-label="Close the pane"
         title="Close the pane"
         onclick={() => sessions.requestClosePane(pane)}
@@ -312,6 +318,20 @@
     padding-right: var(--termru-space-16);
   }
 
+  /* The header is the handle of the pane: a press that moves 5 px drags it. */
+  .head.grab {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  /* The pane that is being dragged stays in its place, dimmed, until it lands:
+     it fades down as it is picked up and is whole again the moment it is put down. */
+  .pane.lifted {
+    opacity: 0.45;
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+
   .path {
     flex: 1;
     min-width: 0;
@@ -353,12 +373,6 @@
     border-radius: var(--termru-radius-sm);
     background: none;
     color: var(--termru-text-3);
-  }
-
-  .dock {
-    cursor: grab;
-    touch-action: none;
-    user-select: none;
   }
 
   @media (hover: hover) and (pointer: fine) {

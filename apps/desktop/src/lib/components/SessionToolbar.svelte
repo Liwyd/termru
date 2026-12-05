@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { moveEntries, runMove } from '../dock-entries';
   import { acceleratorFor, acceleratorLabel } from '../keybindings';
   import type { MenuEntry } from '../menu';
   import { connectFlow } from '../stores/connect.svelte';
   import { prefs } from '../stores/prefs.svelte';
-  import { sessions, type Tab } from '../stores/sessions.svelte';
+  import { sessions, type DockSource, type Tab } from '../stores/sessions.svelte';
   import { terminalUi } from '../stores/terminal-ui.svelte';
   import { notify } from '../notify.svelte';
   import { chord } from '../terminal/actions';
@@ -71,6 +72,11 @@
     more = { x: box.right, y: box.bottom + 4, animate: event.detail > 0 };
   }
 
+  /** What Move acts on: the pane of a split, or the tab of a pane that stands alone. */
+  const moveSource = $derived<DockSource>(
+    tab.panes.length > 1 && pane ? { tabId: tab.id, paneId: pane.id } : { tabId: tab.id },
+  );
+
   const entries = $derived.by((): MenuEntry[] => {
     const again = reconnectState(pane);
     const list: MenuEntry[] = [
@@ -113,6 +119,11 @@
     if (pane?.execPending && host) {
       list.push({ id: 'review-settings', label: 'Review synced settings…', separatorBefore: true });
     }
+    list.push(
+      ...moveEntries(moveSource).map((entry, index) =>
+        index === 0 ? { ...entry, separatorBefore: true } : entry,
+      ),
+    );
     if (tab.panes.length > 1) {
       list.push({
         id: 'close-pane',
@@ -134,6 +145,11 @@
   function choose(id: string): void {
     if (!pane) return;
     switch (id) {
+      case 'move':
+      case 'new-tab':
+      case 'new-window':
+        runMove(id, moveSource);
+        break;
       case 'files':
         sessions.toggleFiles(pane);
         break;

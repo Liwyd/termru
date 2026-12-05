@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+* Tabs and panes are moved by grabbing them. Press a tab (anywhere on it but
+  the close button) or the header of a pane, move 5 px, and drop it on the
+  edge of any pane to split the screen with it (the half it will take is
+  previewed: left, right, above or below, wherever in the pane the pointer
+  is), on the tab strip at the marker between two tabs (a tab reorders, a pane
+  of a split becomes a tab of its own at that place, so a split can be undone
+  by dragging a pane back to the tabs), or hold it 400 ms over another tab to
+  open that tab and drop on its panes. It works for the only tab and the only
+  pane too, and on GNOME under Wayland, where the old drag never started.
+  One preview glides from target to target, a chip with the name and state
+  follows the pointer, the dragged tab or pane dims, tabs slide to make room,
+  Escape cancels, and every motion follows the reduced-motion setting. The
+  dock buttons are gone: **Move…** (the dialog to choose a pane and a side),
+  **Move to new tab** and **Move to new window** are in the right-click menu of
+  a tab and of a pane header, and in the More menu of the toolbar.
+  [ADR 0019](docs/architecture/0019-pointer-docking.md)
+* On Wayland a terminal dragged out of its window and released outside opens
+  a window of its own, as Detach does. Dropping it onto another Termru window
+  is not supported there yet.
+
 ### Fixed
 
 * Paste and copy work on GNOME under Wayland. The desktop app now reads and

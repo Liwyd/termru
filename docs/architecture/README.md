@@ -34,3 +34,5 @@ adding a new ADR and marking the old one *Superseded by NNNN*.
 * [0017: Signed release updates](0017-signed-release-updates.md)
 
 * [0018: Android workspace](0018-android-workspace.md)
+
+* [0019: Pointer docking](0019-pointer-docking.md)

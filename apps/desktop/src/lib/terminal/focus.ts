@@ -8,7 +8,7 @@
 
 /** What keeps the focus it has. */
 const KEEPS_FOCUS =
-  'input, select, textarea:not(.xterm-helper-textarea), [contenteditable="true"], [data-pane-dock], [data-tab-dock], [role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]';
+  'input, select, textarea:not(.xterm-helper-textarea), [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]';
 
 /** True when the keyboard is nowhere in particular, or on the Sessions page. */
 export function focusIsFree(active: Element | null = document.activeElement): boolean {

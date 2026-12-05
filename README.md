@@ -61,9 +61,10 @@ are published beside the packages.
 * **A tabbed terminal workspace**: split panes, several windows (a tab can move
   to another without dropping its session), find, links, a paste guard, a
   command palette that reaches every host, page and action, and remappable
-  keybindings. Dock panes and tab branches at any edge, drag a pane back to
-  the tab strip, move a connected branch between Termru windows, or release
-  it outside to create a window. Same-window moves keep the xterm instance;
+  keybindings. Drag a tab or a pane by its title onto the edge of any pane to
+  split with it, or onto the tab strip to give a pane a tab of its own; move a
+  connected branch between Termru windows, or release it outside to create a
+  window. Same-window moves keep the xterm instance;
   cross-window moves attach to the existing connection and replay bounded output.
 * **Files (SFTP)**: browse, upload, download, rename and delete on the
   session's own connection, with progress, cancel and a question before

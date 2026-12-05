@@ -1,6 +1,7 @@
 <script lang="ts">
   import CloseConfirm from '../components/CloseConfirm.svelte';
   import FilePrompts from '../components/FilePrompts.svelte';
+  import MoveMenu from '../components/MoveMenu.svelte';
   import PasteConfirm from '../components/PasteConfirm.svelte';
   import PopMenu from '../components/PopMenu.svelte';
   import SessionDock from '../components/SessionDock.svelte';
@@ -11,6 +12,7 @@
   import { acceleratorFor, acceleratorLabel, compactChord } from '../keybindings';
   import type { MenuEntry } from '../menu';
   import { shouldStack } from '../pane-tree';
+  import { dockUi } from '../stores/dock-ui.svelte';
   import { prefs } from '../stores/prefs.svelte';
   import { route } from '../stores/route.svelte';
   import { sessions } from '../stores/sessions.svelte';
@@ -43,6 +45,8 @@
   $effect(() => () => terminalUi.resetTransient());
   // ...and no question about a file waits for an answer nobody can give.
   $effect(() => () => filePrompts.cancelAll());
+  // ...and no move waits in a menu or a dialog.
+  $effect(() => () => dockUi.reset());
 
   const menu = $derived(terminalUi.menu);
   const menuEntries = $derived(menu ? terminalMenuEntries(menu.paneId, menu.link) : []);
@@ -173,6 +177,7 @@
   onclose={() => (plus = null)}
 />
 
+<MoveMenu />
 <SessionDock scope={page} {stacked} />
 <CloseConfirm />
 <PasteConfirm />

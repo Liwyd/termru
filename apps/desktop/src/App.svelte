@@ -3,7 +3,6 @@
   import { api } from './lib/ipc';
   import { listen, windowLabel } from './lib/ipc-backend';
   import {
-    DOCK_MIME,
     dockTransport,
     isDockToken,
     POINTER_DROP,
@@ -124,16 +123,6 @@
         })
         .catch(() => {});
     }
-    const onOtherPageDrop = (event: DragEvent) => {
-      if (route.route === 'sessions' || !event.dataTransfer?.types.includes(DOCK_MIME)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'move';
-      if (event.type !== 'drop') return;
-      const token = event.dataTransfer.getData(DOCK_MIME);
-      if (isDockToken(token)) void rejectDock(token);
-    };
-    window.addEventListener('dragover', onOtherPageDrop);
-    window.addEventListener('drop', onOtherPageDrop);
 
     const onKeyDown = (event: KeyboardEvent) => {
       // The palette owns the keyboard while it is open.
@@ -153,8 +142,6 @@
       disposed = true;
       unlistenSync?.();
       unlistenDrop?.();
-      window.removeEventListener('dragover', onOtherPageDrop);
-      window.removeEventListener('drop', onOtherPageDrop);
       window.removeEventListener('keydown', onKeyDown);
     };
   });

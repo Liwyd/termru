@@ -1,5 +1,7 @@
 <script lang="ts">
   import { autofocus } from '../actions/autofocus';
+  import { openMoveMenu } from '../dock-entries';
+  import { dockUi } from '../stores/dock-ui.svelte';
   import { sessions } from '../stores/sessions.svelte';
   import { tabHealth } from '../terminal/session-view';
   import SessionIcon from './SessionIcon.svelte';
@@ -13,6 +15,11 @@
    * one that lost its connection makes the tab amber and "Disconnected", whichever
    * pane has the focus. Duplicate and Detach live in the
    * toolbar, where they act on the session you are looking at.
+   *
+   * The whole tab is the handle of a drag (`SessionDock`): a press that moves
+   * 5 px grabs it, a press that does not is a click or a double-click. The
+   * close button and the name field are not handles. A right click opens the
+   * Move menu, the keyboard's way to do what the drag does.
    */
   let { tab, active }: { tab: Tab; active: boolean } = $props();
 
@@ -25,6 +32,8 @@
   const detail = $derived(
     health.of > 1 && !connected ? `${label}: ${health.count} of ${health.of} panes` : label,
   );
+  /** This tab is the one being dragged: it dims until it lands. */
+  const lifted = $derived(dockUi.dragging?.tabId === tab.id && !dockUi.dragging.paneId);
 
   let renaming = $state(false);
   let draftTitle = $state('');
@@ -61,7 +70,16 @@
 <!-- One item of the list of open sessions: a name button and a close button.
      (Not role="tab": a tab may not contain buttons, and the strip does not
      have the arrow-key behaviour of a tab list.) -->
-<li class="tab" class:active data-dock-tab={tab.id}>
+<!-- The tab is dragged by its whole body; the keyboard has the Move menu on this
+     item (the Menu key or Shift+F10 on the name button). -->
+<li
+  class="tab"
+  class:active
+  class:lifted
+  data-dock-tab={tab.id}
+  data-tab-drag={tab.id}
+  oncontextmenu={(event) => openMoveMenu({ tabId: tab.id }, event, event.currentTarget)}
+>
   {#if renaming}
     <input
       class="rename"
@@ -81,7 +99,6 @@
     <button
       type="button"
       class="label"
-      data-tab-drag={tab.id}
       aria-current={active ? 'true' : undefined}
       title="Double-click or press F2 to rename"
       onclick={() => sessions.setActive(tab.id)}
@@ -97,21 +114,10 @@
     </button>
   {/if}
 
-  {#if sessions.tabs.length > 1 && !tab.zoomedPaneId}
-    <button
-      type="button"
-      class="close sx-press dock"
-      data-tab-dock={tab.id}
-      aria-label={`Dock tab ${tab.title}`}
-      title="Drag to dock the tab, or click to choose a destination"
-    >
-      <SessionIcon name="dock" size={12} />
-    </button>
-  {/if}
-
   <button
     type="button"
     class="close sx-press"
+    data-no-drag
     aria-label={`Close ${tab.title}`}
     title="Close session"
     onclick={() => sessions.requestClose(tab)}
@@ -134,7 +140,17 @@
     padding: 0 var(--termru-space-6) 0 var(--termru-space-12);
     border-radius: var(--termru-radius-input);
     color: var(--termru-text-2);
+    /* Pressing and moving grabs the tab; a horizontal swipe still scrolls the strip. */
+    touch-action: pan-x;
+    user-select: none;
     /* No transition: switching tabs is often a keyboard action. */
+  }
+
+  /* The tab that is being dragged stays in its place, dimmed, until it lands:
+     it fades down as it is picked up and is whole again the moment it is put down. */
+  .tab.lifted {
+    opacity: 0.45;
+    transition: opacity var(--motion-fast) var(--ease-out);
   }
 
   /* The open tab is raised one step: no rule, no outline. */
@@ -173,20 +189,6 @@
 
   .label:active {
     transform: none;
-  }
-
-  .label,
-  .dock {
-    user-select: none;
-  }
-
-  .label {
-    touch-action: pan-x;
-  }
-
-  .dock {
-    cursor: grab;
-    touch-action: none;
   }
 
   .name {

@@ -3,11 +3,9 @@ import { Channel, invoke, windowLabel } from './ipc-backend';
 import type { DockEdge } from './pane-tree';
 import type { SessionUpdate, TabLayout } from './types';
 
-export const DOCK_MIME = 'application/x-termru-dock';
 export const POINTER_PREVIEW = 'window-dock-pointer-preview';
 export const POINTER_CLEAR = 'window-dock-pointer-clear';
 export const POINTER_DROP = 'window-dock-pointer-drop';
-export const NATIVE_RELEASE = 'window-dock-native-release';
 
 export type DockTransport = 'pointer' | 'native';
 export type DockResult = 'pending' | 'claimed' | 'committed' | 'cancelled';
@@ -41,8 +39,6 @@ export function dockTransport(): Promise<DockTransport | null> {
   return transport;
 }
 
-export const offerDock = (token: string, branch: DockBranch) =>
-  invoke<void>('window_dock_offer', { token, branch });
 export const routeDock = (
   action: 'preview' | 'clear' | 'drop' | 'desktop',
   token?: string,
@@ -78,14 +74,6 @@ export async function waitForDock(token: string): Promise<boolean> {
     await new Promise<void>((resolve) => setTimeout(resolve, 200));
   }
   return (await cancelDock(token)) === 'committed';
-}
-
-/** An ambiguous native dragend can still follow a successful target claim. */
-export async function settleUnreportedDock(token: string): Promise<boolean> {
-  const result = await dockResult(token);
-  if (result === 'claimed') return waitForDock(token);
-  if (result === 'pending') return (await cancelDock(token)) === 'committed';
-  return result === 'committed';
 }
 
 /**

@@ -55,6 +55,11 @@ security-relevant part of this list is also tracked in the
   older than that bound does not follow. Detached window layouts are
   temporary. A stacked layout offers above and below. See
   [ADR 0016](architecture/0016-cross-window-docking.md).
+* **Wayland: no drop onto another Termru window yet.** A terminal released
+  outside its window opens a window of its own; placing it on the tab strip or
+  a pane of another window needs the pointer position, which Wayland keeps
+  private. Moves inside a window work the same on every platform
+  ([ADR 0019](architecture/0019-pointer-docking.md)).
 * **Android sessions run in the foreground.** Android may suspend or end
   sessions when the app leaves the foreground. The local shell runs inside
   Termru's Android sandbox, and panes are shown one at a time. Detached OS

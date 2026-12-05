@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionUpdate } from './types';
-import {
-  discardDockChannel,
-  settleUnreportedDock,
-  stageDockChannel,
-  takeDockChannel,
-} from './window-docking';
-import { answers, callsOf, resetTauriMock } from './test-support/tauri-core-mock';
+import { discardDockChannel, stageDockChannel, takeDockChannel } from './window-docking';
 
 vi.mock('@tauri-apps/api/core', () => import('./test-support/tauri-core-mock'));
 
@@ -43,27 +37,5 @@ describe('staging the terminal channel for a handoff', () => {
     discardDockChannel('closed');
 
     expect(takeDockChannel('closed', () => {})).toBeUndefined();
-  });
-});
-
-describe('ambiguous native drag completion', () => {
-  it('lets a claimed move receive its late acknowledgment', async () => {
-    resetTauriMock();
-    answers.set(
-      'window_dock_result',
-      vi.fn().mockReturnValueOnce('claimed').mockReturnValue('committed'),
-    );
-
-    expect(await settleUnreportedDock('accepted-token')).toBe(true);
-    expect(callsOf('window_dock_cancel')).toHaveLength(0);
-  });
-
-  it('cancels if neither the desktop nor a destination accepted the drag', async () => {
-    resetTauriMock();
-    answers.set('window_dock_result', 'pending');
-    answers.set('window_dock_cancel', 'cancelled');
-
-    expect(await settleUnreportedDock('cancelled-token')).toBe(false);
-    expect(callsOf('window_dock_cancel')).toHaveLength(1);
   });
 });

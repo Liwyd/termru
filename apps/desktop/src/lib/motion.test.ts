@@ -228,8 +228,15 @@ describe('the Sessions page and the overlays (O2)', () => {
   it('animates docking feedback without moving a live terminal', () => {
     const dock = style(read('./components/SessionDock.svelte'));
     expect(dock).toMatch(/animation: dock-land var\(--motion-dock\) var\(--ease-out\) both/);
-    expect(dock).not.toMatch(/transition\s*:/);
     expect(dock).toMatch(/\.dock-landing \{[^}]*pointer-events: none/);
+    // One preview glides between zones on the transform and the size, and fades
+    // with the context duration; the chip rises with the dock duration.
+    const preview = dock.match(/\.dock-preview \{[^}]*\}/)?.[0] ?? '';
+    for (const property of ['transform', 'width', 'height']) {
+      expect(preview).toContain(`${property} var(--motion-dock) var(--ease-out)`);
+    }
+    expect(preview).toContain('opacity var(--motion-context) var(--ease-out)');
+    expect(dock).toMatch(/\.chip \{[^}]*transform var\(--motion-dock\) var\(--ease-out\)/);
     const tokens = read('../app.css');
     expect(tokens).toMatch(/--motion-dock:\s*180ms/);
     expect(tokens.match(/--motion-dock:\s*0ms/g)).toHaveLength(2);
@@ -255,9 +262,11 @@ describe('the Sessions page and the overlays (O2)', () => {
   it('never animates a pane: focus, the divider while it is held and the terminal stay put', () => {
     const pane = style(read('./components/PaneView.svelte'));
     // The pane, its focus line and its header carry no transition; the only
-    // moving parts are the small buttons (press, hover).
-    expect(/\.pane[^{]*\{[^}]*transition/.test(pane)).toBe(false);
+    // moving parts are the small buttons (press, hover) and the dimming of the
+    // pane that is being dragged.
+    expect(/\.pane(?!\.lifted)[^{]*\{[^}]*transition/.test(pane)).toBe(false);
     expect(/\.head[^{]*\{[^}]*transition/.test(pane)).toBe(false);
+    expect(pane).toMatch(/\.pane\.lifted \{[^}]*transition: opacity var\(--motion-fast\)/);
     const split = style(read('./components/SplitView.svelte'));
     // The divider's line fades in under a pointer that can hover, nowhere else;
     // the panes follow the pointer directly while it is dragged.
@@ -273,9 +282,11 @@ describe('the Sessions page and the overlays (O2)', () => {
   });
 
   it('keeps a tab, its close button and a pane tool from moving the layout', () => {
-    // Switching tabs is a key as often as a click: no transition on the tab.
+    // Switching tabs is a key as often as a click: no transition on the tab,
+    // except the dimming of the one that is being dragged.
     const tab = style(read('./components/TabBar.svelte'));
-    expect(/\.tab[^{]*\{[^}]*transition/.test(tab)).toBe(false);
+    expect(/\.tab(?!\.lifted)[^{]*\{[^}]*transition/.test(tab)).toBe(false);
+    expect(tab).toMatch(/\.tab\.lifted \{[^}]*transition: opacity var\(--motion-fast\)/);
   });
 });
 

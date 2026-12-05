@@ -1,23 +1,25 @@
 <script lang="ts">
-  import { tick } from 'svelte';
-  import { collectPanes, type DockEdge } from '../pane-tree';
-  import { sessions, type DockSource } from '../stores/sessions.svelte';
+  import { tick, untrack } from 'svelte';
+  import type { DockEdge } from '../pane-tree';
+  import { dockTargets, moveToNewTab, paneSource } from '../dock-entries';
   import { listen } from '../ipc-backend';
   import { notify } from '../notify.svelte';
+  import { beginOutsideTransfer, type OutsideTransfer } from '../outside-transfer';
+  import { presence } from '../presence.svelte';
+  import { dockUi } from '../stores/dock-ui.svelte';
   import { errorMessage } from '../stores/hosts.svelte';
+  import { sessions, type DockSource } from '../stores/sessions.svelte';
+  import { getTerminal } from '../terminal/registry';
+  import { paneTone, tabHealth, type StatusTone } from '../terminal/session-view';
   import {
     cancelDock,
-    DOCK_MIME,
     dockTransport,
     isDockToken,
-    NATIVE_RELEASE,
-    offerDock,
     POINTER_CLEAR,
     POINTER_DROP,
     POINTER_PREVIEW,
     rejectDock,
     routeDock,
-    settleUnreportedDock,
     waitForDock,
     type DockDestination,
     type DockPointer,
@@ -25,34 +27,71 @@
   } from '../window-docking';
   import SessionDialog from './SessionDialog.svelte';
 
+  /**
+   * Moving tabs and panes with the pointer.
+   *
+   * A tab (the whole tab, not its close button) and a pane header are the
+   * handles. A press that moves 5 px picks the tab or pane up: the page
+   * captures the pointer, the source dims, a chip with its name follows the
+   * pointer, and one preview shows what a release would do. It glides from
+   * zone to zone, fades in on the first and out on the last:
+   *
+   * - a pane of the page: the half of it next to the nearest edge (anywhere in
+   *   the pane); the dragged terminal docks there, beside that pane;
+   * - the tab strip: a marker between two tabs. A tab goes there (it
+   *   reorders), a pane of a split becomes a tab of its own at that place;
+   * - another tab, held for 400 ms: it opens, so its panes can be targets.
+   *
+   * Every platform uses the same pointer events (no HTML5 drag and drop: it
+   * does not work in WebKitGTK on Wayland). A drag that leaves the window
+   * continues in `window-docking.ts` (pointer transport) or `outside-transfer.ts`
+   * (native transport). Escape and a window blur cancel; the layout changes
+   * only on release. The keyboard has the same moves in the Move… dialog
+   * (`dock-entries.ts`), opened from a menu.
+   */
   let { scope, stacked }: { scope: HTMLElement | undefined; stacked: boolean } = $props();
 
   interface Drag {
     source: DockSource;
     pointerId: number;
+    pointerType: string;
     x: number;
     y: number;
     originalTab: string | null;
     revealedTab: string | null;
     label: string;
-    reorder: boolean;
+    tone: StatusTone;
     started: boolean;
-    nativeButton: HTMLElement | null;
-    native: NativeDrag | null;
+    /** Set while the pointer is outside the window on the native transport. */
+    outside: OutsideTransfer | null;
   }
 
-  interface NativeDrag {
-    token: string;
-    move: NonNullable<ReturnType<typeof sessions.holdWindowDock>>;
-    offered: Promise<void>;
-    releasedOnDesktop: boolean;
-    ending: boolean;
+  interface Box {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
   }
 
-  type Drop =
-    | { kind: 'pane'; id: string; edge: DockEdge; style: string }
-    | { kind: 'tab'; id: string; style: string }
-    | { kind: 'strip'; id: string; style: string };
+  /**
+   * Where a release would put the drag: beside a pane (`box` is the half of it
+   * that the dragged terminal takes), or at a place of the tab strip (`index` is
+   * the number of tabs in front of it, `box` the marker between two tabs).
+   */
+  type Zone =
+    | { kind: 'pane'; id: string; edge: DockEdge; box: Box }
+    | { kind: 'strip'; index: number; box: Box };
+
+  /** How far the pointer moves before a press becomes a drag. */
+  const THRESHOLD = 5;
+  /** How long another tab is held before it opens. */
+  const REVEAL_MS = 400;
+  /** The preview is drawn this far inside the half it shows. */
+  const INSET = 4;
+  /** The width of the marker between two tabs. */
+  const MARKER = 3;
+  /** The chip is drawn this far right of and below the pointer. */
+  const CHIP_OFFSET = 14;
 
   const edges: { value: DockEdge; label: string }[] = [
     { value: 'left', label: 'Left' },
@@ -62,10 +101,6 @@
   ];
 
   let drag: Drag | null = null;
-  let drop = $state.raw<Drop | null>(null);
-  let ghost = $state.raw<{ x: number; y: number; label: string } | null>(null);
-  let landing = $state<string | null>(null);
-  let landingTimer: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
   let position = { x: 0, y: 0 };
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -78,45 +113,60 @@
   let hintSent = false;
   let hintInFlight = false;
 
-  let choosing = $state.raw<DockSource | null>(null);
+  /** The target of the pointer now; the preview keeps the last one while it fades out. */
+  let zone = $state.raw<Zone | null>(null);
+  let lastZone = $state.raw<Zone | null>(null);
+  const preview = presence(() => zone !== null);
+  const previewZone = $derived(zone ?? lastZone);
+
+  /** The chip under the pointer, with the same exit as the preview. */
+  let ghost = $state.raw<{ label: string; tone: StatusTone } | null>(null);
+  let lastGhost = $state.raw<{ label: string; tone: StatusTone } | null>(null);
+  const chip = presence(() => ghost !== null);
+  const chipView = $derived(ghost ?? lastGhost);
+  let ghostElement = $state<HTMLElement>();
+
+  let landing = $state<string | null>(null);
+  let landingTimer: ReturnType<typeof setTimeout> | undefined;
+
   let targetId = $state('');
   let side = $state<DockEdge>('bottom');
-  let status = $state('');
-  const targets = $derived.by(() => {
-    if (!choosing) return [];
-    const source = choosing;
-    return sessions.tabs.flatMap((tab) =>
-      collectPanes(tab.root).flatMap((id, index) => {
-        const pane = tab.panes.find((entry) => entry.id === id);
-        return pane && sessions.canDock(source, id)
-          ? [{ id, label: `${tab.title} · ${index + 1}. ${pane.title}` }]
-          : [];
-      }),
-    );
-  });
+  const targets = $derived(dockUi.choosing ? dockTargets(dockUi.choosing) : []);
 
   const isHorizontal = (edge: DockEdge) => edge === 'left' || edge === 'right';
   const edgeAllowed = (edge: DockEdge) => !stacked || !isHorizontal(edge);
   const canSubmit = $derived(targets.some((entry) => entry.id === targetId) && edgeAllowed(side));
 
-  function sourceOf(button: HTMLElement): DockSource | null {
-    const paneId = button.dataset.paneDock;
+  // A new Move… dialog starts at the first destination, below it.
+  $effect(() => {
+    if (!dockUi.choosing) return;
+    untrack(() => {
+      targetId = targets[0]?.id ?? '';
+      side = 'bottom';
+    });
+  });
+
+  function sourceOf(handle: HTMLElement): DockSource | null {
+    const paneId = handle.dataset.paneDrag;
     if (paneId) {
       const tab = sessions.tabOfPane(paneId);
-      return tab && !tab.zoomedPaneId ? { tabId: tab.id, paneId } : null;
+      return tab && !tab.zoomedPaneId ? paneSource(paneId) : null;
     }
-    const tabId = button.dataset.tabDock ?? button.dataset.tabDrag;
-    const tab = sessions.tabs.find((entry) => entry.id === tabId);
-    return tab && !tab.zoomedPaneId ? { tabId: tab.id } : null;
+    const tabId = handle.dataset.tabDrag;
+    return sessions.tabs.some((entry) => entry.id === tabId) && tabId ? { tabId } : null;
   }
 
   function sourceExists(source: DockSource): boolean {
     const tab = sessions.tabs.find((entry) => entry.id === source.tabId);
-    return (
-      !!tab &&
-      !tab.zoomedPaneId &&
-      (!source.paneId || tab.panes.some((pane) => pane.id === source.paneId))
-    );
+    return !!tab && (!source.paneId || tab.panes.some((pane) => pane.id === source.paneId));
+  }
+
+  /** The name and the state dot of the chip. */
+  function describe(source: DockSource): { label: string; tone: StatusTone } {
+    const pane = source.paneId ? sessions.paneById(source.paneId) : null;
+    if (pane) return { label: pane.title, tone: paneTone(pane) };
+    const tab = sessions.tabs.find((entry) => entry.id === source.tabId);
+    return tab ? { label: tab.title, tone: tabHealth(tab).tone } : { label: 'Tab', tone: 'idle' };
   }
 
   function fromPage(event: Event, selector: string): HTMLElement | null {
@@ -126,33 +176,26 @@
   }
 
   function start(event: PointerEvent): void {
-    if (event.button !== 0 || event.isPrimary === false || drag || choosing) return;
+    if (event.button !== 0 || event.isPrimary === false || drag || dockUi.choosing) return;
     suppressClick = false;
-    const button = fromPage(event, '[data-pane-dock], [data-tab-dock], [data-tab-drag]');
-    if (!button) return;
-    const source = sourceOf(button);
+    const handle = fromPage(event, '[data-pane-drag], [data-tab-drag]');
+    if (!handle) return;
+    // The buttons of a header, the close button of a tab and a name field keep their presses.
+    const control = (event.target as Element).closest('[data-no-drag], input, select, textarea');
+    if (control && handle.contains(control)) return;
+    const source = sourceOf(handle);
     if (!source) return;
-    const nativeButton =
-      transport === 'native' &&
-      event.pointerType === 'mouse' &&
-      sessions.canMoveAcrossWindows(source)
-        ? button
-        : null;
-    nativeButton?.setAttribute('draggable', 'true');
     drag = {
       source,
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       x: event.clientX,
       y: event.clientY,
       originalTab: sessions.activeId,
       revealedTab: null,
-      label: source.paneId
-        ? (sessions.paneById(source.paneId)?.title ?? 'Pane')
-        : (sessions.tabs.find((entry) => entry.id === source.tabId)?.title ?? 'Tab'),
-      reorder: button.hasAttribute('data-tab-drag'),
+      ...describe(source),
       started: false,
-      nativeButton,
-      native: null,
+      outside: null,
     };
   }
 
@@ -178,84 +221,81 @@
         drag.revealedTab = id;
         sessions.setActive(id);
       }
-    }, 400);
+    }, REVEAL_MS);
   }
 
-  function rectStyle(x: number, y: number, width: number, height: number): string {
-    return `left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+  function rectStyle(box: Box): string {
+    return `left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px`;
   }
 
-  function stripMarker(strip: HTMLElement, tab: HTMLElement | null, x: number): Drop {
-    const stripBox = strip.getBoundingClientRect();
-    const box = tab?.getBoundingClientRect() ?? stripBox;
-    const before = tab && x <= (box.left + box.right) / 2;
-    const id = before ? (tab.dataset.dockTab ?? '') : nextTabId(tab);
-    const last = strip.querySelector<HTMLElement>('[data-dock-tab]:last-child');
-    const markerX = before
-      ? box.left
-      : tab
-        ? box.right - 2
-        : (last?.getBoundingClientRect().right ?? box.left);
-    const xWithinStrip = Math.max(stripBox.left, Math.min(markerX, stripBox.right - 2));
-    return { kind: 'strip', id, style: rectStyle(xWithinStrip, box.top, 2, box.height) };
+  function sameZone(a: Zone | null, b: Zone | null): boolean {
+    if (!a || !b) return a === b;
+    return (
+      a.kind === b.kind &&
+      a.box.x === b.box.x &&
+      a.box.y === b.box.y &&
+      a.box.width === b.box.width &&
+      a.box.height === b.box.height
+    );
   }
 
-  function nextTabId(tab: HTMLElement | null): string {
-    if (tab) {
-      const index = sessions.tabs.findIndex((entry) => entry.id === tab.dataset.dockTab);
-      return sessions.tabs[index + 1]?.id ?? '';
-    }
-    return '';
+  function setZone(next: Zone | null): void {
+    if (sameZone(zone, next)) return;
+    zone = next;
+    if (next) lastZone = next;
   }
 
-  function dropAt(x: number, y: number, current: Drag | null): Drop | null {
-    const hit = document.elementFromPoint?.(x, y);
-    if (!hit || !scope?.contains(hit)) {
-      clearHover();
-      return null;
-    }
-    const tab = hit.closest<HTMLElement>('[data-dock-tab]');
-    const tabId = tab?.dataset.dockTab;
-    if (current && tabId) hoverDestination(tabId, current.source);
-    else clearHover();
-    const strip = hit.closest<HTMLElement>('[data-dock-strip]');
-    if (strip) {
-      if (
-        current
-          ? sessions.canExtractPane(current.source, true)
-          : sessions.canReceiveWindowDock({ kind: 'strip' })
-      )
-        return stripMarker(strip, tab, x);
-      if (!current?.reorder || !tab || !tabId || tabId === current.source.tabId) return null;
-      const from = sessions.tabs.findIndex((entry) => entry.id === current.source.tabId);
-      const to = sessions.tabs.findIndex((entry) => entry.id === tabId);
-      if (from < 0 || to < 0) return null;
-      const box = tab.getBoundingClientRect();
-      return {
-        kind: 'tab',
-        id: tabId,
-        style: rectStyle(from < to ? box.right - 2 : box.left, box.top, 2, box.height),
-      };
-    }
+  /** The marker between two tabs, for the place `index` of the strip. */
+  function stripZone(strip: HTMLElement, x: number, current: Drag | null): Zone | null {
+    const tabs = Array.from(strip.querySelectorAll<HTMLElement>('[data-dock-tab]'));
+    if (tabs.length === 0) return null;
+    const boxes = tabs.map((tab) => tab.getBoundingClientRect());
+    // A drop from another window is added at the end of the strip.
+    let index = tabs.length;
+    if (current) {
+      const whole = !current.source.paneId;
+      if (!whole && !sessions.canExtractPane(current.source, true)) return null;
+      const found = boxes.findIndex((box) => x < (box.left + box.right) / 2);
+      if (found >= 0) index = found;
+      if (whole) {
+        // In front of itself or behind itself: the tab would not move.
+        const from = tabs.findIndex((tab) => tab.dataset.dockTab === current.source.tabId);
+        if (from < 0 || index === from || index === from + 1) return null;
+      }
+    } else if (!sessions.canReceiveWindowDock({ kind: 'strip' })) return null;
 
-    const element = hit.closest<HTMLElement>('[data-pane-id]');
-    const id = element?.dataset.paneId;
-    if (!element || !id) return null;
+    const list = tabs[0].parentElement?.getBoundingClientRect() ?? strip.getBoundingClientRect();
+    const between =
+      index === 0
+        ? boxes[0].left
+        : index === tabs.length
+          ? boxes[index - 1].right
+          : (boxes[index - 1].right + boxes[index].left) / 2;
+    const row = boxes[Math.min(index, tabs.length - 1)];
+    const left = Math.max(list.left, Math.min(between - MARKER / 2, list.right - MARKER));
+    return {
+      kind: 'strip',
+      index,
+      box: { x: Math.round(left), y: Math.round(row.top), width: MARKER, height: row.height },
+    };
+  }
+
+  function paneZone(element: HTMLElement, x: number, y: number, current: Drag | null): Zone | null {
+    const id = element.dataset.paneId;
     const box = element.getBoundingClientRect();
-    if (box.width <= 0 || box.height <= 0) return null;
+    if (!id || box.width <= 0 || box.height <= 0) return null;
     const left = (x - box.left) / box.width;
     const top = (y - box.top) / box.height;
+    // The nearest edge, anywhere in the pane: the diagonals divide it in four.
     const candidates = [
       { edge: 'left', distance: left },
       { edge: 'right', distance: 1 - left },
       { edge: 'top', distance: top },
       { edge: 'bottom', distance: 1 - top },
     ] as const;
-    const nearest = candidates
+    const { edge } = candidates
       .filter((entry) => edgeAllowed(entry.edge))
       .reduce((best, entry) => (entry.distance < best.distance ? entry : best));
-    if (nearest.distance < 0 || nearest.distance > 0.28) return null;
-    const edge = nearest.edge;
     if (
       current
         ? !sessions.canDock(current.source, id, true)
@@ -264,23 +304,43 @@
       return null;
     const width = isHorizontal(edge) ? box.width / 2 : box.width;
     const height = isHorizontal(edge) ? box.height : box.height / 2;
+    const from = {
+      x: box.x + (edge === 'right' ? width : 0),
+      y: box.y + (edge === 'bottom' ? height : 0),
+    };
     return {
       kind: 'pane',
       id,
       edge,
-      style: rectStyle(
-        box.x + (edge === 'right' ? width : 0),
-        box.y + (edge === 'bottom' ? height : 0),
-        width,
-        height,
-      ),
+      box: {
+        x: Math.round(from.x + INSET),
+        y: Math.round(from.y + INSET),
+        width: Math.round(width - 2 * INSET),
+        height: Math.round(height - 2 * INSET),
+      },
     };
+  }
+
+  function dropAt(x: number, y: number, current: Drag | null): Zone | null {
+    const hit = document.elementFromPoint?.(x, y);
+    if (!hit || !scope?.contains(hit)) {
+      clearHover();
+      return null;
+    }
+    const tabId = hit.closest<HTMLElement>('[data-dock-tab]')?.dataset.dockTab;
+    if (current && tabId) hoverDestination(tabId, current.source);
+    else clearHover();
+    const strip = hit.closest<HTMLElement>('[data-dock-strip]');
+    if (strip) return stripZone(strip, x, current);
+    const pane = hit.closest<HTMLElement>('[data-pane-id]');
+    return pane ? paneZone(pane, x, y, current) : null;
   }
 
   function outsideWindow(x: number, y: number): boolean {
     return x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight;
   }
 
+  /** Pointer transport: the windows of Termru under the pointer show where it would land. */
   function previewRemote(current: Drag): void {
     if (transport !== 'pointer' || !sessions.canMoveAcrossWindows(current.source)) return;
     if (!outsideWindow(position.x, position.y)) {
@@ -299,18 +359,49 @@
       });
   }
 
+  /** Native transport: leaving the window hands the drag to `outside-transfer.ts`. */
+  function trackOutside(current: Drag): void {
+    if (transport !== 'native') return;
+    const outside = outsideWindow(position.x, position.y);
+    if (outside && !current.outside) {
+      current.outside = beginOutsideTransfer(current.source);
+    } else if (!outside && current.outside) {
+      current.outside.cancel();
+      current.outside = null;
+    }
+  }
+
+  function placeChip(): void {
+    ghostElement?.style.setProperty(
+      'transform',
+      `translate3d(${position.x + CHIP_OFFSET}px, ${position.y + CHIP_OFFSET}px, 0)`,
+    );
+  }
+
+  // The chip appears where the pointer is.
+  $effect(() => {
+    if (ghostElement) placeChip();
+  });
+
+  function begin(current: Drag, event: PointerEvent): void {
+    current.started = true;
+    dockUi.status = '';
+    dockUi.dragging = current.source;
+    ghost = lastGhost = { label: current.label, tone: current.tone };
+    document.documentElement.dataset.dockDrag = '';
+    scope?.setPointerCapture?.(event.pointerId);
+  }
+
   function move(event: PointerEvent): void {
     const current = drag;
-    if (!current || event.pointerId !== current.pointerId || current.nativeButton) return;
+    if (!current || event.pointerId !== current.pointerId) return;
     if (!sourceExists(current.source)) {
       stop();
       return;
     }
     if (!current.started) {
-      if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 5) return;
-      current.started = true;
-      status = '';
-      scope?.setPointerCapture?.(event.pointerId);
+      if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < THRESHOLD) return;
+      begin(current, event);
     }
     event.preventDefault();
     position = { x: event.clientX, y: event.clientY };
@@ -318,16 +409,19 @@
     frame = requestAnimationFrame(() => {
       frame = 0;
       if (drag !== current) return;
-      ghost = { ...position, label: current.label };
-      drop = dropAt(position.x, position.y, current);
-      if (event.pointerType !== 'touch') previewRemote(current);
+      placeChip();
+      setZone(dropAt(position.x, position.y, current));
+      if (current.pointerType !== 'touch') {
+        previewRemote(current);
+        trackOutside(current);
+      }
     });
   }
 
   function stop(restore = true): void {
     const previous = drag;
     drag = null;
-    drop = null;
+    setZone(null);
     ghost = null;
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -335,7 +429,10 @@
     if (hintSent) void routeDock('clear').catch(() => {});
     hintSent = false;
     if (!previous) return;
-    previous.nativeButton?.removeAttribute('draggable');
+    previous.outside?.cancel();
+    previous.outside = null;
+    dockUi.dragging = null;
+    delete document.documentElement.dataset.dockDrag;
     if (previous.started) suppressClick = true;
     if (scope?.hasPointerCapture?.(previous.pointerId))
       scope.releasePointerCapture(previous.pointerId);
@@ -346,6 +443,66 @@
     if (previous.revealedTab === sessions.activeId && previous.originalTab) {
       sessions.setActive(previous.originalTab);
     }
+  }
+
+  /** How long the tabs take to make room: the dock motion, none when motion is reduced. */
+  function motionMs(): number {
+    const value = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--motion-dock'),
+    );
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  function measureTabs(): Map<string, number> {
+    const tabs = Array.from(scope?.querySelectorAll<HTMLElement>('[data-dock-tab]') ?? []);
+    return new Map(
+      tabs.map((tab) => [tab.dataset.dockTab ?? '', tab.getBoundingClientRect().left]),
+    );
+  }
+
+  /**
+   * The tabs that changed place slide from where they were; a tab that is new
+   * grows in. `moved` (the tab that was dragged) lands where it was dropped.
+   * Called once the layout has changed and the DOM has caught up.
+   */
+  function slideTabs(before: Map<string, number>, moved: string): void {
+    const duration = motionMs();
+    if (duration <= 0) return;
+    const easing =
+      getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim() ||
+      'ease-out';
+    for (const tab of Array.from(scope?.querySelectorAll<HTMLElement>('[data-dock-tab]') ?? [])) {
+      if (typeof tab.animate !== 'function') continue;
+      const id = tab.dataset.dockTab ?? '';
+      const from = before.get(id);
+      if (from === undefined) {
+        tab.animate(
+          [
+            { opacity: 0, transform: 'scale(0.92)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration, easing },
+        );
+        continue;
+      }
+      const shift = from - tab.getBoundingClientRect().left;
+      if (id === moved || Math.abs(shift) < 1) continue;
+      tab.animate([{ transform: `translateX(${shift}px)` }, { transform: 'none' }], {
+        duration,
+        easing,
+      });
+    }
+  }
+
+  function panesOf(ids: ReadonlySet<string>): HTMLElement[] {
+    return Array.from(scope?.querySelectorAll<HTMLElement>('[data-pane-id]') ?? []).filter((pane) =>
+      ids.has(pane.dataset.paneId ?? ''),
+    );
+  }
+
+  function focusPane(id: string | null | undefined): void {
+    const handle = id ? getTerminal(id) : undefined;
+    if (handle && !handle.disposed) handle.term.focus();
   }
 
   async function commit(
@@ -359,20 +516,17 @@
         ? [source.paneId]
         : sessions.tabs.find((tab) => tab.id === source.tabId)?.panes.map((pane) => pane.id),
     );
+    const before = measureTabs();
     if (!edgeAllowed(edge) || !sessions.dock(source, id, edge)) return false;
-    status = source.paneId ? 'Pane docked' : 'Tab docked';
+    dockUi.status = source.paneId ? 'Pane moved' : 'Tab moved';
     const movedId = sessions.active?.activePaneId;
-    if (keyboard) choosing = null;
+    if (keyboard) dockUi.choosing = null;
     landing = null;
     clearTimeout(landingTimer);
     await tick();
-    const panes = Array.from(scope?.querySelectorAll<HTMLElement>('[data-pane-id]') ?? []);
-    if (keyboard) {
-      panes
-        .find((element) => element.dataset.paneId === movedId)
-        ?.querySelector<HTMLElement>('[data-pane-dock]')
-        ?.focus();
-    } else showLanding(panes.filter((element) => movedPanes.has(element.dataset.paneId ?? '')));
+    slideTabs(before, '');
+    showLanding(panesOf(movedPanes));
+    if (keyboard) focusPane(movedId);
     return true;
   }
 
@@ -385,27 +539,31 @@
     const top = Math.min(...boxes.map((box) => box.top));
     const right = Math.max(...boxes.map((box) => box.right));
     const bottom = Math.max(...boxes.map((box) => box.bottom));
-    landing = rectStyle(left, top, right - left, bottom - top);
+    landing = rectStyle({ x: left, y: top, width: right - left, height: bottom - top });
     landingTimer = setTimeout(() => {
       landing = null;
     }, 220);
   }
 
-  function commitLocal(current: Drag, final: Drop | null): void {
-    if (final?.kind === 'pane') {
-      void commit(current.source, final.id, final.edge, false).then((moved) => {
+  function commitLocal(current: Drag, final: Zone): void {
+    const { source } = current;
+    if (final.kind === 'pane') {
+      void commit(source, final.id, final.edge, false).then((moved) => {
         if (!moved) restoreTab(current);
       });
-    } else if (final?.kind === 'tab') {
-      sessions.reorder(
-        sessions.tabs.findIndex((tab) => tab.id === current.source.tabId),
-        sessions.tabs.findIndex((tab) => tab.id === final.id),
-      );
-    } else if (final?.kind === 'strip' && sessions.extractPane(current.source, final.id)) {
-      status = 'Pane moved to a new tab';
+      return;
+    }
+    const before = measureTabs();
+    if (!source.paneId) {
+      const from = sessions.tabs.findIndex((tab) => tab.id === source.tabId);
+      sessions.reorder(from, final.index > from ? final.index - 1 : final.index);
+      dockUi.status = 'Tab moved';
+      void tick().then(() => slideTabs(before, source.tabId));
+    } else if (sessions.extractPane(source, sessions.tabs[final.index]?.id ?? '')) {
+      dockUi.status = 'Pane moved to a new tab';
       void tick().then(() => {
-        const panes = Array.from(scope?.querySelectorAll<HTMLElement>('[data-pane-id]') ?? []);
-        showLanding(panes.filter((pane) => pane.dataset.paneId === current.source.paneId));
+        slideTabs(before, '');
+        showLanding(panesOf(new Set([source.paneId ?? ''])));
       });
     }
   }
@@ -429,27 +587,27 @@
 
   function finish(event: PointerEvent): void {
     const current = drag;
-    if (!current || event.pointerId !== current.pointerId || current.native) return;
+    if (!current || event.pointerId !== current.pointerId) return;
     if (!current.started) {
       stop(false);
       return;
     }
     const final = dropAt(event.clientX, event.clientY, current);
+    const released = event.pointerType !== 'touch' && outsideWindow(event.clientX, event.clientY);
+    // A release outside belongs to the transfer; `stop` must not cancel it.
+    const transfer =
+      !final && released && transport === 'native'
+        ? (current.outside ?? beginOutsideTransfer(current.source))
+        : null;
+    if (transfer) current.outside = null;
     stop(final?.kind !== 'pane');
-    if (
-      !final &&
-      transport === 'pointer' &&
-      event.pointerType !== 'touch' &&
-      outsideWindow(event.clientX, event.clientY)
-    ) {
-      void finishPointerDrop(current.source);
-    } else {
-      commitLocal(current, final);
-    }
+    if (final) commitLocal(current, final);
+    else if (transfer) void transfer.release();
+    else if (released && transport === 'pointer') void finishPointerDrop(current.source);
   }
 
   function cancel(event: PointerEvent): void {
-    if (drag?.pointerId === event.pointerId && !drag.native) stop();
+    if (drag?.pointerId === event.pointerId) stop();
   }
 
   function lostCapture(event: PointerEvent): void {
@@ -457,46 +615,21 @@
   }
 
   function escape(event: KeyboardEvent): void {
-    if (drag && event.key === 'Escape' && !drag.native) {
+    if (drag && event.key === 'Escape') {
       event.preventDefault();
       event.stopImmediatePropagation();
       stop();
     }
   }
 
-  function startNative(event: DragEvent): void {
-    const current = drag;
-    if (!current?.nativeButton || !event.dataTransfer) return;
-    const move = sessions.holdWindowDock(current.source);
-    if (!move) {
-      event.preventDefault();
-      stop();
-      return;
-    }
-    const token = crypto.randomUUID();
-    const offered = offerDock(token, move.branch);
-    void offered.catch(() => {});
-    current.native = { token, move, offered, releasedOnDesktop: false, ending: false };
-    current.started = true;
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData(DOCK_MIME, token);
-    const blank = document.createElement('canvas');
-    blank.width = blank.height = 1;
-    event.dataTransfer.setDragImage(blank, 0, 0);
-  }
-
-  function isNativeDock(event: DragEvent): boolean {
-    return event.dataTransfer?.types.includes(DOCK_MIME) ?? false;
-  }
-
-  function queuePreview(x: number, y: number, current: Drag | null, source: string): void {
+  /** A drag from another window: the preview and the drop, with no chip of ours. */
+  function queueRemotePreview(x: number, y: number, source: string): void {
     remotePosition = { x, y };
     remoteSource = source;
     if (remoteFrame) cancelAnimationFrame(remoteFrame);
     remoteFrame = requestAnimationFrame(() => {
       remoteFrame = 0;
-      drop = dropAt(remotePosition.x, remotePosition.y, current);
-      ghost = current ? { ...remotePosition, label: current.label } : null;
+      setZone(dropAt(remotePosition.x, remotePosition.y, null));
     });
   }
 
@@ -505,136 +638,43 @@
     if (remoteFrame) cancelAnimationFrame(remoteFrame);
     remoteFrame = 0;
     remoteSource = null;
-    drop = null;
-    ghost = null;
+    if (!drag) setZone(null);
     clearHover();
   }
 
-  function hoverNative(event: DragEvent): void {
-    if (!isNativeDock(event)) return;
-    event.preventDefault();
-    // An invalid drop inside a Termru window must never tear off a new one.
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-    queuePreview(event.clientX, event.clientY, drag, 'native');
-  }
-
-  function leaveNative(event: DragEvent): void {
-    if (!isNativeDock(event) || event.relatedTarget instanceof Element) return;
-    if (remoteFrame) cancelAnimationFrame(remoteFrame);
-    remoteFrame = requestAnimationFrame(() => clearRemote('native'));
-  }
-
-  async function acceptRemote(token: string, final: Drop | null): Promise<void> {
-    if (!final || final.kind === 'tab') {
+  async function acceptRemote(token: string, final: Zone | null): Promise<void> {
+    if (!final) {
       await rejectDock(token);
       return;
     }
-    const destination: DockDestination = final.kind === 'pane' ? final : { kind: 'strip' };
+    const destination: DockDestination =
+      final.kind === 'pane' ? { kind: 'pane', id: final.id, edge: final.edge } : { kind: 'strip' };
     const moved = await sessions.receiveWindowDock(token, destination);
     if (!moved) return;
-    status = moved.length === 1 ? 'Pane moved here' : 'Tab moved here';
+    dockUi.status = moved.length === 1 ? 'Pane moved here' : 'Tab moved here';
     await tick();
-    const ids = new Set(moved);
-    const panes = Array.from(scope?.querySelectorAll<HTMLElement>('[data-pane-id]') ?? []);
-    showLanding(panes.filter((pane) => ids.has(pane.dataset.paneId ?? '')));
+    showLanding(panesOf(new Set(moved)));
   }
 
-  function dropNative(event: DragEvent): void {
-    if (!isNativeDock(event)) return;
-    event.preventDefault();
-    const token = event.dataTransfer?.getData(DOCK_MIME) ?? null;
-    const current = drag;
-    clearRemote('native');
-    if (!isDockToken(token)) return;
-    const final = dropAt(event.clientX, event.clientY, current);
-    if (current?.native?.token === token) {
-      stop(final?.kind !== 'pane');
-      void settleNative(current.native, 'cancel').then((committed) => {
-        if (!committed) commitLocal(current, final);
-      });
-    } else {
-      void acceptRemote(token, final);
-    }
-  }
-
-  async function settleNative(
-    native: NativeDrag,
-    action: 'cancel' | 'wait' | 'desktop' | 'unreported',
-  ): Promise<boolean> {
-    if (native.ending) return false;
-    native.ending = true;
-    let committed = false;
-    try {
-      await native.offered;
-      if (action === 'cancel') committed = (await cancelDock(native.token)) === 'committed';
-      else if (action === 'unreported') committed = await settleUnreportedDock(native.token);
-      else {
-        if (action === 'desktop') await routeDock('desktop', native.token);
-        committed = await waitForDock(native.token);
-      }
-    } catch (error) {
-      committed = (await cancelDock(native.token).catch(() => 'cancelled')) === 'committed';
-      if (!committed && action !== 'cancel') {
-        notify({ key: 'session.move-failed', values: { detail: errorMessage(error) } });
-      }
-    } finally {
-      native.move.finish(committed);
-    }
-    return committed;
-  }
-
-  function endNative(event: DragEvent): void {
-    const current = drag;
-    const native = current?.native;
-    if (!current || !native) return;
-    clearRemote('native');
-    if (event.dataTransfer?.dropEffect === 'move') {
-      stop();
-      void settleNative(native, 'wait');
-    } else {
-      // GTK may deliver its native result just after WebKit's dragend.
-      setTimeout(() => {
-        if (drag !== current) return;
-        stop();
-        void settleNative(native, native.releasedOnDesktop ? 'desktop' : 'unreported');
-      }, 350);
-    }
-  }
-
-  function handleNativeRelease(token: string): void {
-    if (drag?.native?.token === token) drag.native.releasedOnDesktop = true;
-  }
-
+  /** After a click that ended a drag: it must not also press what is under the pointer. */
   function click(event: MouseEvent): void {
     if (suppressClick && event.detail > 0) {
       event.preventDefault();
       event.stopPropagation();
-      return;
     }
-    const button = fromPage(event, '[data-pane-dock], [data-tab-dock]');
-    if (!button) return;
-    const source = sourceOf(button);
-    if (!source) return;
-    status = '';
-    choosing = source;
-    targetId = targets[0]?.id ?? '';
-    side = 'bottom';
   }
 
   async function extractWithKeyboard(): Promise<void> {
-    if (!choosing || !sessions.extractPane(choosing)) return;
-    const id = choosing.paneId;
-    choosing = null;
-    status = 'Pane moved to a new tab';
+    const source = dockUi.choosing;
+    if (!source || !moveToNewTab(source)) return;
+    dockUi.choosing = null;
     await tick();
-    Array.from(scope?.querySelectorAll<HTMLElement>('[data-pane-dock]') ?? [])
-      .find((button) => button.dataset.paneDock === id)
-      ?.focus();
+    focusPane(source.paneId);
   }
 
   function confirm(event: SubmitEvent): void {
     event.preventDefault();
-    if (choosing && canSubmit) void commit(choosing, targetId, side, true);
+    if (dockUi.choosing && canSubmit) void commit(dockUi.choosing, targetId, side, true);
   }
 
   $effect(() => {
@@ -645,30 +685,27 @@
     void dockTransport().then((value) => {
       if (disposed) return;
       transport = value;
+      if (value !== 'pointer') return;
       const subscribe = (cancel: Promise<() => void>) =>
         void cancel
           .then((unlisten) => (disposed ? unlisten() : stops.push(unlisten)))
           .catch(() => {});
-      if (value === 'native')
-        subscribe(listen<string>(NATIVE_RELEASE, ({ payload }) => handleNativeRelease(payload)));
-      if (value === 'pointer') {
-        subscribe(
-          listen<DockPointer>(POINTER_PREVIEW, ({ payload }) => {
-            if (!drag && !choosing) queuePreview(payload.x, payload.y, null, payload.source);
-          }),
-        );
-        subscribe(listen<string>(POINTER_CLEAR, ({ payload }) => clearRemote(payload)));
-        subscribe(
-          listen<DockPointer>(POINTER_DROP, ({ payload }) => {
-            clearRemote(payload.source);
-            if (isDockToken(payload.token))
-              void acceptRemote(
-                payload.token,
-                choosing ? null : dropAt(payload.x, payload.y, null),
-              );
-          }),
-        );
-      }
+      subscribe(
+        listen<DockPointer>(POINTER_PREVIEW, ({ payload }) => {
+          if (!drag && !dockUi.choosing) queueRemotePreview(payload.x, payload.y, payload.source);
+        }),
+      );
+      subscribe(listen<string>(POINTER_CLEAR, ({ payload }) => clearRemote(payload)));
+      subscribe(
+        listen<DockPointer>(POINTER_DROP, ({ payload }) => {
+          clearRemote(payload.source);
+          if (isDockToken(payload.token))
+            void acceptRemote(
+              payload.token,
+              dockUi.choosing ? null : dropAt(payload.x, payload.y, null),
+            );
+        }),
+      );
     });
     page.addEventListener('pointerdown', start);
     page.addEventListener('click', click, true);
@@ -682,10 +719,8 @@
       page.removeEventListener('lostpointercapture', lostCapture);
       window.removeEventListener('keydown', escape, true);
       clearTimeout(landingTimer);
-      const native = drag?.native;
       stop();
       clearRemote();
-      if (native) void settleNative(native, 'cancel');
     };
   });
 </script>
@@ -694,33 +729,26 @@
   onpointermove={move}
   onpointerup={finish}
   onpointercancel={cancel}
-  onblur={() => {
-    if (!drag?.native) stop();
-  }}
-  ondragstart={startNative}
-  ondragover={hoverNative}
-  ondragleave={leaveNative}
-  ondrop={dropNative}
-  ondragend={endNative}
+  onblur={() => stop()}
 />
 
-{#if drop}
-  {#key `${drop.id}:${drop.kind === 'pane' ? drop.edge : drop.kind}`}
-    <div
-      class="dock-preview"
-      class:tab-marker={drop.kind !== 'pane'}
-      style={drop.style}
-      aria-hidden="true"
-    ></div>
-  {/key}
-{/if}
-{#if ghost}
+{#if preview.mounted && previewZone}
   <div
-    class="dock-ghost"
-    style:transform={`translate3d(${ghost.x + 14}px, ${ghost.y + 14}px, 0)`}
+    class="dock-preview"
+    class:shown={preview.shown}
+    class:marker={previewZone.kind === 'strip'}
+    style:transform={`translate3d(${previewZone.box.x}px, ${previewZone.box.y}px, 0)`}
+    style:width={`${previewZone.box.width}px`}
+    style:height={`${previewZone.box.height}px`}
     aria-hidden="true"
-  >
-    <span>{ghost.label}</span>
+  ></div>
+{/if}
+{#if chip.mounted && chipView}
+  <div class="dock-ghost" bind:this={ghostElement} aria-hidden="true">
+    <span class="chip" class:shown={chip.shown}>
+      <span class="dot {chipView.tone}"></span>
+      <span class="name">{chipView.label}</span>
+    </span>
   </div>
 {/if}
 {#if landing}
@@ -733,14 +761,14 @@
     }}
   ></div>
 {/if}
-<span class="sr-only" role="status">{status}</span>
+<span class="sr-only" role="status">{dockUi.status}</span>
 
 <SessionDialog
-  open={choosing !== null}
-  title={choosing?.paneId ? 'Dock pane' : 'Dock tab'}
+  open={dockUi.choosing !== null}
+  title={dockUi.choosing?.paneId ? 'Move pane' : 'Move tab'}
   role="dialog"
   onclose={() => {
-    choosing = null;
+    dockUi.choosing = null;
   }}
   onsubmit={confirm}
 >
@@ -770,17 +798,17 @@
     <p>There are no available destination panes.</p>
   {/if}
   {#snippet actions()}
-    {#if choosing && sessions.canExtractPane(choosing)}
+    {#if dockUi.choosing && sessions.canExtractPane(dockUi.choosing)}
       <button type="button" class="ghost sx-press" onclick={extractWithKeyboard}>New tab</button>
     {/if}
     <button
       type="button"
       class="ghost sx-press"
       onclick={() => {
-        choosing = null;
+        dockUi.choosing = null;
       }}>Cancel</button
     >
-    <button type="submit" class="primary sx-press" disabled={!canSubmit}>Dock</button>
+    <button type="submit" class="primary sx-press" disabled={!canSubmit}>Move</button>
   {/snippet}
 </SessionDialog>
 
@@ -791,6 +819,13 @@
     height: 1px;
     overflow: hidden;
     clip: rect(0 0 0 0);
+  }
+
+  /* While something is carried, the page is not read or selected and shows the grip. */
+  :global(html[data-dock-drag]),
+  :global(html[data-dock-drag] *) {
+    cursor: grabbing !important;
+    user-select: none !important;
   }
 
   .dock-preview,
@@ -804,54 +839,119 @@
   .dock-preview,
   .dock-landing {
     border: 1px solid var(--termru-accent);
-    border-radius: var(--termru-radius-input);
+    border-radius: var(--termru-radius-pane);
   }
 
+  /*
+   * One element for every target. It is placed with a transform and sized with
+   * width and height, so it glides from one zone to the next (a half of a pane,
+   * another pane, the marker of the strip) instead of appearing again; the
+   * first zone fades it in and the last one fades it out.
+   */
   .dock-preview {
-    background: color-mix(in srgb, var(--termru-accent) 15%, transparent);
-    box-shadow: var(--termru-shadow-float);
-    animation: dock-preview-in var(--motion-dock) var(--ease-out);
+    top: 0;
+    left: 0;
+    box-sizing: border-box;
+    border-color: color-mix(in srgb, var(--termru-accent) 62%, transparent);
+    background: color-mix(in srgb, var(--termru-accent) 14%, transparent);
+    box-shadow:
+      var(--termru-shadow-float),
+      inset 0 0 0 1px color-mix(in srgb, var(--termru-accent) 14%, transparent);
+    opacity: 0;
+    transition:
+      transform var(--motion-dock) var(--ease-out),
+      width var(--motion-dock) var(--ease-out),
+      height var(--motion-dock) var(--ease-out),
+      border-radius var(--motion-dock) var(--ease-out),
+      border-color var(--motion-dock) var(--ease-out),
+      background-color var(--motion-dock) var(--ease-out),
+      box-shadow var(--motion-dock) var(--ease-out),
+      opacity var(--motion-context) var(--ease-out);
+    will-change: transform, opacity;
   }
 
-  .dock-preview.tab-marker {
-    border: 0;
+  .dock-preview.shown {
+    opacity: 1;
+  }
+
+  /* Between two tabs: a bar with a soft glow. */
+  .dock-preview.marker {
+    border-color: transparent;
+    border-radius: 2px;
     background: var(--termru-accent);
-    box-shadow: none;
-    animation: none;
+    box-shadow: 0 0 10px color-mix(in srgb, var(--termru-accent) 70%, transparent);
   }
 
   .dock-ghost {
     top: 0;
     left: 0;
     z-index: 11;
+    will-change: transform;
   }
 
-  .dock-ghost span {
-    display: block;
+  /* The chip rises out of the pointer: a little larger than the tab it carries. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--termru-space-8);
     max-width: 240px;
-    padding: var(--termru-space-6) var(--termru-space-10);
-    overflow: hidden;
-    border: 1px solid var(--termru-accent);
+    padding: var(--termru-space-6) var(--termru-space-12);
+    border: 1px solid color-mix(in srgb, var(--termru-accent) 55%, transparent);
     border-radius: var(--termru-radius-input);
     background: var(--termru-raised);
     box-shadow: var(--termru-shadow-float);
     color: var(--termru-text);
-    text-overflow: ellipsis;
+    font-size: var(--termru-text-body-size);
+    line-height: var(--termru-text-body-lh);
+    font-weight: var(--termru-text-control-weight);
     white-space: nowrap;
-    animation: dock-preview-in var(--motion-dock) var(--ease-out);
+    opacity: 0;
+    transform: scale(0.9);
+    transform-origin: -14px -14px;
+    transition:
+      opacity var(--motion-context) var(--ease-out),
+      transform var(--motion-dock) var(--ease-out);
+  }
+
+  .chip.shown {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+
+  .chip .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The state dot of the tab strip. */
+  .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--termru-live);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--termru-live) 16%, transparent);
+  }
+
+  .dot.busy,
+  .dot.closed {
+    background: var(--termru-warn);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--termru-warn) 16%, transparent);
+  }
+
+  .dot.failed {
+    background: var(--termru-err);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--termru-err) 16%, transparent);
+  }
+
+  .dot.idle {
+    background: var(--termru-text-3);
+    box-shadow: none;
   }
 
   .dock-landing {
     animation: dock-land var(--motion-dock) var(--ease-out) both;
-  }
-
-  @keyframes dock-preview-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
   }
 
   @keyframes dock-land {

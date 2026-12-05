@@ -9,7 +9,6 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionsPage from '../pages/SessionsPage.svelte';
-import SessionDock from './SessionDock.svelte';
 import SplitView from './SplitView.svelte';
 import { acceleratorFor, compactChord } from '../keybindings';
 import { hosts } from '../stores/hosts.svelte';
@@ -1077,6 +1076,8 @@ describe('the toolbar', () => {
       'Find in terminal',
       'Clear scrollback',
       'Copy SSH command',
+      'Move…',
+      'Move to new window',
       'Close session',
     ]);
     // The shortcuts are shown like the context menu shows them.
@@ -1231,187 +1232,6 @@ describe('panes in a narrow window', () => {
     flushSync();
     expect(stage.querySelector('.split')?.classList.contains('rows')).toBe(true);
     unmount(view);
-  });
-});
-
-describe('terminal docking', () => {
-  const dockButton = (pane: Pane) =>
-    target.querySelector<HTMLButtonElement>(`[data-pane-dock="${pane.id}"]`)!;
-  const dialog = () => target.querySelector<HTMLElement>('[role="dialog"]');
-  const preview = () => target.querySelector<HTMLElement>('.dock-preview');
-
-  function pointer(element: EventTarget, kind: string, x = 0, y = 0): void {
-    element.dispatchEvent(
-      new PointerEvent(kind, {
-        pointerId: 1,
-        isPrimary: true,
-        bubbles: true,
-        cancelable: true,
-        clientX: x,
-        clientY: y,
-      }),
-    );
-    flushSync();
-  }
-
-  it('docks with the keyboard without opening or disposing another terminal', async () => {
-    const { tab, pane } = openTab('target');
-    const { pane: moved } = openTab('source');
-    mountPage();
-    const handle = terminalOf(moved).handle;
-    await vi.waitFor(() => expect(handle.generation).toBe(moved.generation));
-    const opened = callsOf('session_open').length;
-
-    const trigger = dockButton(moved);
-    trigger.focus();
-    click(trigger);
-    expect(dialog()).not.toBeNull();
-    const [destination, position] = Array.from(dialog()!.querySelectorAll('select'));
-    expect(destination.value).toBe(pane.id);
-    type(position, 'right');
-    dialog()!
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    flushSync();
-    expect(sessions.activeId).toBe(tab.id);
-    expect(sessions.paneById(moved.id)).toBe(moved);
-    expect(getTerminal(moved.id)).toBe(handle);
-    expect(handle.disposed).toBe(false);
-    expect(callsOf('session_open')).toHaveLength(opened);
-    expect(callsOf('session_close')).toHaveLength(0);
-    await vi.waitFor(() => expect(document.activeElement).toBe(dockButton(moved)));
-  });
-
-  it('keeps keyboard focus on the dock button when it activates another pane', async () => {
-    const { pane } = openTab('first');
-    const other = sessions.splitActive('rows')!;
-    mountPage();
-    const { term } = terminalOf(pane);
-    const before = term.focuses;
-    expect(sessions.active?.activePaneId).toBe(other.id);
-
-    const trigger = dockButton(pane);
-    trigger.focus();
-    flushSync();
-    expect(sessions.active?.activePaneId).toBe(pane.id);
-    expect(document.activeElement).toBe(trigger);
-    expect(term.focuses).toBe(before);
-  });
-
-  it('previews pane edges without altering the tree, cancels, and commits on a later drop', async () => {
-    const { tab, pane } = openTab();
-    const moved = sessions.splitActive('rows')!;
-    mountPage();
-    const section = target.querySelector<HTMLElement>(`[data-pane-id="${pane.id}"]`)!;
-    vi.spyOn(section, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 200, 200));
-    const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
-    Object.defineProperty(document, 'elementFromPoint', {
-      configurable: true,
-      value: () => section,
-    });
-    const root = tab.root;
-    try {
-      for (const cancel of ['Escape', 'pointercancel', 'lostpointercapture', 'blur']) {
-        pointer(dockButton(moved), 'pointerdown', 200, 390);
-        pointer(window, 'pointermove', 110, 200);
-        await vi.waitFor(() => expect(preview()?.style.width).toBe('100px'));
-        expect(target.querySelector('.dock-ghost')).not.toBeNull();
-        expect(tab.root).toBe(root);
-        if (cancel === 'Escape') press(window, cancel);
-        else if (cancel === 'blur') window.dispatchEvent(new Event('blur'));
-        else if (cancel === 'lostpointercapture')
-          pointer(target.querySelector('[data-sx-page]')!, cancel);
-        else pointer(window, cancel);
-        flushSync();
-        expect(preview()).toBeNull();
-        expect(target.querySelector('.dock-ghost')).toBeNull();
-        expect(tab.root).toBe(root);
-      }
-
-      pointer(dockButton(moved), 'pointerdown', 200, 390);
-      pointer(window, 'pointermove', 110, 200);
-      pointer(window, 'pointerup', 110, 200);
-      expect(tab.root).toMatchObject({
-        kind: 'split',
-        direction: 'columns',
-        first: { kind: 'leaf', pane: moved.id },
-      });
-      expect(preview()).toBeNull();
-    } finally {
-      if (original) Object.defineProperty(document, 'elementFromPoint', original);
-      else Reflect.deleteProperty(document, 'elementFromPoint');
-    }
-  });
-
-  it('docks the whole tab from its tab strip and preserves the existing branch and terminals', async () => {
-    const { tab: source, pane: moved } = openTab('source');
-    sessions.splitActive('rows');
-    const oldRoot = source.root;
-    const { tab: destination, pane } = openTab('target');
-    mountPage();
-    const handle = terminalOf(moved).handle;
-    const section = target.querySelector<HTMLElement>(`[data-pane-id="${pane.id}"]`)!;
-    const sourceLabel = target.querySelector<HTMLElement>(`[data-tab-drag="${source.id}"]`)!;
-    vi.spyOn(section, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 200, 200));
-    const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
-    Object.defineProperty(document, 'elementFromPoint', {
-      configurable: true,
-      value: () => section,
-    });
-    try {
-      pointer(sourceLabel, 'pointerdown', 30, 20);
-      pointer(window, 'pointermove', 200, 290);
-      await vi.waitFor(() => expect(preview()?.style.height).toBe('100px'));
-      expect(target.querySelector('.dock-ghost')?.textContent).toBe('source');
-      pointer(window, 'pointerup', 200, 290);
-      expect(sessions.tabs.map((entry) => entry.id)).toEqual([destination.id]);
-      expect(destination.root.kind === 'split' && destination.root.second).toBe(oldRoot);
-      expect(getTerminal(moved.id)).toBe(handle);
-      expect(handle.disposed).toBe(false);
-    } finally {
-      if (original) Object.defineProperty(document, 'elementFromPoint', original);
-      else Reflect.deleteProperty(document, 'elementFromPoint');
-    }
-  });
-
-  it('can reveal another tab during a pane drag and then return to its source tab', async () => {
-    const { tab: source, pane } = openTab('source');
-    sessions.splitActive('rows');
-    const { tab: destination } = openTab('target');
-    sessions.setActive(source.id);
-    mountPage();
-    const tabElement = (id: string) => target.querySelector(`[data-dock-tab="${id}"]`);
-    let hit = tabElement(destination.id);
-    const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
-    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => hit });
-    try {
-      pointer(dockButton(pane), 'pointerdown', 200, 390);
-      pointer(window, 'pointermove', 100, 30);
-      await vi.waitFor(() => expect(sessions.activeId).toBe(destination.id), { timeout: 4000 });
-      hit = tabElement(source.id);
-      pointer(window, 'pointermove', 50, 30);
-      await vi.waitFor(() => expect(sessions.activeId).toBe(source.id), { timeout: 4000 });
-      press(window, 'Escape');
-      expect(sessions.tabs.map((entry) => entry.id)).toEqual([source.id, destination.id]);
-      expect(sessions.tabOfPane(pane.id)).toBe(source);
-    } finally {
-      if (original) Object.defineProperty(document, 'elementFromPoint', original);
-      else Reflect.deleteProperty(document, 'elementFromPoint');
-    }
-  });
-
-  it('explains the horizontal constraint in a stacked workspace', () => {
-    const { pane } = openTab();
-    sessions.splitActive('rows');
-    const source = document.createElement('button');
-    source.dataset.paneDock = pane.id;
-    target.appendChild(source);
-    component = mount(SessionDock, { target, props: { scope: target, stacked: true } });
-    flushSync();
-    click(source);
-    expect(dialog()?.textContent).toContain('Widen the window to dock to the left or right.');
-    expect(dialog()?.querySelector<HTMLOptionElement>('option[value="left"]')?.disabled).toBe(true);
-    expect(dialog()?.querySelector<HTMLOptionElement>('option[value="top"]')?.disabled).toBe(false);
   });
 });
 

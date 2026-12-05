@@ -318,8 +318,10 @@ submits a form dialog. The focus returns to the control that opened it.
   switched on, so what the remote shell prints is not announced. A screen
   reader user can copy the output and read it elsewhere, but cannot follow a
   session live. This needs a preference and a decision on what to announce.
-- **Reordering session tabs is a drag only.** There is no keyboard way to move
-  a tab.
+- **Reordering session tabs is a drag only.** The Move menu of a tab (the Menu
+  key or Shift+F10 on it) docks the tab next to a pane or opens it in a window
+  from the keyboard, and has a dialog for a pane's place, but no keyboard way
+  changes a tab's place in the strip.
 - **`role="toolbar"` without arrow keys.** The session toolbar and every
   button in it is a tab stop (about five); the toolbar pattern would make it
   one stop with Left and Right inside.
