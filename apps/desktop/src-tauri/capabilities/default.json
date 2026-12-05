@@ -31,8 +31,6 @@
           "url": "mailto:*"
         }
       ]
-    },
-    "clipboard-manager:allow-read-text",
-    "clipboard-manager:allow-write-text"
+    }
   ]
 }

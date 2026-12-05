@@ -1,4 +1,6 @@
 pub mod app_info;
+#[cfg(not(target_os = "android"))]
+pub mod clipboard;
 pub mod hosts;
 #[cfg(not(target_os = "android"))]
 pub mod identity_keys;

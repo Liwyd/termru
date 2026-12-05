@@ -70,7 +70,14 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The clipboard of this process (`commands/clipboard.rs`): see there why the
+# clipboard plugin is not used on Linux.
 gtk = "0.18"
+
+[target.'cfg(not(any(target_os = "linux", target_os = "android")))'.dependencies]
+# The clipboard commands on Windows and macOS. The clipboard plugin already
+# brings the crate in; this names it to tell an empty clipboard from a failure.
+arboard = { version = "3.6", default-features = false }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "2"

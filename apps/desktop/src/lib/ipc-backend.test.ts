@@ -30,30 +30,86 @@ afterEach(() => {
   tauriInvoke.mockReset();
 });
 
+/** Makes the WebView clipboard API fail, so a test sees when it is used. */
+function denyWebViewClipboard() {
+  const denied = vi.fn(async () => {
+    throw new Error('WebView permission denied');
+  });
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { readText: denied, writeText: denied },
+  });
+  return denied;
+}
+
 describe('native clipboard', () => {
-  it('uses the OS clipboard when the WebView clipboard API is denied', async () => {
+  it("uses the app's own clipboard commands when the WebView clipboard API is denied", async () => {
     setWindowLabel('main');
-    const denied = vi.fn(async () => {
-      throw new Error('WebView permission denied');
-    });
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { readText: denied, writeText: denied },
-    });
+    const denied = denyWebViewClipboard();
     tauriInvoke.mockResolvedValueOnce('native text').mockResolvedValueOnce(undefined);
     expect(await readClipboardText()).toBe('native text');
     await writeClipboardText('selected output');
-    expect(tauriInvoke).toHaveBeenNthCalledWith(1, 'plugin:clipboard-manager|read_text');
-    expect(tauriInvoke).toHaveBeenNthCalledWith(2, 'plugin:clipboard-manager|write_text', {
+    expect(tauriInvoke).toHaveBeenNthCalledWith(1, 'clipboard_read_text');
+    expect(tauriInvoke).toHaveBeenNthCalledWith(2, 'clipboard_write_text', {
       text: 'selected output',
     });
     expect(denied).not.toHaveBeenCalled();
   });
 
+  it('does not use the clipboard plugin on the desktop', async () => {
+    setWindowLabel('session-1');
+    tauriInvoke.mockResolvedValue('');
+    await readClipboardText();
+    await writeClipboardText('x');
+    const commands = tauriInvoke.mock.calls.map(([command]) => command);
+    expect(commands).toEqual(['clipboard_read_text', 'clipboard_write_text']);
+  });
+
+  it('answers an empty clipboard with an empty string, not an error', async () => {
+    setWindowLabel('main');
+    tauriInvoke.mockResolvedValueOnce('');
+    await expect(readClipboardText()).resolves.toBe('');
+  });
+
   it('reports native access errors without reading a second clipboard source', async () => {
     setWindowLabel('session-test');
+    const denied = denyWebViewClipboard();
     tauriInvoke.mockRejectedValueOnce(new Error('native clipboard unavailable'));
     await expect(readClipboardText()).rejects.toThrow('native clipboard unavailable');
+    tauriInvoke.mockRejectedValueOnce(new Error('native clipboard unavailable'));
+    await expect(writeClipboardText('x')).rejects.toThrow('native clipboard unavailable');
+    expect(denied).not.toHaveBeenCalled();
+  });
+
+  it("keeps Android on the clipboard plugin, which the app's own commands do not cover", async () => {
+    setWindowLabel('main');
+    const userAgent = vi
+      .spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36');
+    try {
+      tauriInvoke.mockResolvedValueOnce('phone text').mockResolvedValueOnce(undefined);
+      expect(await readClipboardText()).toBe('phone text');
+      await writeClipboardText('selected output');
+      expect(tauriInvoke).toHaveBeenNthCalledWith(1, 'plugin:clipboard-manager|read_text');
+      expect(tauriInvoke).toHaveBeenNthCalledWith(2, 'plugin:clipboard-manager|write_text', {
+        text: 'selected output',
+      });
+    } finally {
+      userAgent.mockRestore();
+    }
+  });
+
+  it('uses the WebView clipboard outside the packaged app', async () => {
+    const readText = vi.fn(async () => 'browser text');
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText, writeText },
+    });
+    expect(await readClipboardText()).toBe('browser text');
+    await writeClipboardText('copied');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('copied');
+    expect(tauriInvoke).not.toHaveBeenCalled();
   });
 });
 

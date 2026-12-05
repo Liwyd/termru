@@ -197,6 +197,10 @@ fn build() -> tauri::Result<tauri::App> {
             android_documents::sftp_upload_document,
             #[cfg(target_os = "android")]
             android_documents::sftp_download_document,
+            #[cfg(not(target_os = "android"))]
+            commands::clipboard::clipboard_read_text,
+            #[cfg(not(target_os = "android"))]
+            commands::clipboard::clipboard_write_text,
             commands::layout::layout_save,
             commands::layout::layout_load,
             #[cfg(not(target_os = "android"))]

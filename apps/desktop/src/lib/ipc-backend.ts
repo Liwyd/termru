@@ -85,10 +85,26 @@ export function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
   return mock ? mock.invoke<T>(cmd, args) : tauriInvoke<T>(cmd, args);
 }
 
-/** Use the OS clipboard in a packaged app; WebView clipboard permissions differ by platform. */
+/** True in the Android build, whose clipboard is the plugin's (the desktop one is Termru's own). */
+function isAndroid(): boolean {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+}
+
+/**
+ * The text on the OS clipboard in a packaged app; WebView clipboard
+ * permissions differ by platform. An empty clipboard, or one that holds
+ * something other than text, is an empty string; a clipboard that cannot be
+ * reached rejects.
+ *
+ * The desktop app reads through its own command, not the clipboard plugin:
+ * on GNOME's Wayland the plugin (arboard) goes through XWayland, which only
+ * answers a focused X11 client, so the read always failed.
+ */
 export async function readClipboardText(): Promise<string> {
   if (!mock && windowLabel() !== null) {
-    return tauriInvoke<string>('plugin:clipboard-manager|read_text');
+    return tauriInvoke<string>(
+      isAndroid() ? 'plugin:clipboard-manager|read_text' : 'clipboard_read_text',
+    );
   }
   return navigator.clipboard.readText();
 }
@@ -96,7 +112,10 @@ export async function readClipboardText(): Promise<string> {
 /** Plain text only: no clipboard images, HTML, or implicit background reads. */
 export async function writeClipboardText(text: string): Promise<void> {
   if (!mock && windowLabel() !== null) {
-    await tauriInvoke<void>('plugin:clipboard-manager|write_text', { text });
+    await tauriInvoke<void>(
+      isAndroid() ? 'plugin:clipboard-manager|write_text' : 'clipboard_write_text',
+      { text },
+    );
     return;
   }
   await navigator.clipboard.writeText(text);

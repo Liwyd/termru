@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+* Paste and copy work on GNOME under Wayland. The desktop app now reads and
+  writes the text clipboard through its own commands (the GTK clipboard on
+  Linux) instead of the clipboard plugin, whose X11 fallback could not read
+  the clipboard of a Wayland window. An empty clipboard, or one that holds
+  something other than text, pastes nothing and no longer reports an error.
+
 ## [0.5.0] — 2026-12-05
 
 ### Added

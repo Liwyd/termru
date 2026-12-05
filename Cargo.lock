@@ -6220,6 +6220,7 @@ name = "termru-desktop"
 version = "0.5.0"
 dependencies = [
  "android-native-keyring-store",
+ "arboard",
  "async-trait",
  "base64 0.22.1",
  "chrono",

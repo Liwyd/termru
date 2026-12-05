@@ -8,9 +8,10 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Terminal from '../components/Terminal.svelte';
+import { notices } from '../notify.svelte';
 import { prefs } from '../stores/prefs.svelte';
 import { sessions } from '../stores/sessions.svelte';
-import { callsOf, resetTauriMock } from '../test-support/tauri-core-mock';
+import { answers, callsOf, failures, resetTauriMock } from '../test-support/tauri-core-mock';
 import {
   fitSize,
   resetXtermMock,
@@ -289,6 +290,104 @@ describe('terminal keyboard and clipboard', () => {
     terminals[0].selection = '';
     terminals[0].selectionHandler?.();
     expect(writeText).not.toHaveBeenCalled();
+  });
+});
+
+describe('terminal paste through the native clipboard command', () => {
+  type Internals = { __TAURI_INTERNALS__?: unknown };
+
+  beforeEach(() => {
+    // A packaged window: the clipboard is read by the app's own command.
+    (globalThis as Internals).__TAURI_INTERNALS__ = {
+      metadata: { currentWebview: { label: 'main' } },
+    };
+    notices.reset();
+  });
+
+  afterEach(() => {
+    delete (globalThis as Internals).__TAURI_INTERNALS__;
+    notices.reset();
+  });
+
+  const pasteChord = () =>
+    new KeyboardEvent('keydown', {
+      key: 'V',
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+  const settle = () => new Promise<void>((done) => setTimeout(done, 0));
+
+  it('pastes the text of the command', async () => {
+    answers.set('clipboard_read_text', 'echo safe');
+    const onPaste = vi.fn();
+    const handle = createTerminal('pane-1', container(), appearanceFromPrefs(), {
+      ...hooks,
+      onPaste,
+    });
+    handle.element.dispatchEvent(pasteChord());
+    await vi.waitFor(() => expect(onPaste).toHaveBeenCalledExactlyOnceWith('echo safe'));
+    expect(callsOf('clipboard_read_text')).toHaveLength(1);
+    expect(callsOf('plugin:clipboard-manager|read_text')).toHaveLength(0);
+    expect(notices.visible).toHaveLength(0);
+  });
+
+  it('treats an empty clipboard as nothing to paste, not as a failure', async () => {
+    answers.set('clipboard_read_text', '');
+    const onPaste = vi.fn();
+    const handle = createTerminal('pane-1', container(), appearanceFromPrefs(), {
+      ...hooks,
+      onPaste,
+    });
+    handle.element.dispatchEvent(pasteChord());
+    await vi.waitFor(() => expect(callsOf('clipboard_read_text')).toHaveLength(1));
+    await settle();
+    expect(onPaste).not.toHaveBeenCalled();
+    expect(notices.visible).toHaveLength(0);
+
+    // The empty read released the chord: the next one reads again.
+    answers.set('clipboard_read_text', 'ls');
+    handle.element.dispatchEvent(pasteChord());
+    await vi.waitFor(() => expect(onPaste).toHaveBeenCalledExactlyOnceWith('ls'));
+  });
+
+  it('tells the user when the clipboard could not be read', async () => {
+    failures.set('clipboard_read_text', 'The clipboard did not answer in time');
+    const onPaste = vi.fn();
+    const handle = createTerminal('pane-1', container(), appearanceFromPrefs(), {
+      ...hooks,
+      onPaste,
+    });
+    handle.element.dispatchEvent(pasteChord());
+    await vi.waitFor(() =>
+      expect(notices.visible.map((notice) => notice.key)).toEqual(['clipboard.read-failed']),
+    );
+    expect(onPaste).not.toHaveBeenCalled();
+  });
+
+  it('does not paste a delayed command read into a replacement connection', async () => {
+    let resolve: (text: string) => void = () => {};
+    answers.set(
+      'clipboard_read_text',
+      () =>
+        new Promise<string>((done) => {
+          resolve = done;
+        }),
+    );
+    const onPaste = vi.fn();
+    const handle = createTerminal('pane-1', container(), appearanceFromPrefs(), {
+      ...hooks,
+      onPaste,
+    });
+    handle.element.dispatchEvent(pasteChord());
+    await vi.waitFor(() => expect(callsOf('clipboard_read_text')).toHaveLength(1));
+    handle.generation++;
+    resolve('must not reach another connection');
+    await settle();
+    expect(onPaste).not.toHaveBeenCalled();
+    expect(notices.visible).toHaveLength(0);
   });
 });
 
