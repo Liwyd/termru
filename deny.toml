@@ -43,7 +43,11 @@ allow = [
     "0BSD",
     "Unlicense",
 ]
-exceptions = []
+exceptions = [
+    # Mozilla's CA certificate bundle, used by the updater's HTTPS client.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+]
 
 [bans]
 multiple-versions = "warn"
