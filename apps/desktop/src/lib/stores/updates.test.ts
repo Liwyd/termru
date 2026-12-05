@@ -127,6 +127,64 @@ describe('software updates', () => {
     expect(updates.ready).toBe(true);
   });
 
+  it('treats a dismissed administrator prompt as a cancellation and keeps the package ready', async () => {
+    backend.invoke.mockResolvedValueOnce({ ...report, downloaded: true });
+    await updates.check();
+    backend.invoke.mockRejectedValueOnce({ code: 'cancelled', message: 'Installation cancelled' });
+    await updates.install(async () => {});
+    expect(updates.status).toBe('Installation cancelled.');
+    expect(updates.error).toBe('');
+    expect(updates.ready).toBe(true);
+    expect(updates.busy).toBeNull();
+
+    // The same verified package can be installed again without a new download.
+    backend.invoke.mockResolvedValueOnce('restarting');
+    await updates.install(async () => {});
+    expect(updates.status).toBe('Termru is restarting.');
+    expect(updates.error).toBe('');
+    expect(backend.invoke.mock.calls.map(([command]) => command)).toEqual([
+      'update_check',
+      'update_install',
+      'update_install',
+    ]);
+  });
+
+  it('shows installer failures as errors and keeps the package for another try', async () => {
+    backend.invoke.mockResolvedValueOnce({ ...report, downloaded: true });
+    await updates.check();
+    backend.invoke.mockRejectedValueOnce({
+      message: 'Flatpak could not install the update: Failed to open file',
+    });
+    await updates.install(async () => {});
+    expect(updates.error).toBe('Flatpak could not install the update: Failed to open file');
+    expect(updates.status).toBe('');
+    expect(updates.ready).toBe(true);
+  });
+
+  it('runs the same install-and-restart flow for every self-installing Linux package', async () => {
+    for (const assetName of [
+      'Termru-0.5.2-x86_64.flatpak',
+      'Termru_0.5.2_amd64.deb',
+      'Termru-0.5.2-1.x86_64.rpm',
+    ]) {
+      const flow = new UpdatesStore();
+      backend.invoke.mockResolvedValueOnce({
+        ...report,
+        release: { ...report.release, kind: 'restart', assetName },
+        downloaded: true,
+      });
+      await flow.check();
+      const prepared = vi.fn(async () => {});
+      backend.invoke.mockImplementationOnce(async () => {
+        expect(prepared).toHaveBeenCalledOnce();
+        return 'restarting';
+      });
+      await flow.install(prepared);
+      expect(flow.status).toBe('Termru is restarting.');
+      expect(flow.error).toBe('');
+    }
+  });
+
   it('requires a fresh download when the installer invalidates a staged package', async () => {
     backend.invoke.mockResolvedValueOnce({ ...report, downloaded: true });
     await updates.check();

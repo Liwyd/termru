@@ -89,6 +89,16 @@ The **local terminal runs inside the Flatpak sandbox**, with `/bin/sh` and
 the runtime's tools. Use the Debian, RPM or AppImage package if you need
 the native host terminal.
 
+The bundle also asks for access to `org.freedesktop.Flatpak`, so that
+**Install and restart** in Termru can install the next bundle and reopen
+Termru through the host's Flatpak. That permission lets Termru run commands
+on the host, so the sandbox no longer confines it. Remove it with
+`flatpak override --user --no-talk-name=org.freedesktop.Flatpak com.liwyd.termru`
+if you prefer; updates then open or save the verified bundle for you to
+install. Bundles from 0.5.1 and older lack the permission: install the first
+newer bundle yourself with
+`flatpak install --user --reinstall "./Termru-${VERSION}-x86_64.flatpak"`.
+
 ## Windows (NSIS installer)
 
 The installer installs for the current user; no administrator rights are
@@ -170,9 +180,13 @@ save the main workspace and restart through Tauri. Move detached sessions
 back to the main window first; restarting ends live connections and restores
 the saved tabs for reconnecting.
 
-Debian, RPM and Flatpak open the downloaded, verified package in the system
-installer. If no installer is associated, save the package and use your
-normal package manager. Android uses its system installer and may ask you
-to allow Termru to install updates. Application permissions still apply.
+Flatpak installs the verified bundle itself and reopens Termru, as long as
+it has the `org.freedesktop.Flatpak` permission (see above). Debian and RPM
+installations do the same through `pkexec`, which asks for your
+administrator password. Without that permission or without `pkexec`, Termru
+opens the downloaded, verified package in the system installer instead; if no
+installer is associated, save the package and use your normal package
+manager. Android uses its system installer and may ask you to allow Termru
+to install updates. Application permissions still apply.
 Users of 0.4.1 or earlier need to install the first updater-enabled version
 manually.

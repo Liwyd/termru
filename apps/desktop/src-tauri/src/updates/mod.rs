@@ -1,6 +1,8 @@
 //! GitHub release discovery and user-initiated, verified update installation.
 
 mod github;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "android")]
 mod mobile;
 
@@ -63,6 +65,8 @@ struct Artifact {
     asset: Asset,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     signed: tauri_plugin_updater::Update,
+    #[cfg(target_os = "linux")]
+    install: linux::Install,
 }
 
 struct Candidate {
@@ -159,6 +163,8 @@ struct Target {
     manifest_key: &'static str,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     extension: &'static str,
+    #[cfg(target_os = "linux")]
+    install: linux::Install,
 }
 
 fn target(_app: &AppHandle) -> Option<Target> {
@@ -186,32 +192,7 @@ fn target(_app: &AppHandle) -> Option<Target> {
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        use tauri::utils::{config::BundleType, platform::bundle_type};
-        if Path::new("/.flatpak-info").is_file() {
-            return Some(Target {
-                kind: InstallKind::Package,
-                manifest_key: "linux-x86_64-flatpak",
-                extension: ".flatpak",
-            });
-        }
-        match bundle_type() {
-            Some(BundleType::AppImage) if _app.env().appimage.is_some() => Some(Target {
-                kind: InstallKind::Restart,
-                manifest_key: "linux-x86_64-appimage",
-                extension: ".AppImage",
-            }),
-            Some(BundleType::Deb) => Some(Target {
-                kind: InstallKind::Package,
-                manifest_key: "linux-x86_64-deb",
-                extension: ".deb",
-            }),
-            Some(BundleType::Rpm) => Some(Target {
-                kind: InstallKind::Package,
-                manifest_key: "linux-x86_64-rpm",
-                extension: ".rpm",
-            }),
-            _ => None,
-        }
+        linux::target(_app)
     }
 
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -351,7 +332,12 @@ async fn prepare_artifact(
         ));
     }
     let asset = release.desktop_asset(&signed.download_url, target.extension)?;
-    Ok(Artifact { asset, signed })
+    Ok(Artifact {
+        asset,
+        signed,
+        #[cfg(target_os = "linux")]
+        install: target.install,
+    })
 }
 
 #[cfg(target_os = "android")]
@@ -597,6 +583,17 @@ fn invalid_staged(state: &UpdateState, error: CommandError) -> CommandError {
     CommandError::with_code("invalid_package", error.message)
 }
 
+/// A failed external installer keeps the staged package unless its bytes no
+/// longer verify.
+#[cfg(target_os = "linux")]
+fn installer_error(state: &UpdateState, error: CommandError) -> CommandError {
+    if error.code.as_deref() == Some("invalid_package") {
+        invalid_staged(state, error)
+    } else {
+        error
+    }
+}
+
 fn staged_of(state: &UpdateState) -> Result<(Arc<Candidate>, Arc<Staged>), CommandError> {
     let workflow = state.lock();
     workflow
@@ -641,22 +638,39 @@ pub(crate) async fn update_install(
     }
 
     #[cfg(target_os = "linux")]
-    if candidate.summary.kind == InstallKind::Package {
-        // Keep a verified package available while the external installer has
-        // it open. Old handoff files are cleaned during later download attempts.
-        if let Err(error) = verify(&app, &candidate, Arc::clone(&staged)).await {
-            return Err(invalid_staged(&state, error));
+    {
+        let artifact = artifact_of(&candidate)?;
+        match artifact.install {
+            // Tauri's updater replaces the AppImage below.
+            linux::Install::AppImage => {}
+            linux::Install::Handoff => {
+                // Keep a verified package available while the external installer has
+                // it open. Old handoff files are cleaned during later download attempts.
+                if let Err(error) = verify(&app, &candidate, Arc::clone(&staged)).await {
+                    return Err(invalid_staged(&state, error));
+                }
+                tauri_plugin_opener::open_path(&staged.path, None::<&str>)
+                    .map_err(|_| CommandError::new(
+                        "Could not open the system installer. Save the package and open it from the file manager.",
+                    ))?;
+                staged
+                    ._directory
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .disable_cleanup(true);
+                return Ok(InstallResult::PackageOpened);
+            }
+            linux::Install::Flatpak(scope) => {
+                return linux::install_flatpak(&app, staged, artifact, scope)
+                    .await
+                    .map_err(|error| installer_error(&state, error));
+            }
+            linux::Install::SystemPackage(format) => {
+                return linux::install_system_package(&app, staged, artifact, format)
+                    .await
+                    .map_err(|error| installer_error(&state, error));
+            }
         }
-        tauri_plugin_opener::open_path(&staged.path, None::<&str>)
-            .map_err(|_| CommandError::new(
-                "Could not open the system installer. Save the package and open it from the file manager.",
-            ))?;
-        staged
-            ._directory
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .disable_cleanup(true);
-        return Ok(InstallResult::PackageOpened);
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]

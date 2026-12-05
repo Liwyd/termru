@@ -38,3 +38,5 @@ adding a new ADR and marking the old one *Superseded by NNNN*.
 * [0019: Pointer docking](0019-pointer-docking.md)
 
 * [0020: Wayland GTK docking](0020-wayland-gtk-docking.md)
+
+* [0021: Self-installing Linux updates](0021-self-installing-linux-updates.md)

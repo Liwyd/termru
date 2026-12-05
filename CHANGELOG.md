@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-06
+
+### Changed
+
+* On Linux, **Install and restart** now installs the update and reopens
+  Termru for Flatpak and for Debian and RPM packages too, like the AppImage
+  and the Windows installer. A Flatpak installs its verified bundle through
+  the host (`flatpak-spawn --host`), which needs the new permission
+  `org.freedesktop.Flatpak`: the sandbox no longer confines Termru, as with
+  other terminal emulators. A Debian or RPM package installs through
+  `pkexec` after the system's administrator prompt; dismissing the prompt
+  says "Installation cancelled." and keeps the verified package. Without the
+  permission or without `pkexec`, the package is still opened or saved for
+  you to install. Installations of 0.5.1 and older lack the permission, so
+  the first update to this version needs one manual
+  `flatpak install --user --reinstall --bundle Termru-<version>-x86_64.flatpak`;
+  later ones are automatic.
+  [ADR 0021](docs/architecture/0021-self-installing-linux-updates.md)
+* The Android launcher icon shows the whole mascot centred on a white square,
+  inside the area every launcher mask keeps, instead of a zoomed, clipped crop.
+
 ## [0.5.1] - 2026-12-06
 
 ### Changed

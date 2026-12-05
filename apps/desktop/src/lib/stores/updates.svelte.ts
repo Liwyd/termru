@@ -25,6 +25,8 @@ type InstallResult =
 
 type Action = 'check' | 'download' | 'install' | 'save';
 
+const INSTALL_CANCELLED = 'Installation cancelled.';
+
 function hasErrorCode(error: unknown, code: string): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
@@ -137,14 +139,19 @@ export class UpdatesStore {
           'Package handed to the system. Complete installation in your package manager.',
         permission_required:
           'Allow installs from Termru in Android settings, then return and tap Install update again.',
-        cancelled: 'Installation cancelled.',
+        cancelled: INSTALL_CANCELLED,
         installed: 'Android installed the update. Reopen Termru to use the new version.',
         restarting: 'Termru is restarting.',
       };
       this.status = status[result];
     } catch (error) {
-      if (hasErrorCode(error, 'invalid_package')) this.ready = false;
-      this.error = errorMessage(error);
+      if (hasErrorCode(error, 'cancelled')) {
+        // A dismissed administrator prompt: the verified package stays ready.
+        this.status = INSTALL_CANCELLED;
+      } else {
+        if (hasErrorCode(error, 'invalid_package')) this.ready = false;
+        this.error = errorMessage(error);
+      }
     } finally {
       this.busy = null;
     }

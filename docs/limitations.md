@@ -6,9 +6,13 @@ security-relevant part of this list is also tracked in the
 
 ## Testing and platforms
 
-* **Flatpak is sandboxed.** Its local shell runs `/bin/sh` inside GNOME
-  Platform 51, not on the host. `~/.ssh` is read-only; other local files use
-  the picker portal. Native and Flatpak app data are separate. The recipe
+* **Flatpak is sandboxed, except for updating itself.** Its local shell runs
+  `/bin/sh` inside GNOME Platform 51, not on the host. `~/.ssh` is read-only;
+  other local files use the picker portal. Native and Flatpak app data are
+  separate. Since the permission `org.freedesktop.Flatpak` (talk), which lets
+  Termru install its own updates and reopen with `flatpak-spawn --host`, the
+  sandbox no longer confines the application itself: see
+  [ADR 0021](architecture/0021-self-installing-linux-updates.md). The recipe
   passed a local packaging/library smoke test; a real release-tag run and
   native window walkthrough are still required.
 
@@ -298,8 +302,21 @@ See [ADR 0008](architecture/0008-authentication.md).
 
 The first updater-enabled release must be installed manually. Debug Android
 and release Android are separate app identities. Updates need GitHub access
-and the matching package/signing identity. Windows/AppImage restart ends
-live connections after saving the main tab layout; detached sessions must
-be brought back first. Android and Linux package-manager formats use their
-system installer, so download verification is distinct from completed
-installation. Native installer walkthroughs remain open in TODO.md.
+and the matching package/signing identity. Windows, AppImage, Flatpak and
+Debian/RPM updates restart Termru, which ends live connections after saving
+the main tab layout; detached sessions must be brought back first. Android
+uses its system installer, so download verification is distinct from
+completed installation.
+
+Linux installations install themselves where they can
+([ADR 0021](architecture/0021-self-installing-linux-updates.md)). A Flatpak
+needs the `org.freedesktop.Flatpak` permission, which installations of 0.5.1
+and older lack: the first update to a version that carries it needs one manual
+`flatpak install --user --reinstall --bundle Termru-<version>-x86_64.flatpak`,
+and until then the verified bundle is only opened or saved. A Debian or RPM
+installation needs `pkexec` and asks for the administrator password; without
+it, the package is opened or saved as before. The root-run installer reads
+the package by path from a private directory the user's own account writes,
+so a process of the same account could race that read. None of the Linux
+flows has been run against a published release yet. Native installer
+walkthroughs remain open in TODO.md.

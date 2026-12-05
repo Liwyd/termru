@@ -58,10 +58,15 @@ if grep -q 'not found' "$WORK/libraries.txt"; then
   echo 'package-flatpak: executable is incompatible with the GNOME runtime' >&2
   exit 1
 fi
+# org.freedesktop.Flatpak lets Termru run `flatpak-spawn --host` to install and
+# reopen itself (ADR 0021); it also removes the sandbox boundary.
 flatpak build-finish "$WORK/app" \
   --command=termru --socket=wayland --socket=fallback-x11 --share=ipc \
   --device=dri --share=network --socket=ssh-auth \
-  --talk-name=org.freedesktop.secrets '--filesystem=~/.ssh:ro' --env=SHELL=/bin/sh
+  --talk-name=org.freedesktop.secrets --talk-name=org.freedesktop.Flatpak \
+  '--filesystem=~/.ssh:ro' --env=SHELL=/bin/sh
+grep -qx 'org.freedesktop.Flatpak=talk' "$WORK/app/metadata" \
+  || { echo 'package-flatpak: the update installer needs org.freedesktop.Flatpak access' >&2; exit 1; }
 flatpak build-export --arch=x86_64 "$WORK/repo" "$WORK/app" "$BRANCH"
 flatpak build-bundle --arch=x86_64 \
   --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \

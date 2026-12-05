@@ -18,6 +18,8 @@
   let confirming = $state(false);
   const release = $derived(updates.release);
   const restarts = $derived(release?.kind === 'restart' || release?.kind === 'android');
+  // Debian and RPM packages are installed through the system's authorization prompt.
+  const asksForPassword = $derived(/\.(deb|rpm)$/i.test(release?.assetName ?? ''));
   const editPending = $derived(unsaved.dirty || !!route.draft);
   const installBlocked = $derived(restarts && (editPending || !sessions.layoutLoaded));
 
@@ -112,8 +114,10 @@
         <p>Update downloaded and verified.</p>
         {#if confirming}
           <p>
-            Installing closes any active connections. Your saved workspace will be available when
-            you reopen Termru.
+            {release.kind === 'android'
+              ? 'Installing closes any active connections. Your saved workspace will be available when you reopen Termru.'
+              : 'Termru will install the update, then close and open again. Active connections end; your saved workspace is restored when it reopens.'}
+            {#if asksForPassword}Your system asks for your administrator password first.{/if}
           </p>
           <div class="update-actions">
             <button type="button" class="primary" onclick={install} disabled={installBlocked}>
@@ -136,11 +140,13 @@
               disabled={updates.busy !== null || installBlocked}
               onclick={() => (restarts ? (confirming = true) : void install())}
             >
-              {updates.busy === 'install'
-                ? 'Opening installer…'
-                : release.kind === 'package'
-                  ? 'Open system installer'
-                  : 'Install update'}
+              {#if updates.busy === 'install'}
+                {release.kind === 'restart' ? 'Installing…' : 'Opening installer…'}
+              {:else if release.kind === 'package'}
+                Open system installer
+              {:else}
+                Install update
+              {/if}
             </button>
             {#if release.kind === 'package'}
               <button
