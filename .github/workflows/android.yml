@@ -51,7 +51,11 @@ jobs:
         run: |
           printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           printf 'NDK_HOME=%s\n' "$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-          JAVA_HOME="$JAVA_HOME_21_X64" sdkmanager \
+          # The runner image does not put the SDK command-line tools on PATH.
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          yes | JAVA_HOME="$JAVA_HOME_21_X64" "$sdkmanager" --licenses > /dev/null
+          JAVA_HOME="$JAVA_HOME_21_X64" "$sdkmanager" \
             'platforms;android-37.0' 'platforms;android-36' \
             "build-tools;$ANDROID_BUILD_TOOLS" 'build-tools;36.0.0' "ndk;$NDK_VERSION"
 
