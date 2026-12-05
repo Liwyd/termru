@@ -1,7 +1,8 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.5.0 committed; release built by GitHub Actions**
-(2026-12-05). Version 0.4.1 was published with all five desktop package
+State of the tree: **0.5.0 published** (2026-12-05,
+[release](https://github.com/Liwyd/termru/releases/tag/v0.5.0),
+[run 47512310961](https://github.com/Liwyd/termru/actions/runs/47512310961)). Version 0.4.1 was published with all five desktop package
 formats. 0.5.0 adds the Android workspace and signed APK, signed in-app
 updates, the new mascot, native clipboard support and transactional docking
 across desktop windows.
@@ -35,6 +36,24 @@ still open for 0.5.0.
   tokens, one pending move per window, expiry), workflows (signing secrets
   only on tag/dispatch paths) and capabilities (clipboard text only). No new
   issue found.
+
+### Published release verification
+
+* All release jobs passed: tag validation, supply chain, tests, deb, rpm,
+  AppImage, NSIS, Flatpak, signed Android APK, cloud image build/publish
+  and publication.
+* Published assets: deb, rpm, AppImage, NSIS installer, Flatpak and the
+  ARM64 APK, each with a detached `.sig`; `latest.json` (six platforms),
+  `SHA256SUMS`, `ANDROID-SHA256SUMS`, compose file and env example.
+* Independently re-checked after download: every checksum matches; every
+  updater signature verifies against the embedded public key with
+  `version:0.5.0` in its signed trusted comment; `latest.json` entries equal
+  the detached signatures. The APK has one v2/v3 signer with the committed
+  release certificate digest, 16 KiB alignment, `com.liwyd.termru` 0.5.0
+  (version code 5000), ARM64 only and bundled licenses.
+* Fixed during the release: the CI runner has no `sdkmanager` on PATH;
+  apksigner 37 prints `V3.0 Signer: certificate ...`; cargo-deny needed
+  `BSL-1.0` (Windows clipboard) and a CDLA exception for the CA root bundles.
 
 ### Release procedure
 
@@ -165,8 +184,8 @@ macOS has no package: building and running there is its own task (see below).
 - [x] Add a Windows CI job for desktop Clippy, PTY configuration tests and
   PE validation. Native ConPTY/window walkthrough remains open above.
 - [x] Publish `v0.4.1` and verify all package assets and cloud image jobs.
-- [ ] Publish `v0.5.0` with the signed Android APK, detached update
-  signatures and `latest.json`; verify the uploaded asset set.
+- [x] Publish `v0.5.0` with the signed Android APK, detached update
+  signatures and `latest.json`; verify the uploaded asset set (2026-12-05).
 - [ ] Walk through signed update installation on Windows, AppImage,
   system-managed Linux and Android; test cancellation and data retention.
 - [ ] Walk through native cross-window drag, desktop tear-off, Escape and
