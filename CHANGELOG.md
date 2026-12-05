@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-06
+
 ### Changed
 
 * Tabs and panes are moved by grabbing them. Press a tab (anywhere on it but

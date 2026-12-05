@@ -6,7 +6,7 @@ A cross-platform SSH terminal workspace: connection manager, multiplexed
 terminals, workspaces — desktop and Android apps (Tauri) with an optional
 self-hosted sync server.
 
-**Status: 0.5.0, pre-1.0.** The SSH engine, SFTP, the local terminal, the
+**Status: 0.5.1, pre-1.0.** The SSH engine, SFTP, the local terminal, the
 local store, the desktop UI, the optional cloud sync API and the release
 pipeline are implemented and covered by automated tests on Linux. The
 Windows installer is built but untested, there is no macOS package at all
@@ -19,12 +19,12 @@ manager). See [TODO.md](TODO.md) for what is done and open, and
 
 ```bash
 # Debian / Ubuntu
-curl -fLO https://github.com/Liwyd/termru/releases/download/v0.5.0/Termru_0.5.0_amd64.deb
-sudo apt install ./Termru_0.5.0_amd64.deb
+curl -fLO https://github.com/Liwyd/termru/releases/download/v0.5.1/Termru_0.5.1_amd64.deb
+sudo apt install ./Termru_0.5.1_amd64.deb
 
 # Fedora
-curl -fLO https://github.com/Liwyd/termru/releases/download/v0.5.0/Termru-0.5.0-1.x86_64.rpm
-sudo dnf install ./Termru-0.5.0-1.x86_64.rpm
+curl -fLO https://github.com/Liwyd/termru/releases/download/v0.5.1/Termru-0.5.1-1.x86_64.rpm
+sudo dnf install ./Termru-0.5.1-1.x86_64.rpm
 ```
 
 Windows, Flatpak, AppImage and Android APK downloads are in
