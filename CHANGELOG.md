@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+* Android: a Google Play edition. It has the same package and version as the
+  APK on GitHub, no self-update code and only the Internet permission, because
+  Google Play delivers its updates. The release pipeline builds and verifies
+  its signed app bundle next to the APK and can upload it to Google Play.
+  [Privacy policy](docs/privacy-policy.md) and
+  [account deletion](docs/account-deletion.md) pages are published for the store.
+* Desktop: the Sync page lists the other devices signed in to the account.
+
+### Fixed
+
+* Android: **Edit** in a host's action sheet opens the host editor again; a
+  closing sheet's history step no longer undoes the navigation that follows it.
+
 ## [0.5.2] - 2026-12-06
 
 ### Changed
