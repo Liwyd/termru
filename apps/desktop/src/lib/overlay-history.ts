@@ -1,3 +1,5 @@
+import { tick } from 'svelte';
+
 /**
  * Makes the Android back gesture close the topmost sheet or dialog first.
  *
@@ -115,10 +117,19 @@ export function enterOverlay(onback: () => void): OverlayEntry {
   };
 }
 
-/** Resolves once every `history.back()` of a closed overlay has taken effect. */
-export function overlaysSettled(): Promise<void> {
-  if (pending === 0) return Promise.resolve();
-  return new Promise((resolve) => waiters.push(resolve));
+/**
+ * Resolves once every `history.back()` of a closed overlay has taken effect.
+ *
+ * A sheet that the caller closed a moment ago gives its entry back from an
+ * effect of the same flush, which has not run yet. The caller would see no
+ * traversal on its way, navigate, and then have the late `history.back()` undo
+ * the navigation (the Edit tile of a host in a real WebView). So pending state
+ * is applied first.
+ */
+export async function overlaysSettled(): Promise<void> {
+  await tick();
+  if (pending === 0) return;
+  await new Promise<void>((resolve) => waiters.push(resolve));
 }
 
 /** How many overlays are open (tests, and the shell's "is Back taken" checks). */

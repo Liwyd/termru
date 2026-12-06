@@ -88,6 +88,18 @@ describe('overlays and the Back gesture', () => {
   });
 });
 
+describe('a sheet that was closed a moment ago', () => {
+  it('is waited for even before its effect has given the step back', async () => {
+    const entry = enterOverlay(() => {});
+    // The caller closed the sheet and asks to wait at once; the effect that
+    // releases the step runs in the same flush, right after the call.
+    queueMicrotask(() => entry.release());
+    await overlaysSettled();
+    expect(stateOf()).toBeNull();
+    expect(openOverlays()).toBe(0);
+  });
+});
+
 describe('an overlay that opens while another is still leaving the history', () => {
   it('waits for the leaving step to go before adding its own', async () => {
     const first = enterOverlay(() => {});
