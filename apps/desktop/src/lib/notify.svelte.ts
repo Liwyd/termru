@@ -85,6 +85,7 @@ export type NoticeKey =
   | 'link.refused'
   | 'link.failed'
   // Sessions and prompts
+  | 'session.connected'
   | 'session.unavailable'
   | 'session.host-missing'
   | 'session.attach-failed'
@@ -207,7 +208,8 @@ export interface ActiveNotice {
 
 interface Copy {
   kind: NoticeKind;
-  title: string;
+  /** A fixed headline, or one that names what the notice is about. */
+  title: string | ((values: NoticeValues) => string);
   /** The sentence under the title; may use the cleaned values. */
   description?: (values: NoticeValues) => string;
   /** Shown even when routine notices are off (a preview of the notice). */
@@ -416,6 +418,11 @@ const COPY: Record<NoticeKey, Copy> = {
     description: () => 'It could not be opened or copied',
   },
 
+  // The peak of the Android app: the first time a pane connects.
+  'session.connected': {
+    kind: 'success',
+    title: (v) => `Connected to ${name(v)}`,
+  },
   'session.unavailable': {
     kind: 'error',
     title: 'Session unavailable',
@@ -761,7 +768,7 @@ class NoticeCenter {
     const values = cleanValues(notice.values);
     const signature = signatureOf(notice, values);
 
-    const title = copy.title;
+    const title = typeof copy.title === 'function' ? copy.title(values) : copy.title;
     const description = copy.description ? copy.description(values) : '';
     const duration = isRoutine(copy.kind) || copy.kind === 'warning' ? ROUTINE_MS : FAILURE_MS;
 
@@ -925,7 +932,10 @@ class NoticeCenter {
       return {
         id: entry.id,
         key: entry.key,
-        title: entry.copy.title,
+        title:
+          typeof entry.copy.title === 'function'
+            ? entry.copy.title(entry.values)
+            : entry.copy.title,
         description: entry.copy.description ? entry.copy.description(entry.values) : '',
         done,
         total,

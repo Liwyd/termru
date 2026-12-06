@@ -12,7 +12,11 @@
    * `role="status"`. Nothing takes the focus: the action and the dismiss
    * button are reachable with Tab, in the order the notices appear. The
    * timer of a notice waits while the pointer or the keyboard focus is on it.
+   *
+   * `mobile` (the Android shell) draws the same list as snackbars: full width
+   * above the bottom navigation, 56 px tall, a jade check for a success.
    */
+  let { mobile = false }: { mobile?: boolean } = $props();
 
   const ICONS: Record<ActiveNotice['kind'], IconName> = {
     success: 'check-circle',
@@ -39,7 +43,7 @@
 <!-- The transfers in progress: a bar and a Cancel each, below the notices and
      above the status bar. They are not live regions (a bar that changes ten
      times a second must not be read out); the bar carries the numbers. -->
-<section class="transfers" aria-label="Transfers">
+<section class="transfers" class:mobile aria-label="Transfers">
   {#each notices.transfers as transfer (transfer.id)}
     <div
       class="transfer"
@@ -76,7 +80,7 @@
   {/each}
 </section>
 
-<section class="viewport" aria-label="Notices">
+<section class="viewport" class:mobile aria-label="Notices">
   {#each notices.visible as notice (notice.id)}
     <div
       class="notice {notice.kind}"
@@ -90,7 +94,9 @@
       onfocusin={() => notices.hold(notice.id)}
       onfocusout={() => notices.release(notice.id)}
     >
-      <span class="glyph" aria-hidden="true"><Icon name={ICONS[notice.kind]} size={16} /></span>
+      <span class="glyph" aria-hidden="true"
+        ><Icon name={ICONS[notice.kind]} size={mobile ? 20 : 16} /></span
+      >
       <div class="text">
         <p class="title">{notice.title}</p>
         {#if notice.description}<p class="description">{notice.description}</p>{/if}
@@ -106,7 +112,7 @@
         aria-label="Dismiss notification"
         onclick={() => notices.dismiss(notice.id)}
       >
-        <Icon name="x" size={13} />
+        <Icon name="x" size={mobile ? 20 : 13} />
       </button>
     </div>
   {/each}
@@ -367,5 +373,110 @@
     button.action:hover:not(:disabled) {
       background: color-mix(in srgb, var(--termru-text) 12%, var(--termru-raised-2));
     }
+  }
+
+  /* The Android snackbar: the same notices, full width above the bottom
+     navigation (`--mobile-nav-offset`, set by the shell), 20 px corners, a
+     jade check for what worked. They come up from the bar, not down from the
+     top. */
+  .viewport.mobile {
+    top: auto;
+    right: var(--termru-space-16);
+    bottom: calc(var(--mobile-nav-offset, 0px) + var(--termru-space-16));
+    left: var(--termru-space-16);
+    width: auto;
+    flex-direction: column-reverse;
+  }
+
+  .transfers.mobile {
+    right: var(--termru-space-16);
+    bottom: calc(var(--mobile-nav-offset, 0px) + 88px);
+    left: var(--termru-space-16);
+    width: auto;
+  }
+
+  .mobile .notice {
+    align-items: center;
+    min-height: 56px;
+    padding: var(--termru-space-8) var(--termru-space-8) var(--termru-space-8)
+      var(--termru-space-12);
+    border: 0;
+    border-radius: 20px;
+    background: var(--termru-raised-2);
+    box-shadow:
+      var(--termru-shadow-float),
+      inset 0 0 0 1px var(--termru-line);
+    transform: translateY(calc(var(--notice-shift) * -1));
+  }
+
+  .mobile .notice:global(.shown) {
+    transform: none;
+  }
+
+  .mobile .notice.leaving {
+    transform: translateY(calc(var(--notice-shift) * -1));
+  }
+
+  .mobile .glyph {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin: 0;
+    border-radius: 50%;
+  }
+
+  .mobile .success .glyph {
+    background: var(--termru-live-soft);
+    color: var(--termru-live-text);
+    box-shadow: 0 0 0 4px var(--termru-live-soft);
+  }
+
+  /* The check lands: it grows from 60 % while the notice comes up. */
+  .mobile .success:not(:global(.still)) .glyph {
+    opacity: 0.4;
+    transform: scale(0.6);
+    transition:
+      opacity var(--motion-sheet) var(--ease-out),
+      transform var(--motion-sheet) var(--ease-out);
+  }
+
+  .mobile .success:global(.shown):not(:global(.still)) .glyph {
+    opacity: 1;
+    transform: none;
+  }
+
+  .mobile .title {
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+
+  .mobile .description {
+    margin-top: 0;
+    font-size: 13px;
+    line-height: 16px;
+  }
+
+  .mobile .action {
+    min-height: 48px;
+    margin-top: 0;
+    background: transparent;
+    color: var(--termru-accent-text);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .mobile .dismiss {
+    width: 48px;
+    min-height: 48px;
+    margin: -8px 0;
+    border-radius: 24px;
+  }
+
+  .mobile .transfer {
+    border: 0;
+    border-radius: 20px;
+    background: var(--termru-raised-2);
   }
 </style>

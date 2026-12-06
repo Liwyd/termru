@@ -22,7 +22,12 @@ export interface Presence {
   readonly shown: boolean;
 }
 
-export function presence(open: () => boolean, animate: () => boolean = () => true): Presence {
+export function presence(
+  open: () => boolean,
+  animate: () => boolean = () => true,
+  /** How long the element lingers for its exit (a sheet leaves slower than a menu). */
+  exitMs: () => number = () => EXIT_MS,
+): Presence {
   let mounted = $state(open());
   let shown = $state(open() && !animate());
 
@@ -44,7 +49,7 @@ export function presence(open: () => boolean, animate: () => boolean = () => tru
       mounted = false;
       return;
     }
-    const timer = setTimeout(() => (mounted = false), EXIT_MS);
+    const timer = setTimeout(() => (mounted = false), exitMs());
     return () => clearTimeout(timer);
   });
 

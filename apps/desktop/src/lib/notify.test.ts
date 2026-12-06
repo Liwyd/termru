@@ -725,3 +725,20 @@ describe('the transfers in the adapter', () => {
     expect(bar?.classList.contains('indeterminate')).toBe(true);
   });
 });
+
+describe('the connected notice of the Android app', () => {
+  it('names the host in its title and is a routine success', () => {
+    notify({ key: 'session.connected', values: { name: 'atlas-prod' } });
+    expect(notices.visible).toHaveLength(1);
+    expect(notices.visible[0].title).toBe('Connected to atlas-prod');
+    expect(kindOf('session.connected')).toBe('success');
+  });
+
+  it('shows a name as plain text and falls back when there is none', () => {
+    notify({ key: 'session.connected', values: { name: '<b>x</b>' } });
+    expect(notices.visible[0].title).toBe('Connected to <b>x</b>');
+    notices.reset();
+    notify({ key: 'session.connected' });
+    expect(notices.visible[0].title).toMatch(/^Connected to /);
+  });
+});

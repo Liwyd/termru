@@ -1,8 +1,10 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { getContext, type Snippet } from 'svelte';
   import { focusTrap } from '../actions/focus-trap';
   import { lastInputWasKeyboard } from '../input-modality';
   import { presence } from '../presence.svelte';
+  import { SHEET_CONTEXT } from '../sheet-context';
+  import BottomSheet from './BottomSheet.svelte';
 
   /**
    * The modal of the Sessions page (closing a live session, pasting many
@@ -19,6 +21,10 @@
    * room, `tone="danger"` is for a question about a changed host key, and
    * `backdropCloses={false}` keeps a question that must be answered with a
    * button from going away on a stray click.
+   *
+   * Under the Android shell (`SHEET_CONTEXT`) the same dialog is drawn as a
+   * bottom sheet: the words, roles and buttons are the same, `lead` (a host's
+   * avatar) is shown before the title.
    */
   let {
     open,
@@ -34,6 +40,7 @@
     tone = 'default',
     backdropCloses = true,
     onsubmit,
+    lead,
   }: {
     open: boolean;
     title: string;
@@ -52,7 +59,11 @@
     tone?: 'default' | 'danger';
     backdropCloses?: boolean;
     onsubmit?: (event: SubmitEvent) => void;
+    /** Shown before the title on a bottom sheet (a host's avatar); ignored on desktop. */
+    lead?: Snippet;
   } = $props();
+
+  const asSheet = getContext<boolean | undefined>(SHEET_CONTEXT) === true;
 
   const pop = presence(
     () => open,
@@ -74,7 +85,24 @@
   </div>
 {/snippet}
 
-{#if pop.mounted}
+{#if asSheet}
+  <BottomSheet
+    {open}
+    {title}
+    {description}
+    {monoDescription}
+    {role}
+    {tone}
+    {onclose}
+    {onsubmit}
+    {lead}
+    dismissible={backdropCloses}
+    closeButton={role === 'dialog'}
+    {actions}
+  >
+    {@render children?.()}
+  </BottomSheet>
+{:else if pop.mounted}
   <div
     class="backdrop"
     class:shown={pop.shown}

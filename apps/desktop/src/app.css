@@ -63,6 +63,8 @@
      Raised, a 1 px edge (`--termru-border`), this one soft shadow. */
   --termru-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.32);
   --termru-scrim: rgba(0, 0, 0, 0.55);
+  /* The Android bottom sheet: it rises from the edge, so its shadow points up. */
+  --termru-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 
   /* The fill of an input: a well one step above the page. A dialog (which is
      itself raised) puts its fields one step down (see `.sx-dialog`). */
@@ -151,6 +153,10 @@
   --motion-context: 120ms;
   --motion-structure: 140ms;
   --motion-dock: 180ms;
+  /* The Android bottom sheet rises 240 ms and travels its whole height; under
+     reduced motion it fades in place (`BottomSheet.svelte`). */
+  --motion-sheet: 240ms;
+  --sheet-shift: 100%;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --press-scale: 0.98;
   --pop-scale: 0.97;
@@ -208,6 +214,8 @@
 
   --termru-shadow-float: 0 14px 36px rgba(20, 18, 12, 0.16), 0 1px 3px rgba(20, 18, 12, 0.1);
   --termru-scrim: rgba(23, 22, 26, 0.32);
+  --termru-shadow-sheet:
+    0 -16px 48px rgba(20, 18, 12, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
 /* "System" with a light operating system: the same set as above. */
@@ -253,6 +261,8 @@
 
     --termru-shadow-float: 0 14px 36px rgba(20, 18, 12, 0.16), 0 1px 3px rgba(20, 18, 12, 0.1);
     --termru-scrim: rgba(23, 22, 26, 0.32);
+    --termru-shadow-sheet:
+      0 -16px 48px rgba(20, 18, 12, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.5);
   }
 }
 
@@ -264,6 +274,8 @@
     --motion-context: 0ms;
     --motion-structure: 80ms;
     --motion-dock: 0ms;
+    --motion-sheet: 80ms;
+    --sheet-shift: 0%;
     --press-scale: 1;
     --pop-scale: 1;
     --dialog-scale: 1;
@@ -278,6 +290,8 @@
   --motion-context: 0ms;
   --motion-structure: 80ms;
   --motion-dock: 0ms;
+  --motion-sheet: 80ms;
+  --sheet-shift: 0%;
   --press-scale: 1;
   --pop-scale: 1;
   --dialog-scale: 1;
