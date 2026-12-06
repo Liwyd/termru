@@ -156,7 +156,7 @@ is why CI skips prereleases.
 | Full description | `listing/en-US/full_description.txt` |
 | App icon | `graphics/icon-512.png` (512 × 512, 32-bit PNG) |
 | Feature graphic | `graphics/feature-graphic-1024x500.png` |
-| Phone screenshots | `graphics/phone-01.png` … `phone-05.png` (1080 × 1920) |
+| Phone screenshots | `graphics/phone-01.png` … `phone-06.png` (1080 × 1920; `render-screenshots.mjs` redraws them from the dev mock) |
 
 Tablet screenshots are optional. Then **Store settings**: category **Tools**
 (application type: App), tags as you like, and the **store listing contact
