@@ -437,6 +437,69 @@ impl Sync<'_> {
         self.apply_remote(wire)
     }
 
+    /// Forgets everything a server said about this device's data, and queues
+    /// all of it again. Used after the account behind it was deleted: the next
+    /// account (on this server or another) starts empty, so the cursor goes
+    /// back to the start, no record keeps a base revision, open conflicts
+    /// and queued deletions are dropped (the server has nothing to delete), and
+    /// every record that is still here is queued as new. The data stays.
+    pub fn detach(&self) -> Result<(), StoreError> {
+        self.store.with_tx(|conn| {
+            conn.execute("DELETE FROM sync_conflicts", [])
+                .map_err(StoreError::Sqlite)?;
+            conn.execute("DELETE FROM sync_queue", [])
+                .map_err(StoreError::Sqlite)?;
+            conn.execute(
+                "UPDATE sync_meta SET cursor = 0, last_sync_at = NULL, last_error = NULL WHERE id = 1",
+                [],
+            )
+            .map_err(StoreError::Sqlite)?;
+
+            for (kind, table) in [
+                (RecordKind::Host, "hosts"),
+                (RecordKind::Group, "groups"),
+                (RecordKind::Tag, "tags"),
+                (RecordKind::Identity, "identities"),
+            ] {
+                conn.execute(&format!("DELETE FROM {table} WHERE deleted = 1"), [])
+                    .map_err(StoreError::Sqlite)?;
+                conn.execute(
+                    &format!("UPDATE {table} SET server_rev = NULL, dirty = 1"),
+                    [],
+                )
+                .map_err(StoreError::Sqlite)?;
+                let ids = {
+                    let mut stmt = conn
+                        .prepare(&format!("SELECT id FROM {table}"))
+                        .map_err(StoreError::Sqlite)?;
+                    let rows = stmt
+                        .query_map([], |row| row.get::<_, String>(0))
+                        .map_err(StoreError::Sqlite)?;
+                    rows.collect::<Result<Vec<_>, _>>()
+                        .map_err(StoreError::Sqlite)?
+                };
+                for id in ids {
+                    crate::repos::enqueue_mutation(conn, &id, kind)?;
+                }
+            }
+
+            let preferences = conn
+                .execute(
+                    "UPDATE preferences SET server_rev = NULL, dirty = 1 WHERE key = 'portable'",
+                    [],
+                )
+                .map_err(StoreError::Sqlite)?;
+            if preferences > 0 {
+                crate::repos::enqueue_mutation(
+                    conn,
+                    PREFERENCES_RECORD_ID,
+                    RecordKind::Preferences,
+                )?;
+            }
+            Ok(())
+        })
+    }
+
     /// Resolves a conflict in favour of the **local** copy.
     ///
     /// The server revision that was observed becomes the new base revision, so
@@ -771,6 +834,53 @@ mod tests {
             "a new record has no base revision"
         );
         assert!(push[0].payload.is_some());
+    }
+
+    #[test]
+    fn detaching_forgets_the_server_and_queues_everything_again() {
+        let store = store();
+        let mut kept = host("kept");
+        let mut gone = host("gone");
+        store.repos().hosts().save(&mut kept).expect("save");
+        store.repos().hosts().save(&mut gone).expect("save");
+        // The server knew both; one was deleted here afterwards.
+        for entry in [&kept, &gone] {
+            store
+                .repos()
+                .sync()
+                .acknowledge(&entry.id.to_string(), RecordKind::Host, 7)
+                .expect("acknowledge");
+        }
+        store.repos().hosts().soft_delete(gone.id).expect("delete");
+        store
+            .repos()
+            .sync()
+            .record_sync_outcome(Some(9), Some("old failure".to_string()))
+            .expect("outcome");
+
+        store.repos().sync().detach().expect("detach");
+
+        let meta = store.repos().sync().meta().expect("meta");
+        assert_eq!(meta.cursor, 0);
+        assert!(meta.last_sync_at.is_none());
+        assert!(meta.last_error.is_none());
+        assert!(store.repos().conflicts().list().expect("list").is_empty());
+
+        // The host that is still here goes to the next account as a new record.
+        let push = store.repos().sync().build_push().expect("build the push");
+        assert_eq!(push.len(), 1);
+        assert_eq!(push[0].record_id, kept.id.to_string());
+        assert!(!push[0].deleted);
+        assert!(push[0].base_rev.is_none());
+        assert!(
+            store
+                .repos()
+                .hosts()
+                .get(kept.id)
+                .expect("get")
+                .expect("the data stays")
+                .dirty
+        );
     }
 
     #[test]

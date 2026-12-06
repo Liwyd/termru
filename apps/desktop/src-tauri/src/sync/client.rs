@@ -45,6 +45,23 @@ impl std::fmt::Debug for AuthResponse {
     }
 }
 
+/// A device of the account, as the server lists it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceView {
+    /// The id of the device.
+    pub id: Uuid,
+    /// The name the device was given.
+    pub name: String,
+    /// When the device was first signed in.
+    pub created_at: DateTime<Utc>,
+    /// When the device was revoked (`None` while it works).
+    pub revoked_at: Option<DateTime<Utc>>,
+    /// When the device last talked to the server.
+    pub last_seen_at: Option<DateTime<Utc>>,
+    /// True for the device the request came from.
+    pub current: bool,
+}
+
 /// Everything that can go wrong while talking to the sync server.
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -125,6 +142,40 @@ pub trait SyncTransport: Send + Sync {
         access_token: &str,
         request: PushRequest,
     ) -> Result<PushResponse, SyncError>;
+
+    /// Lists the devices of the account.
+    async fn devices(&self, _access_token: &str) -> Result<Vec<DeviceView>, SyncError> {
+        Err(SyncError::Server(
+            "this transport cannot list devices".to_string(),
+        ))
+    }
+
+    /// Renames a device of the account.
+    async fn rename_device(
+        &self,
+        _access_token: &str,
+        _device_id: Uuid,
+        _name: &str,
+    ) -> Result<(), SyncError> {
+        Err(SyncError::Server(
+            "this transport cannot rename devices".to_string(),
+        ))
+    }
+
+    /// Revokes a device of the account: its tokens stop working at once.
+    async fn revoke_device(&self, _access_token: &str, _device_id: Uuid) -> Result<(), SyncError> {
+        Err(SyncError::Server(
+            "this transport cannot revoke devices".to_string(),
+        ))
+    }
+
+    /// Deletes the account and everything the server holds for it. The
+    /// password is checked again by the server.
+    async fn delete_account(&self, _access_token: &str, _password: &str) -> Result<(), SyncError> {
+        Err(SyncError::Server(
+            "this transport cannot delete accounts".to_string(),
+        ))
+    }
 }
 
 /// Checks that a server URL is usable.
@@ -184,13 +235,15 @@ impl HttpTransport {
         &self.base_url
     }
 
-    async fn send<T: DeserializeOwned>(
+    /// Sends a request and returns the response of a successful status. Any
+    /// other status becomes the matching [`SyncError`].
+    async fn call(
         &self,
         method: reqwest::Method,
         path: &str,
         token: Option<&str>,
         body: Option<&impl Serialize>,
-    ) -> Result<T, SyncError> {
+    ) -> Result<reqwest::Response, SyncError> {
         let url = format!("{}{path}", self.base_url);
         let mut request = self.client.request(method, &url);
         if let Some(token) = token {
@@ -207,10 +260,7 @@ impl HttpTransport {
 
         let status = response.status();
         if status.is_success() {
-            return response
-                .json::<T>()
-                .await
-                .map_err(|error| SyncError::Protocol(error.to_string()));
+            return Ok(response);
         }
 
         let body = response.text().await.unwrap_or_default();
@@ -227,6 +277,33 @@ impl HttpTransport {
             reqwest::StatusCode::CONFLICT => Err(SyncError::Conflict(message)),
             _ => Err(SyncError::Server(message)),
         }
+    }
+
+    /// A request whose answer is a JSON document.
+    async fn send<T: DeserializeOwned>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&impl Serialize>,
+    ) -> Result<T, SyncError> {
+        self.call(method, path, token, body)
+            .await?
+            .json::<T>()
+            .await
+            .map_err(|error| SyncError::Protocol(error.to_string()))
+    }
+
+    /// A request whose success answer has no body (`204`).
+    async fn send_empty(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&impl Serialize>,
+    ) -> Result<(), SyncError> {
+        self.call(method, path, token, body).await?;
+        Ok(())
     }
 }
 
@@ -253,6 +330,18 @@ struct Credentials<'a> {
 #[derive(Serialize)]
 struct RefreshBody<'a> {
     refresh_token: &'a str,
+}
+
+/// The body of the rename request.
+#[derive(Serialize)]
+struct RenameBody<'a> {
+    name: &'a str,
+}
+
+/// The body of the account deletion request.
+#[derive(Serialize)]
+struct DeleteAccountBody<'a> {
+    password: &'a str,
 }
 
 #[async_trait]
@@ -326,6 +415,53 @@ impl SyncTransport for HttpTransport {
         )
         .await
     }
+
+    async fn devices(&self, access_token: &str) -> Result<Vec<DeviceView>, SyncError> {
+        self.send(
+            reqwest::Method::GET,
+            "/v1/devices",
+            Some(access_token),
+            None::<&()>,
+        )
+        .await
+    }
+
+    async fn rename_device(
+        &self,
+        access_token: &str,
+        device_id: Uuid,
+        name: &str,
+    ) -> Result<(), SyncError> {
+        let path = format!("/v1/devices/{device_id}");
+        self.send_empty(
+            reqwest::Method::PATCH,
+            &path,
+            Some(access_token),
+            Some(&RenameBody { name }),
+        )
+        .await
+    }
+
+    async fn revoke_device(&self, access_token: &str, device_id: Uuid) -> Result<(), SyncError> {
+        let path = format!("/v1/devices/{device_id}");
+        self.send_empty(
+            reqwest::Method::DELETE,
+            &path,
+            Some(access_token),
+            None::<&()>,
+        )
+        .await
+    }
+
+    async fn delete_account(&self, access_token: &str, password: &str) -> Result<(), SyncError> {
+        self.send_empty(
+            reqwest::Method::DELETE,
+            "/v1/account",
+            Some(access_token),
+            Some(&DeleteAccountBody { password }),
+        )
+        .await
+    }
 }
 
 #[cfg(test)]
@@ -366,6 +502,33 @@ mod tests {
         assert_eq!(error_message(body), Some("stale base_rev".to_string()));
         assert_eq!(error_message("not json"), None);
         assert_eq!(error_message(r#"{"error":{}}"#), None);
+    }
+
+    #[test]
+    fn the_device_list_of_the_server_is_understood() {
+        let body = r#"[
+            {"id":"6f1c2e3a-0b7d-4c55-9d0e-0a1b2c3d4e5f","name":"Pixel 9",
+             "created_at":"2026-12-01T09:00:00Z","revoked_at":null,
+             "last_seen_at":"2026-12-06T09:38:00Z","current":true},
+            {"id":"7a1c2e3a-0b7d-4c55-9d0e-0a1b2c3d4e5f","name":"Old laptop",
+             "created_at":"2026-11-01T09:00:00Z","revoked_at":"2026-11-20T09:00:00Z",
+             "last_seen_at":null,"current":false}
+        ]"#;
+        let devices: Vec<DeviceView> = serde_json::from_str(body).expect("a device list");
+        assert_eq!(devices.len(), 2);
+        assert!(devices[0].current);
+        assert!(devices[0].last_seen_at.is_some());
+        assert!(devices[1].revoked_at.is_some());
+        assert!(devices[1].last_seen_at.is_none());
+    }
+
+    #[test]
+    fn the_account_deletion_body_carries_only_the_password() {
+        let body = serde_json::to_value(DeleteAccountBody {
+            password: "hunter2",
+        })
+        .expect("json");
+        assert_eq!(body, serde_json::json!({ "password": "hunter2" }));
     }
 
     #[test]

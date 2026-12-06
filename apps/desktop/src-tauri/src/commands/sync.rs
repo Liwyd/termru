@@ -7,7 +7,7 @@ use tauri::State;
 
 use crate::app_error::CommandError;
 use crate::state::AppState;
-use crate::sync::client::SyncError;
+use crate::sync::client::{DeviceView, SyncError};
 use crate::sync::{ConflictView, SyncOutcome, SyncStatus};
 
 /// The current state of the sync feature.
@@ -49,6 +49,51 @@ pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncOutcome, Command
             Err(error.into())
         }
     }
+}
+
+/// Deletes the account on the sync server (the server checks the password
+/// again), then forgets the server on this device. The hosts, identities and
+/// preferences stay. Returns the status of the signed-out device.
+#[tauri::command]
+pub async fn sync_delete_account(
+    state: State<'_, AppState>,
+    password: String,
+) -> Result<SyncStatus, CommandError> {
+    state.sync.delete_account(&password).await?;
+    Ok(state.sync.status()?)
+}
+
+/// The devices of the account.
+#[tauri::command]
+pub async fn sync_devices(state: State<'_, AppState>) -> Result<Vec<DeviceView>, CommandError> {
+    Ok(state.sync.devices().await?)
+}
+
+/// Renames a device of the account.
+#[tauri::command]
+pub async fn sync_rename_device(
+    state: State<'_, AppState>,
+    device_id: String,
+    name: String,
+) -> Result<(), CommandError> {
+    let id = parse_device_id(&device_id)?;
+    state.sync.rename_device(id, &name).await?;
+    Ok(())
+}
+
+/// Revokes a device of the account: its tokens stop working at once.
+#[tauri::command]
+pub async fn sync_revoke_device(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<(), CommandError> {
+    let id = parse_device_id(&device_id)?;
+    state.sync.revoke_device(id).await?;
+    Ok(())
+}
+
+fn parse_device_id(value: &str) -> Result<uuid::Uuid, CommandError> {
+    uuid::Uuid::parse_str(value.trim()).map_err(|_| CommandError::new("the device id is not valid"))
 }
 
 /// The open conflicts.

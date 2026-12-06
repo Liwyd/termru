@@ -20,7 +20,7 @@ use termru_core::sync::{PushMutation, PushRequest, RecordKind};
 use termru_store::Store;
 
 use crate::app_error::CommandError;
-use crate::sync::client::{AuthResponse, HttpTransport, SyncError, SyncTransport};
+use crate::sync::client::{AuthResponse, DeviceView, HttpTransport, SyncError, SyncTransport};
 use crate::sync::tokens::{KeyringTokens, TokenStorage};
 
 /// The number of records a single pull page may contain.
@@ -219,6 +219,98 @@ impl SyncEngine {
         prefs.sync_url = String::new();
         prefs.sync_email = String::new();
         self.store.repos().prefs().set_device_prefs(&prefs)?;
+        Ok(())
+    }
+
+    /// The transport and a token that is not about to expire, for a call that
+    /// is not a sync cycle (the device list, the account).
+    async fn session(&self) -> Result<(Arc<dyn SyncTransport>, AuthResponse), SyncError> {
+        let settings = self.settings()?;
+        if settings.server_url.is_empty() {
+            return Err(SyncError::NotSignedIn);
+        }
+        let Some(tokens) = self.tokens.get() else {
+            return Err(SyncError::NotSignedIn);
+        };
+        let transport = self.transport_for(&settings.server_url).await?;
+        let tokens = if self.needs_refresh(&tokens) {
+            self.refresh(&transport, &tokens).await?
+        } else {
+            tokens
+        };
+        Ok((transport, tokens))
+    }
+
+    /// The devices of the account, this one included.
+    pub async fn devices(&self) -> Result<Vec<DeviceView>, SyncError> {
+        let (transport, tokens) = self.session().await?;
+        match transport.devices(&tokens.access_token).await {
+            Err(SyncError::Unauthorized(_)) => {
+                let tokens = self.refresh(&transport, &tokens).await?;
+                transport.devices(&tokens.access_token).await
+            }
+            other => other,
+        }
+    }
+
+    /// Renames a device of the account.
+    pub async fn rename_device(&self, device_id: uuid::Uuid, name: &str) -> Result<(), SyncError> {
+        let (transport, tokens) = self.session().await?;
+        match transport
+            .rename_device(&tokens.access_token, device_id, name)
+            .await
+        {
+            Err(SyncError::Unauthorized(_)) => {
+                let tokens = self.refresh(&transport, &tokens).await?;
+                transport
+                    .rename_device(&tokens.access_token, device_id, name)
+                    .await
+            }
+            other => other,
+        }
+    }
+
+    /// Revokes a device of the account: its tokens stop working at once.
+    pub async fn revoke_device(&self, device_id: uuid::Uuid) -> Result<(), SyncError> {
+        let (transport, tokens) = self.session().await?;
+        match transport
+            .revoke_device(&tokens.access_token, device_id)
+            .await
+        {
+            Err(SyncError::Unauthorized(_)) => {
+                let tokens = self.refresh(&transport, &tokens).await?;
+                transport
+                    .revoke_device(&tokens.access_token, device_id)
+                    .await
+            }
+            other => other,
+        }
+    }
+
+    /// Deletes the account on the server (which checks the password again),
+    /// then forgets the server on this device: the tokens and the server
+    /// address go, and the local hosts, identities and preferences stay, queued
+    /// for whichever account is signed in next.
+    ///
+    /// A refused password is not an expired token: the server answers it with
+    /// `403`, so it is reported as it is and the call is not retried.
+    pub async fn delete_account(&self, password: &str) -> Result<(), SyncError> {
+        let (transport, tokens) = self.session().await?;
+        match transport
+            .delete_account(&tokens.access_token, password)
+            .await
+        {
+            Err(SyncError::Unauthorized(_)) => {
+                let tokens = self.refresh(&transport, &tokens).await?;
+                transport
+                    .delete_account(&tokens.access_token, password)
+                    .await?;
+            }
+            other => other?,
+        }
+        self.sign_out()
+            .map_err(|error| SyncError::Store(error.message))?;
+        self.store.repos().sync().detach()?;
         Ok(())
     }
 
@@ -1202,6 +1294,229 @@ mod tests {
         engine.sign_out().expect("sign out");
         assert!(tokens.get().is_none());
         assert!(engine.settings().expect("settings").server_url.is_empty());
+    }
+
+    /// A transport whose account calls can be observed and refused.
+    struct AccountTransport {
+        deleted_with: Mutex<Vec<String>>,
+        refuse_password: bool,
+        devices: Vec<DeviceView>,
+        renamed: Mutex<Vec<(uuid::Uuid, String)>>,
+        revoked: Mutex<Vec<uuid::Uuid>>,
+    }
+
+    impl AccountTransport {
+        fn new(refuse_password: bool) -> Self {
+            Self {
+                deleted_with: Mutex::new(Vec::new()),
+                refuse_password,
+                devices: vec![DeviceView {
+                    id: uuid::Uuid::nil(),
+                    name: "Pixel 9".to_string(),
+                    created_at: Utc::now(),
+                    revoked_at: None,
+                    last_seen_at: Some(Utc::now()),
+                    current: true,
+                }],
+                renamed: Mutex::new(Vec::new()),
+                revoked: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl SyncTransport for AccountTransport {
+        async fn register(
+            &self,
+            _email: &str,
+            _password: &str,
+            _device_id: &str,
+            _device_name: &str,
+        ) -> Result<AuthResponse, SyncError> {
+            Err(SyncError::Server("unused".to_string()))
+        }
+
+        async fn sign_in(
+            &self,
+            _email: &str,
+            _password: &str,
+            _device_id: &str,
+            _device_name: &str,
+        ) -> Result<AuthResponse, SyncError> {
+            Err(SyncError::Server("unused".to_string()))
+        }
+
+        async fn refresh(&self, _refresh_token: &str) -> Result<AuthResponse, SyncError> {
+            Err(SyncError::Server("unused".to_string()))
+        }
+
+        async fn pull(
+            &self,
+            _access_token: &str,
+            _since: i64,
+            _limit: i64,
+        ) -> Result<PullResponse, SyncError> {
+            Err(SyncError::Server("unused".to_string()))
+        }
+
+        async fn push(
+            &self,
+            _access_token: &str,
+            _request: PushRequest,
+        ) -> Result<PushResponse, SyncError> {
+            Err(SyncError::Server("unused".to_string()))
+        }
+
+        async fn devices(&self, _access_token: &str) -> Result<Vec<DeviceView>, SyncError> {
+            Ok(self.devices.clone())
+        }
+
+        async fn rename_device(
+            &self,
+            _access_token: &str,
+            device_id: uuid::Uuid,
+            name: &str,
+        ) -> Result<(), SyncError> {
+            self.renamed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((device_id, name.to_string()));
+            Ok(())
+        }
+
+        async fn revoke_device(
+            &self,
+            _access_token: &str,
+            device_id: uuid::Uuid,
+        ) -> Result<(), SyncError> {
+            self.revoked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(device_id);
+            Ok(())
+        }
+
+        async fn delete_account(
+            &self,
+            _access_token: &str,
+            password: &str,
+        ) -> Result<(), SyncError> {
+            if self.refuse_password {
+                return Err(SyncError::Server("the password is not correct".to_string()));
+            }
+            self.deleted_with
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(password.to_string());
+            Ok(())
+        }
+    }
+
+    fn account_engine(
+        transport: Arc<AccountTransport>,
+    ) -> (tempfile::TempDir, Arc<Store>, SyncEngine, Arc<MemoryTokens>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = Arc::new(Store::open(&dir.path().join("sync.sqlite")).expect("store"));
+        let tokens = Arc::new(MemoryTokens::new());
+        let engine = SyncEngine::with_transport(store.clone(), transport, tokens.clone());
+        configure(&store);
+        tokens.set(&signed_in_tokens()).expect("store the tokens");
+        (dir, store, engine, tokens)
+    }
+
+    #[test]
+    fn deleting_the_account_forgets_the_server_and_keeps_the_hosts() {
+        let transport = Arc::new(AccountTransport::new(false));
+        let (_dir, store, engine, tokens) = account_engine(transport.clone());
+        let mut host = Host::new(
+            "web-1".to_string(),
+            "web-1.example.com".to_string(),
+            "deploy".to_string(),
+        );
+        store
+            .repos()
+            .hosts()
+            .save(&mut host)
+            .expect("save the host");
+        store
+            .repos()
+            .sync()
+            .acknowledge(&host.id.to_string(), termru_core::sync::RecordKind::Host, 4)
+            .expect("acknowledge");
+
+        block_on(engine.delete_account("correct horse")).expect("delete the account");
+
+        assert_eq!(
+            transport
+                .deleted_with
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_slice(),
+            ["correct horse".to_string()]
+        );
+        assert!(tokens.get().is_none(), "the tokens are gone");
+        let settings = engine.settings().expect("settings");
+        assert!(settings.server_url.is_empty());
+        assert!(settings.email.is_empty());
+        let status = engine.status().expect("status");
+        assert!(!status.signed_in);
+        // The host is still here, and waits to go to the next account.
+        assert!(store.repos().hosts().get(host.id).expect("get").is_some());
+        assert_eq!(status.pending, 1);
+        assert_eq!(status.cursor, 0);
+    }
+
+    #[test]
+    fn a_refused_password_keeps_the_account_the_tokens_and_the_settings() {
+        let transport = Arc::new(AccountTransport::new(true));
+        let (_dir, _store, engine, tokens) = account_engine(transport.clone());
+
+        let error = block_on(engine.delete_account("wrong")).expect_err("must be refused");
+        assert!(error.to_string().contains("the password is not correct"));
+        assert!(tokens.get().is_some());
+        assert!(!engine.settings().expect("settings").server_url.is_empty());
+    }
+
+    #[test]
+    fn deleting_the_account_needs_a_signed_in_device() {
+        let transport = Arc::new(AccountTransport::new(false));
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = Arc::new(Store::open(&dir.path().join("sync.sqlite")).expect("store"));
+        let tokens = Arc::new(MemoryTokens::new());
+        let engine = SyncEngine::with_transport(store, transport, tokens);
+
+        let error = block_on(engine.delete_account("whatever")).expect_err("must fail");
+        assert!(matches!(error, SyncError::NotSignedIn));
+    }
+
+    #[test]
+    fn the_devices_can_be_listed_renamed_and_revoked() {
+        let transport = Arc::new(AccountTransport::new(false));
+        let (_dir, _store, engine, _tokens) = account_engine(transport.clone());
+        let other = uuid::Uuid::new_v4();
+
+        let devices = block_on(engine.devices()).expect("devices");
+        assert_eq!(devices.len(), 1);
+        assert!(devices[0].current);
+
+        block_on(engine.rename_device(other, "Tablet")).expect("rename");
+        block_on(engine.revoke_device(other)).expect("revoke");
+        assert_eq!(
+            transport
+                .renamed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_slice(),
+            [(other, "Tablet".to_string())]
+        );
+        assert_eq!(
+            transport
+                .revoked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_slice(),
+            [other]
+        );
     }
 
     /// Runs a future on a current-thread runtime: the engine's async parts

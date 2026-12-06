@@ -246,6 +246,10 @@ fn build() -> tauri::Result<tauri::App> {
             commands::sync::sync_now,
             commands::sync::sync_conflicts,
             commands::sync::sync_resolve_conflict,
+            commands::sync::sync_delete_account,
+            commands::sync::sync_devices,
+            commands::sync::sync_rename_device,
+            commands::sync::sync_revoke_device,
         ])
         .build(tauri::generate_context!())
 }
