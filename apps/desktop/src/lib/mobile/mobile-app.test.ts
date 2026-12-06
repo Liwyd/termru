@@ -124,6 +124,15 @@ function editHost(name: string): void {
   click(findButton(sheet, 'Edit'));
 }
 
+/** A radio button (a segmented choice, a sheet's list) by its text. */
+function findRadio(label: string): HTMLElement {
+  const found = Array.from(target.querySelectorAll<HTMLElement>('[role="radio"]')).find(
+    (candidate) => candidate.textContent?.trim() === label,
+  );
+  if (!found) throw new Error(`radio "${label}" not found`);
+  return found;
+}
+
 function pickFile(file: File | null): void {
   const picker = target.querySelector<HTMLInputElement>('input[type=file]')!;
   Object.defineProperty(picker, 'files', { configurable: true, value: file ? [file] : [] });
@@ -319,8 +328,9 @@ describe('the Android workspace', () => {
     answers.set('prefs_get', { ...defaultPrefs(), theme: 'light', keybindings });
     await start();
     click(findButton(target.querySelector('.mobile-nav')!, 'Settings'));
-    expect(target.querySelector('#shortcuts-label')).toBeNull();
-    expect(target.querySelector('#terminal-label')).not.toBeNull();
+    // The desktop shortcut table is not part of the Android settings.
+    expect(target.textContent).not.toContain('Keyboard shortcuts');
+    expect(target.textContent).toContain('Appearance');
     click(findButton(target, 'Restore defaults'));
     await vi.waitFor(() => expect(target.querySelector('[role="alertdialog"]')).not.toBeNull());
     click(findButton(target.querySelector('[role="alertdialog"]')!, 'Restore defaults'));
@@ -408,7 +418,7 @@ describe('the Android workspace', () => {
 
     editHost('Updated web');
     await vi.waitFor(() => expect(route.route).toBe('host-edit'));
-    type(target.querySelector('select')!, 'key');
+    click(findRadio('Private key'));
     submit(findButton(target, 'Save'));
     await vi.waitFor(() => expect(route.route).toBe('hosts'));
     expect(callsOf('host_save')[1].args?.host).toMatchObject({
@@ -423,7 +433,7 @@ describe('the Android workspace', () => {
     editHost('Web');
     await vi.waitFor(() => expect(route.route).toBe('host-edit'));
     type(target.querySelector('.mobile-form input')!, 'Unsaved');
-    click(findButton(target, 'Cancel'));
+    click(findByLabel(target, 'Cancel'));
     expect(target.textContent).toContain('Discard changes?');
     click(findButton(target, 'Keep editing'));
     click(findButton(target, 'Remove host…'));

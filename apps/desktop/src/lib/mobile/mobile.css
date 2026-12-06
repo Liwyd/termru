@@ -69,15 +69,6 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* An update banner sits above everything and takes the status bar's place. */
-.mobile-banner:has(> *) {
-  padding-top: var(--inset-t);
-}
-
-.mobile-shell:has(.mobile-banner > *) {
-  --inset-t: 0px;
-}
-
 .mobile-shell main,
 .mobile-terminal-stack {
   position: relative;

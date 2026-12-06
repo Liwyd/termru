@@ -39,10 +39,14 @@ and copy its public key. Termru stores private keys and remembered
 passphrases in its Android Keystore-backed credential store. Attach a private
 key locally when an identity arrives via sync.
 
-Use **Settings → Sync** to connect to your Termru sync server and resolve
-configuration conflicts. The session layout, private keys and SSH credentials
-stay on the device. Termru asks for approval on this device before applying
-synced startup commands, environment values and exposed forwarding settings.
+Use **Settings → Account & Sync** to connect to your Termru sync server, see
+the devices signed in to the account (rename one, or sign it out) and resolve
+configuration conflicts. **Delete account** there removes the account and
+everything synced to it from the server after you type the password again;
+the hosts, keys and settings on your devices stay. The session layout, private
+keys and SSH credentials stay on the device. Termru asks for approval on this
+device before applying synced startup commands, environment values and exposed
+forwarding settings.
 
 Use **Settings → Library → Import OpenSSH config** to choose a standalone
 configuration file. Import saves selected hosts and their jump routes.
@@ -79,8 +83,21 @@ protected signing identity across versions. Local release builds need
 The debug build uses `com.liwyd.termru.debug`. It has separate app data and
 cannot update into the release identity. Install the first release APK
 manually; later versions offer a verified download and request Android's
-installation confirmation from Settings. The OS may first ask permission
+installation confirmation from **Settings → About**; a dot on the Settings item
+of the navigation says an update is waiting. The OS may first ask permission
 to install updates from Termru.
+
+### Google Play build
+
+Google Play updates the app itself, so a Play build must not check for,
+download or install updates. Build its web bundle with
+`VITE_TERMRU_DISTRIBUTION=play` (for example `VITE_TERMRU_DISTRIBUTION=play npm
+run build` in `apps/desktop`, before the Tauri Android build). That build has
+no update UI and never asks the updater for a release; **Settings → About**
+says "Updates are delivered by Google Play" instead. Without the variable (or
+with any other value) the build is the self-distributed one described above.
+**Settings → About → Licenses** shows the project and font licenses that ship
+inside the APK.
 
 ## Device walkthrough
 

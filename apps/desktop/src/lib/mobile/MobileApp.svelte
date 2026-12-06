@@ -8,7 +8,6 @@
   import PasteConfirm from '../components/PasteConfirm.svelte';
   import Terminal from '../components/Terminal.svelte';
   import Toasts from '../components/Toasts.svelte';
-  import UpdatePanel from '../components/UpdatePanel.svelte';
   import { listen, type UnlistenFn } from '../ipc-backend';
   import { notify } from '../notify.svelte';
   import { SHEET_CONTEXT } from '../sheet-context';
@@ -18,6 +17,7 @@
   import { route, type RouteId } from '../stores/route.svelte';
   import { sessions, type Pane } from '../stores/sessions.svelte';
   import { sync } from '../stores/sync.svelte';
+  import { updates } from '../stores/updates.svelte';
   import type { Host } from '../types';
   import BottomNav from './BottomNav.svelte';
   import HostEditor from './HostEditor.svelte';
@@ -29,14 +29,18 @@
   import LostCard from './LostCard.svelte';
   import MobileFiles from './MobileFiles.svelte';
   import MobileIcon from './MobileIcon.svelte';
-  import MobileSettings from './MobileSettings.svelte';
+  import MobileLibrary from './MobileLibrary.svelte';
+  import MobileSync from './MobileSync.svelte';
   import NewSessionSheet from './NewSessionSheet.svelte';
   import SessionBar from './SessionBar.svelte';
   import SessionSheet from './SessionSheet.svelte';
   import SessionsPage from './SessionsPage.svelte';
   import { sessionUi } from './session-ui.svelte';
   import SessionSwitcher from './SessionSwitcher.svelte';
+  import SettingsPage from './SettingsPage.svelte';
+  import { settingsUi } from './settings-ui.svelte';
   import './mobile.css';
+  import './groups.css';
 
   // Every dialog below is drawn as a bottom sheet, and the system Back
   // button walks the history page by page (see `route.svelte.ts`).
@@ -44,6 +48,9 @@
   route.browserHistory = true;
 
   const settingsRoutes: RouteId[] = ['folders', 'sync', 'preferences'];
+  // The Google Play build is updated by Play: it never checks for, downloads or
+  // installs an update itself, and has no update UI (Settings > About says so).
+  const selfUpdates = import.meta.env.VITE_TERMRU_DISTRIBUTION !== 'play';
   const active = $derived(sessions.active);
   const pane = $derived(sessions.activePane);
   const inSettings = $derived(settingsRoutes.includes(route.route));
@@ -67,6 +74,8 @@
       route.anchorHome();
     })();
     void sync.load();
+    // The background check that lights the dot on Settings.
+    if (selfUpdates) updates.start();
     const stopInsets = watchInsets();
     const tick = setInterval(() => (now = Date.now()), 30_000);
 
@@ -118,8 +127,15 @@
     setLightSystemBars(light);
   });
 
-  // Pages without the bottom navigation (the editor, a session): a snackbar sits on the bottom edge.
-  const showNav = $derived(route.route !== 'host-edit' && !focused);
+  // Pages without the bottom navigation (the editor, a session, a page one level
+  // below Settings): a snackbar sits on the bottom edge.
+  const showNav = $derived(
+    route.route !== 'host-edit' &&
+      route.route !== 'sync' &&
+      route.route !== 'folders' &&
+      !(route.route === 'preferences' && settingsUi.page !== null) &&
+      !focused,
+  );
   $effect(() => {
     document.documentElement.dataset.mobileNav = showNav ? 'on' : 'off';
   });
@@ -170,6 +186,13 @@
     if (!known) return;
     if (ids.some((id) => !known.has(id)) && route.route === 'sessions') {
       untrack(() => sessionUi.enter());
+    }
+  });
+
+  // A page of Settings only exists over the Settings list.
+  $effect(() => {
+    if (route.route !== 'preferences' && settingsUi.page !== null) {
+      untrack(() => settingsUi.close());
     }
   });
 
@@ -228,8 +251,6 @@
 </script>
 
 <div class="mobile-shell">
-  <div class="mobile-banner"><UpdatePanel mode="banner" /></div>
-
   <main>
     {#if route.route === 'host-edit'}
       {#key route.editToken}
@@ -237,8 +258,12 @@
       {/key}
     {:else if route.route === 'identities'}
       <KeysPage />
-    {:else if inSettings}
-      <MobileSettings />
+    {:else if route.route === 'sync'}
+      <MobileSync />
+    {:else if route.route === 'folders'}
+      <MobileLibrary />
+    {:else if route.route === 'preferences'}
+      <SettingsPage />
     {:else if route.route === 'hosts'}
       <HostsPage onfiles={openFiles} onshell={localShell} />
     {/if}
@@ -321,7 +346,12 @@
   </main>
 
   {#if showNav}
-    <BottomNav current={selectedPage} live={liveTabs} onselect={(page) => route.switchRoot(page)} />
+    <BottomNav
+      current={selectedPage}
+      live={liveTabs}
+      update={selfUpdates && updates.shouldNotify}
+      onselect={(page) => route.switchRoot(page)}
+    />
   {/if}
 </div>
 

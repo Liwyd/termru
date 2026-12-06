@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.IOException
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
@@ -56,6 +57,8 @@ class MainActivity : TauriActivity() {
     // it also says whether its background is light, so the status bar icons
     // stay readable when the app's theme differs from the system's.
     webView.addJavascriptInterface(InsetsBridge(), "TermruInsets")
+    // Settings > About shows the licenses that ship inside the APK.
+    webView.addJavascriptInterface(LicensesBridge(), "TermruAssets")
     publishInsets()
   }
 
@@ -67,6 +70,20 @@ class MainActivity : TauriActivity() {
         "window.__termruSetInsets&&window.__termruSetInsets('$json')",
         null
       )
+    }
+  }
+
+  // Reads one of the license files bundled as assets/licenses (build.gradle.kts).
+  // Only these names are served: the page cannot ask for any other asset.
+  private inner class LicensesBridge {
+    @JavascriptInterface
+    fun license(name: String): String {
+      if (name !in LICENSE_FILES) return ""
+      return try {
+        assets.open("licenses/$name").bufferedReader().use { it.readText() }
+      } catch (e: IOException) {
+        ""
+      }
     }
   }
 
@@ -82,5 +99,9 @@ class MainActivity : TauriActivity() {
         controller.isAppearanceLightNavigationBars = light
       }
     }
+  }
+
+  private companion object {
+    val LICENSE_FILES = setOf("LICENSE", "OFL-Geist.txt", "IBM-Plex-Mono-OFL.txt")
   }
 }
