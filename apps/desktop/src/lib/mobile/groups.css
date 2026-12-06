@@ -1,0 +1,617 @@
+/* Grouped lists, fields and switches of the Android shell: the settings pages,
+   the sync page, the library and the host editor share them. A group is a
+   20 px card with 4 px of padding holding rows of 16 px radius; a row is a
+   64 dp line (a 40 dp tile, a 17 px title, a 13 px line under it) or a 56 dp
+   field. 8-pt grid, four sizes (28, 17, 15, 13), two weights. */
+
+.m-group {
+  margin: 0 var(--termru-space-16) var(--termru-space-16);
+}
+
+/* The label over a group, and the note under it. */
+.m-lbl {
+  display: flex;
+  align-items: center;
+  gap: var(--termru-space-8);
+  margin: var(--termru-space-24) var(--termru-space-4) var(--termru-space-8);
+  padding: 0 var(--termru-space-4);
+  color: var(--termru-text-2);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.m-group:first-child > .m-lbl:first-child,
+.m-group.first > .m-lbl:first-child {
+  margin-top: var(--termru-space-8);
+}
+
+/* The first card under a large title. */
+.m-group.top {
+  margin-top: var(--termru-space-16);
+}
+
+.m-lbl .count {
+  font-weight: 400;
+  color: var(--termru-text-3);
+}
+
+.m-card {
+  padding: var(--termru-space-4);
+  border-radius: 20px;
+  background: var(--termru-raised);
+  box-shadow: inset 0 0 0 1px var(--termru-line);
+}
+
+.m-card.danger {
+  background: var(--termru-err-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--termru-err) 28%, transparent);
+}
+
+.m-note {
+  margin: var(--termru-space-8) var(--termru-space-20) 0;
+  color: var(--termru-text-2);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.m-error {
+  margin: var(--termru-space-8) var(--termru-space-20) 0;
+  color: var(--termru-err-text);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+/* ---- rows ---- */
+.mobile-shell .m-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--termru-space-16);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--termru-space-8) var(--termru-space-16) var(--termru-space-8) var(--termru-space-12);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--termru-text);
+  font: inherit;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.mobile-shell .m-row.compact {
+  min-height: 56px;
+  padding-left: var(--termru-space-16);
+}
+
+.m-row + .m-row::before,
+.m-hint + .m-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 68px;
+  right: var(--termru-space-16);
+  height: 1px;
+  background: var(--termru-line);
+}
+
+.m-row.compact + .m-row.compact::before {
+  left: var(--termru-space-16);
+}
+
+button.m-row:disabled {
+  opacity: 0.45;
+}
+
+button.m-row:active:not(:disabled) {
+  background: color-mix(in srgb, var(--termru-text) 6%, transparent);
+}
+
+.m-row .tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--termru-raised-2);
+  color: var(--termru-text-2);
+}
+
+.m-row .tile.accent {
+  background: var(--termru-accent-soft);
+  color: var(--termru-accent-text);
+}
+
+.m-row .tx {
+  flex: 1;
+  min-width: 0;
+}
+
+.m-row .t {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-row .t.wrap {
+  white-space: normal;
+}
+
+.m-row .s {
+  display: flex;
+  align-items: center;
+  gap: var(--termru-space-8);
+  overflow: hidden;
+  color: var(--termru-text-2);
+  font-size: 13px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.m-row .s.wrap {
+  display: block;
+  white-space: normal;
+}
+
+.m-row .s.mono,
+.m-row .mono {
+  font-family: var(--termru-font-mono);
+}
+
+.m-row .s.live {
+  color: var(--termru-live-text);
+}
+
+.m-row .s.warn {
+  color: var(--termru-warn-text);
+}
+
+.m-row .s.err {
+  color: var(--termru-err-text);
+}
+
+.m-row .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.m-row .val {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--termru-space-4);
+  max-width: 50%;
+  margin-left: auto;
+  color: var(--termru-text-2);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.m-row .val > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-row > .mobile-icon:last-child,
+.m-row .val .mobile-icon {
+  color: var(--termru-text-3);
+}
+
+.mobile-shell .m-row.danger,
+.m-row.danger .tile,
+.m-row.danger .t {
+  color: var(--termru-err-text);
+}
+
+.m-row.danger .tile {
+  background: var(--termru-err-soft);
+}
+
+.m-row.accent .t {
+  color: var(--termru-accent-text);
+}
+
+.m-row .pill {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 24px;
+  padding: 0 var(--termru-space-8);
+  border-radius: 8px;
+  background: var(--termru-accent-soft);
+  color: var(--termru-accent-text);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+/* ---- the Material 3 switch (52 x 32) ---- */
+.m-switch {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  border-radius: 16px;
+  background: var(--termru-raised-2);
+  box-shadow: inset 0 0 0 2px var(--termru-text-3);
+  transition:
+    background-color var(--motion-nav) var(--ease-out),
+    box-shadow var(--motion-nav) var(--ease-out);
+}
+
+.m-switch::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--termru-text-3);
+  transition:
+    left var(--motion-nav) var(--ease-out),
+    top var(--motion-nav) var(--ease-out),
+    width var(--motion-nav) var(--ease-out),
+    height var(--motion-nav) var(--ease-out),
+    background-color var(--motion-nav) var(--ease-out);
+}
+
+.m-switch.on {
+  background: var(--termru-accent);
+  box-shadow: none;
+}
+
+.m-switch.on::after {
+  top: 4px;
+  left: 24px;
+  width: 24px;
+  height: 24px;
+  background: var(--termru-accent-ink);
+}
+
+/* The check in the thumb says the state in a shape, not in a colour alone. */
+.m-switch::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 11px;
+  left: 31px;
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid var(--termru-accent);
+  border-bottom: 2px solid var(--termru-accent);
+  opacity: 0;
+  transform: rotate(-45deg) translate(1px, -1px);
+  transition: opacity var(--motion-nav) var(--ease-out);
+}
+
+.m-switch.on::before {
+  opacity: 1;
+}
+
+/* ---- fields: a label over the value, filled in place ---- */
+.m-fld {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 56px;
+  padding: var(--termru-space-8) var(--termru-space-16);
+  border-radius: 16px;
+}
+
+.m-fld + .m-fld::before,
+.m-fld + .m-split::before,
+.m-split + .m-fld::before,
+.m-split + .m-split::before,
+.m-fld + .m-row::before,
+.m-row + .m-fld::before,
+.m-split + .m-row::before,
+.m-row + .m-split::before,
+.m-seg + .m-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--termru-space-16);
+  right: var(--termru-space-16);
+  height: 1px;
+  background: var(--termru-line);
+}
+
+.m-fld .hint {
+  margin-top: var(--termru-space-4);
+  color: var(--termru-text-2);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.m-fld:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--termru-accent);
+}
+
+.m-fld > label,
+.m-fld > .lb {
+  color: var(--termru-text-3);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.mobile-shell .m-fld input,
+.mobile-shell .m-fld textarea {
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--termru-text);
+  font-size: 17px;
+  line-height: 24px;
+  outline: none;
+}
+
+.mobile-shell .m-fld textarea {
+  resize: none;
+}
+
+.mobile-shell .m-fld input.mono {
+  font-family: var(--termru-font-mono);
+  font-size: 15px;
+}
+
+.m-fld input::placeholder,
+.m-fld textarea::placeholder {
+  color: var(--termru-text-3);
+}
+
+.m-fld.err {
+  background: var(--termru-err-soft);
+  box-shadow: inset 0 0 0 1.5px var(--termru-err);
+}
+
+.m-fld.err > label,
+.m-fld.err > .lb {
+  color: var(--termru-err-text);
+}
+
+.mobile-shell .m-fld.err input {
+  color: var(--termru-err-text);
+}
+
+.m-split {
+  display: flex;
+  position: relative;
+}
+
+.m-split > .m-fld:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.m-split > .m-fld.narrow {
+  flex: none;
+  width: 128px;
+  border-radius: 16px;
+}
+
+.m-split > .m-fld.narrow::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 1px;
+  background: var(--termru-line);
+}
+
+.m-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--termru-space-8);
+  padding: var(--termru-space-8) var(--termru-space-16) var(--termru-space-4);
+  color: var(--termru-err-text);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.m-hint.quiet {
+  color: var(--termru-text-2);
+}
+
+/* ---- segmented control (3 choices, 48 dp) ---- */
+.m-seg {
+  display: flex;
+  height: 48px;
+  margin: var(--termru-space-8) var(--termru-space-8) var(--termru-space-12);
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px var(--termru-border);
+  overflow: hidden;
+}
+
+.mobile-shell .m-seg button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--termru-space-8);
+  min-height: 48px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--termru-text-2);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.mobile-shell .m-seg button + button {
+  box-shadow: -1px 0 0 var(--termru-border);
+}
+
+.mobile-shell .m-seg button[aria-checked='true'] {
+  background: var(--termru-accent-soft);
+  color: var(--termru-accent-text);
+}
+
+/* ---- chips ---- */
+.m-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--termru-space-8);
+}
+
+.mobile-shell .m-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--termru-space-4);
+  min-height: 48px;
+  height: 48px;
+  padding: 0 var(--termru-space-12);
+  border-radius: 999px;
+  background: var(--termru-accent-soft);
+  color: var(--termru-accent-text);
+  font-family: var(--termru-font-mono);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.mobile-shell .m-chip.add {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--termru-border);
+  color: var(--termru-text-2);
+  font-family: inherit;
+}
+
+/* ---- buttons that fill the width ---- */
+.mobile-shell .m-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--termru-space-12);
+  width: 100%;
+  min-height: 56px;
+  padding: 0 var(--termru-space-24);
+  border-radius: 20px;
+  background: var(--termru-raised-2);
+  color: var(--termru-text);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.mobile-shell .m-btn.primary {
+  background: var(--termru-primary-fill);
+  box-shadow: var(--termru-primary-edge);
+  color: var(--termru-accent-ink);
+}
+
+.mobile-shell .m-btn.outline {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--termru-border);
+}
+
+.mobile-shell .m-btn.danger {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--termru-err) 55%, transparent);
+  color: var(--termru-err-text);
+}
+
+.mobile-shell .m-btn:disabled {
+  opacity: 0.55;
+}
+
+/* A text button of the top bar ("Save"). */
+.mobile-shell .m-textbtn {
+  min-width: 48px;
+  height: 48px;
+  padding: 0 var(--termru-space-16);
+  border-radius: 24px;
+  background: transparent;
+  color: var(--termru-accent-text);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.m-footnote {
+  margin: var(--termru-space-8) 0 0;
+  color: var(--termru-text-3);
+  font-family: var(--termru-font-mono);
+  font-size: 13px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* The live terminal preview of the Appearance page. */
+.m-preview {
+  margin: var(--termru-space-8) var(--termru-space-16) var(--termru-space-8);
+}
+
+.mobile-shell .m-preview figcaption {
+  font-size: 13px;
+  line-height: 16px;
+}
+
+/* A native select or a textarea inside a field block (the Android picker opens). */
+.mobile-shell .m-fld select {
+  width: calc(100% + 4px);
+  margin-inline-start: -4px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--termru-text);
+  font-size: 17px;
+  line-height: 24px;
+  outline: none;
+}
+
+.m-fld select option {
+  background: var(--termru-raised);
+  color: var(--termru-text);
+}
+
+.mobile-shell .m-fld textarea {
+  min-height: 48px;
+}
+
+/* A smaller label inside a card (the sections of Advanced). */
+.m-sub {
+  margin: var(--termru-space-16) var(--termru-space-16) var(--termru-space-4);
+  padding: 0;
+  color: var(--termru-text-2);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+/* A 48 dp round icon button at the end of a row (move, remove). */
+.mobile-shell .m-act {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  min-height: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 24px;
+  background: transparent;
+  color: var(--termru-text-2);
+}
+
+.mobile-shell .m-act:disabled {
+  opacity: 0.35;
+}

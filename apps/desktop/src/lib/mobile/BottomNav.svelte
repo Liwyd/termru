@@ -5,15 +5,19 @@
   /**
    * The Material 3 bottom navigation (80 dp + the gesture inset): four
    * destinations, a line icon and a label each, a champagne pill behind the
-   * icon of the one that is open. Sessions carries the number of live tabs.
+   * icon of the one that is open. Sessions carries the number of live tabs;
+   * Settings carries a dot while an update waits in About (`update`).
    */
   let {
     current,
     live = 0,
+    update = false,
     onselect,
   }: {
     current: RouteId;
     live?: number;
+    /** A new version is waiting in Settings > About. */
+    update?: boolean;
     onselect: (page: RouteId) => void;
   } = $props();
 
@@ -38,6 +42,10 @@
         {#if item.id === 'sessions' && live > 0}
           <span class="n badge" aria-hidden="true">{live}</span>
           <span class="sr-only">, {live} live</span>
+        {/if}
+        {#if item.id === 'preferences' && update}
+          <span class="dot" aria-hidden="true"></span>
+          <span class="sr-only">, update available</span>
         {/if}
       </span>
       <span class="label">{item.label}</span>
@@ -111,6 +119,17 @@
   .item[aria-current='page'] .pill::before {
     opacity: 1;
     transform: none;
+  }
+
+  .dot {
+    position: absolute;
+    top: 0;
+    left: calc(50% + 6px);
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--termru-accent);
+    box-shadow: 0 0 0 2px var(--termru-side);
   }
 
   .badge {
