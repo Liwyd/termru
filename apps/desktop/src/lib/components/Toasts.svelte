@@ -18,6 +18,26 @@
    */
   let { mobile = false }: { mobile?: boolean } = $props();
 
+  // The extended button of a page rides above the snackbars: report how tall
+  // the stack is (`--snackbar-lift`, read by `mobile/Fab.svelte`).
+  let viewport = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (!mobile || !viewport || typeof ResizeObserver === 'undefined') return;
+    const root = document.documentElement;
+    const node = viewport;
+    const report = () => {
+      const height = node.offsetHeight;
+      root.style.setProperty('--snackbar-lift', height > 0 ? `${height + 8}px` : '0px');
+    };
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--snackbar-lift');
+    };
+  });
+
   const ICONS: Record<ActiveNotice['kind'], IconName> = {
     success: 'check-circle',
     info: 'info',
@@ -80,7 +100,7 @@
   {/each}
 </section>
 
-<section class="viewport" class:mobile aria-label="Notices">
+<section class="viewport" class:mobile aria-label="Notices" bind:this={viewport}>
   {#each notices.visible as notice (notice.id)}
     <div
       class="notice {notice.kind}"

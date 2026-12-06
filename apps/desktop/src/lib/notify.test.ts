@@ -741,4 +741,25 @@ describe('the connected notice of the Android app', () => {
     notify({ key: 'session.connected' });
     expect(notices.visible[0].title).toMatch(/^Connected to /);
   });
+
+  it('shows one at a time: the latest replaces the one on screen', () => {
+    notify({ key: 'session.connected', entityId: 'a', values: { name: 'atlas-prod' } });
+    const first = notices.visible[0].id;
+    notify({ key: 'session.connected', entityId: 'b', values: { name: 'relay-edge' } });
+    notify({ key: 'session.connected', entityId: 'c', values: { name: 'db-replica' } });
+    expect(notices.visible).toHaveLength(1);
+    expect(notices.visible[0].id).toBe(first);
+    expect(notices.visible[0].title).toBe('Connected to db-replica');
+    expect(notices.queued).toBe(0);
+  });
+
+  it('does not take the place of another kind of notice', () => {
+    notify({ key: 'session.connected', values: { name: 'atlas-prod' } });
+    notify({ key: 'session.unavailable' });
+    notify({ key: 'session.connected', values: { name: 'relay-edge' } });
+    expect(notices.visible.map((notice) => notice.title)).toEqual([
+      'Connected to relay-edge',
+      'Session unavailable',
+    ]);
+  });
 });

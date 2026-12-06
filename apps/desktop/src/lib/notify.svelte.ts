@@ -128,7 +128,11 @@ export type NoticeKey =
   | 'files.delete-failed'
   | 'files.deleted'
   | 'files.folder-unsupported'
-  | 'files.path-copied';
+  | 'files.path-copied'
+  // The Android keys page
+  | 'key.copied'
+  | 'key.copy-failed'
+  | 'key.attached';
 
 /** The values a notice's copy can use. Everything is cleaned before use. */
 export interface NoticeValues {
@@ -219,6 +223,13 @@ interface Copy {
    * ends, shown whatever the routine-notices preference says.
    */
   transfer?: boolean;
+  /**
+   * One at a time: a newer notice of this key takes the place of the one on
+   * screen (new text, fresh timer) instead of stacking under it. For the
+   * notices that come in bursts (`Connected to <host>` when several sessions
+   * come up together), where only the latest is news.
+   */
+  single?: boolean;
 }
 
 /** Notices on screen at once (Doc C.04: at most two). */
@@ -422,6 +433,7 @@ const COPY: Record<NoticeKey, Copy> = {
   'session.connected': {
     kind: 'success',
     title: (v) => `Connected to ${name(v)}`,
+    single: true,
   },
   'session.unavailable': {
     kind: 'error',
@@ -605,6 +617,11 @@ const COPY: Record<NoticeKey, Copy> = {
     title: 'Path copied',
     description: (v) => v.place ?? '',
   },
+
+  // The Android keys page
+  'key.copied': { kind: 'success', title: 'Public key copied', description: name },
+  'key.copy-failed': { kind: 'error', title: 'Could not copy the public key', description: name },
+  'key.attached': { kind: 'success', title: 'Key attached', description: name },
 };
 
 /** `report.pdf · 3.2 MB of 12 MB`. */
@@ -766,7 +783,7 @@ class NoticeCenter {
     if (isRoutine(copy.kind) && !copy.always && !prefs.prefs.routine_notices) return NO_HANDLE;
 
     const values = cleanValues(notice.values);
-    const signature = signatureOf(notice, values);
+    const signature = copy.single ? notice.key : signatureOf(notice, values);
 
     const title = typeof copy.title === 'function' ? copy.title(values) : copy.title;
     const description = copy.description ? copy.description(values) : '';
@@ -780,6 +797,8 @@ class NoticeCenter {
     if (existing) {
       existing.title = title;
       existing.description = description;
+      // A notice that replaces the one before it is about another entity.
+      if (copy.single) existing.entityId = notice.entityId;
       this.#publish();
       if (this.#timing.has(existing.id)) this.#restart(existing.id);
       return this.#handle(existing.id);

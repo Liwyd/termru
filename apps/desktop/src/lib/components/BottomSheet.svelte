@@ -373,6 +373,10 @@
   /* The footer buttons are the dialog's own (`primary`, `quiet`,
      `danger-outline`); on a sheet they are thumb-sized and full width. */
   .actions :global(button) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--termru-space-8);
     width: 100%;
     min-height: 56px;
     padding: 0 var(--termru-space-24);
