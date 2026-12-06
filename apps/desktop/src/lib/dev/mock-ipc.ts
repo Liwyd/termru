@@ -100,6 +100,7 @@ import { isIpv4Literal, isIpv6, isLoopbackBind } from '../validation';
 import type {
   AuthPromptMessage,
   ConflictView,
+  DeviceView,
   Group,
   Host,
   HostKeyPromptMessage,
@@ -533,6 +534,38 @@ function seedSync(flags: MockFlags): SyncStatus {
   };
 }
 
+/** The account's devices: this one, a desktop and a tablet that has not been used for a while. */
+function fixtureDevices(thisName: string): DeviceView[] {
+  const hour = 3_600_000;
+  const at = (ago: number): string => new Date(Date.now() - ago).toISOString();
+  return [
+    {
+      id: fixtureId(0x401),
+      name: thisName,
+      created_at: at(40 * 24 * hour),
+      revoked_at: null,
+      last_seen_at: at(60_000),
+      current: true,
+    },
+    {
+      id: fixtureId(0x402),
+      name: 'Fedora desktop',
+      created_at: at(90 * 24 * hour),
+      revoked_at: null,
+      last_seen_at: at(3 * hour),
+      current: false,
+    },
+    {
+      id: fixtureId(0x403),
+      name: 'Pixel Tablet',
+      created_at: at(120 * 24 * hour),
+      revoked_at: null,
+      last_seen_at: at(8 * 24 * hour),
+      current: false,
+    },
+  ];
+}
+
 /** Two records that changed on this device and on the server (`&sync=conflicts`). */
 function fixtureConflicts(): ConflictView[] {
   const at = new Date(todayAt(9, 12)).toISOString();
@@ -802,6 +835,8 @@ interface MockState {
   prefs: Preferences;
   sync: SyncStatus;
   conflicts: ConflictView[];
+  /** The devices of the signed-in sync account (`&sync`). */
+  devices: DeviceView[];
   layout: WorkspaceDoc | null;
   /** host id -> the hash of the exec-like fields this device approved (device-local). */
   execApproved: Map<string, string>;
@@ -866,6 +901,7 @@ function seed(flags: MockFlags): MockState {
     prefs,
     sync: seedSync(flags),
     conflicts: flags.sync === 'conflicts' ? fixtureConflicts() : [],
+    devices: flags.sync ? fixtureDevices(seedSync(flags).settings.device_name) : [],
     layout: flags.demo ? demoLayout(flags.states) : null,
     // What was saved here is approved: every host starts that way, unless the
     // harness plays "these arrived through sync".
@@ -2569,6 +2605,7 @@ const handlers: Record<string, Handler> = {
       last_sync_at: now(),
       last_error: null,
     };
+    state.devices = fixtureDevices(state.sync.settings.device_name || 'This device');
     return state.sync;
   },
   sync_sign_out: () => {
@@ -2577,6 +2614,7 @@ const handlers: Record<string, Handler> = {
       settings: { ...signedOutSync().settings, device_name: state.sync.settings.device_name },
     };
     state.conflicts = [];
+    state.devices = [];
     return null;
   },
   sync_now: (): SyncOutcome => {
@@ -2584,6 +2622,39 @@ const handlers: Record<string, Handler> = {
     const cursor = state.sync.cursor + 1;
     state.sync = { ...state.sync, pending: 0, cursor, last_sync_at: now(), last_error: null };
     return { pushed: 0, pulled: 0, applied: 0, conflicts: state.conflicts.length, cursor };
+  },
+  sync_delete_account: (args) => {
+    if (!state.sync.signed_in) return commandError('not signed in to the sync server');
+    // The demo account's password is "demo": anything else is refused, like the server does.
+    if (arg<string>(args, 'password') !== 'demo') {
+      return commandError('the sync server refused the request: the password is not correct');
+    }
+    state.sync = {
+      ...signedOutSync(),
+      settings: { ...signedOutSync().settings, device_name: state.sync.settings.device_name },
+    };
+    state.conflicts = [];
+    state.devices = [];
+    return state.sync;
+  },
+  sync_devices: () => {
+    if (!state.sync.signed_in) return commandError('not signed in to the sync server');
+    return state.devices;
+  },
+  sync_rename_device: (args) => {
+    const id = arg<string>(args, 'deviceId');
+    const name = arg<string>(args, 'name').trim();
+    if (name.length === 0)
+      return commandError('the device name must have between 1 and 128 characters');
+    state.devices = state.devices.map((device) =>
+      device.id === id ? { ...device, name } : device,
+    );
+    return null;
+  },
+  sync_revoke_device: (args) => {
+    const id = arg<string>(args, 'deviceId');
+    state.devices = state.devices.filter((device) => device.id !== id);
+    return null;
   },
   sync_conflicts: () => state.conflicts,
   sync_resolve_conflict: (args) => {
@@ -2731,4 +2802,18 @@ export function resetMock(next: Partial<MockFlags> = {}): void {
   };
   trees.clear();
   state = seed(flags);
+}
+
+// Settings > About reads the bundled licenses through `window.TermruAssets`
+// (the Android activity provides it); the dev harness stands in with short text.
+if (typeof window !== 'undefined' && !window.TermruAssets) {
+  const SAMPLE: Record<string, string> = {
+    LICENSE:
+      'Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/licenses/\n\n(The mock shows the start of the license only.)',
+    'OFL-Geist.txt':
+      'Copyright (c) 2023 Vercel, in collaboration with basement.studio\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\n\n(The mock shows the start of the license only.)',
+    'IBM-Plex-Mono-OFL.txt':
+      'Copyright 2017 IBM Corp. All rights reserved.\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\n\n(The mock shows the start of the license only.)',
+  };
+  window.TermruAssets = { license: (name) => SAMPLE[name] ?? '' };
 }

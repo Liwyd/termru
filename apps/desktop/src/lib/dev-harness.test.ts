@@ -224,6 +224,16 @@ describe('mock backend: command coverage', () => {
     },
     syncConflicts: () => api.syncConflicts(),
     syncResolveConflict: () => api.syncResolveConflict('r1', true),
+    syncDeleteAccount: async () => {
+      await api.syncSignIn('https://sync.example.test', 'a@example.test', 'pw', 'dev');
+      return api.syncDeleteAccount('demo');
+    },
+    syncDevices: async () => {
+      await api.syncSignIn('https://sync.example.test', 'a@example.test', 'pw', 'dev');
+      return api.syncDevices();
+    },
+    syncRenameDevice: () => api.syncRenameDevice('d1', 'renamed'),
+    syncRevokeDevice: () => api.syncRevokeDevice('d1'),
   };
 
   async function openProbeSession(): Promise<string> {
@@ -704,6 +714,33 @@ describe('mock backend: the sync flag', () => {
     mockIpc.resetMock({ sync: 'error' });
     expect((await api.syncStatus()).last_error).toContain('connection refused');
     mockIpc.resetMock();
+  });
+
+  it('lists the devices of the account, renames and signs them out', async () => {
+    mockIpc.resetMock({ sync: 'in' });
+    const devices = await api.syncDevices();
+    expect(devices.length).toBeGreaterThan(1);
+    expect(devices.filter((device) => device.current)).toHaveLength(1);
+    const other = devices.find((device) => !device.current)!;
+    await api.syncRenameDevice(other.id, 'Work laptop');
+    expect((await api.syncDevices()).find((device) => device.id === other.id)?.name).toBe(
+      'Work laptop',
+    );
+    await api.syncRevokeDevice(other.id);
+    expect((await api.syncDevices()).some((device) => device.id === other.id)).toBe(false);
+    await expect(api.syncRenameDevice(other.id, '  ')).rejects.toBeDefined();
+  });
+
+  it('deletes the demo account only with its password, and forgets its devices', async () => {
+    mockIpc.resetMock({ sync: 'in' });
+    await expect(api.syncDeleteAccount('wrong')).rejects.toMatchObject({
+      message: expect.stringContaining('the password is not correct'),
+    });
+    expect((await api.syncStatus()).signed_in).toBe(true);
+    const after = await api.syncDeleteAccount('demo');
+    expect(after.signed_in).toBe(false);
+    expect((await api.syncStatus()).signed_in).toBe(false);
+    await expect(api.syncDevices()).rejects.toBeDefined();
   });
 
   it('reports the version and opens links without a browser', async () => {

@@ -430,6 +430,17 @@ export interface SyncStatus {
   last_error: string | null;
 }
 
+/** One device of the sync account, as the server lists it. */
+export interface DeviceView {
+  id: string;
+  name: string;
+  created_at: string;
+  revoked_at: string | null;
+  last_seen_at: string | null;
+  /** True for the device that asked. */
+  current: boolean;
+}
+
 /** The result of one sync cycle. */
 export interface SyncOutcome {
   pushed: number;

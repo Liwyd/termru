@@ -2,7 +2,7 @@ import { api } from '../ipc';
 import { errorMessage, hosts } from './hosts.svelte';
 import { prefs } from './prefs.svelte';
 import { notify } from '../notify.svelte';
-import type { ConflictView, SyncOutcome, SyncStatus } from '../types';
+import type { ConflictView, DeviceView, SyncOutcome, SyncStatus } from '../types';
 
 /**
  * The state of the cloud sync feature.
@@ -14,6 +14,15 @@ import type { ConflictView, SyncOutcome, SyncStatus } from '../types';
 export class SyncStore {
   status = $state<SyncStatus | null>(null);
   conflicts = $state<ConflictView[]>([]);
+  /** The devices of the account (read on demand; empty until `loadDevices`). */
+  devices = $state<DeviceView[]>([]);
+  /** The devices were read at least once since signing in. */
+  devicesLoaded = $state(false);
+  /** The server refused to list the devices (offline, a token that is gone). */
+  devicesError = $state<string | null>(null);
+  devicesLoading = $state(false);
+  /** Why the account could not be deleted (shown in the confirm sheet). */
+  deleteError = $state<string | null>(null);
   loading = $state(false);
   busy = $state(false);
   error = $state<string | null>(null);
@@ -96,12 +105,81 @@ export class SyncStore {
       await api.syncSignOut();
       this.status = null;
       this.conflicts = [];
+      this.devices = [];
+      this.devicesLoaded = false;
       notify({ key: 'sync.signed-out' });
     } catch (err) {
       this.error = errorMessage(err);
       notify({ key: 'sync.signout-failed', values: { detail: this.error } });
     } finally {
       this.busy = false;
+    }
+  }
+
+  /**
+   * Deletes the account on the server (it checks the password again) and
+   * forgets the server on this device. The hosts stay. Returns whether it
+   * worked; on a refusal `deleteError` says why (a wrong password is the
+   * common one) and the account is untouched.
+   */
+  async deleteAccount(password: string): Promise<boolean> {
+    this.busy = true;
+    this.deleteError = null;
+    try {
+      this.status = await api.syncDeleteAccount(password);
+      this.conflicts = [];
+      this.devices = [];
+      this.devicesLoaded = false;
+      this.error = null;
+      notify({ key: 'sync.account-deleted' });
+      return true;
+    } catch (err) {
+      this.deleteError = errorMessage(err);
+      return false;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Reads the devices of the account. */
+  async loadDevices(): Promise<void> {
+    if (!this.signedIn || this.devicesLoading) return;
+    this.devicesLoading = true;
+    this.devicesError = null;
+    try {
+      const devices = await api.syncDevices();
+      this.devices = Array.isArray(devices) ? devices.filter((entry) => !entry.revoked_at) : [];
+      this.devicesLoaded = true;
+    } catch (err) {
+      this.devicesError = errorMessage(err);
+    } finally {
+      this.devicesLoading = false;
+    }
+  }
+
+  /** Gives a device of the account another name. */
+  async renameDevice(id: string, name: string): Promise<boolean> {
+    try {
+      await api.syncRenameDevice(id, name);
+      await this.loadDevices();
+      notify({ key: 'sync.device-renamed' });
+      return true;
+    } catch (err) {
+      notify({ key: 'sync.device-failed', values: { detail: errorMessage(err) } });
+      return false;
+    }
+  }
+
+  /** Signs another device of the account out (its tokens stop working). */
+  async revokeDevice(id: string): Promise<boolean> {
+    try {
+      await api.syncRevokeDevice(id);
+      await this.loadDevices();
+      notify({ key: 'sync.device-revoked' });
+      return true;
+    } catch (err) {
+      notify({ key: 'sync.device-failed', values: { detail: errorMessage(err) } });
+      return false;
     }
   }
 

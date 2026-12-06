@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SyncStore } from './sync.svelte';
-import type { ConflictView, SyncStatus } from '../types';
+import type { ConflictView, DeviceView, SyncStatus } from '../types';
 
 const status: SyncStatus = {
   settings: {
@@ -26,6 +26,27 @@ const conflict: ConflictView = {
   remote: { id: 'host-1', name: 'remote' },
 };
 
+const signedOutStatus: SyncStatus = {
+  ...status,
+  signed_in: false,
+  pending: 0,
+  conflicts: 0,
+  cursor: 0,
+  settings: { ...status.settings, server_url: '', email: '' },
+};
+
+function device(over: Partial<DeviceView> = {}): DeviceView {
+  return {
+    id: 'device-1',
+    name: 'laptop',
+    created_at: '2026-11-01T00:00:00Z',
+    revoked_at: null,
+    last_seen_at: null,
+    current: false,
+    ...over,
+  };
+}
+
 interface InvokeCall {
   cmd: string;
   args: Record<string, unknown> | undefined;
@@ -36,6 +57,8 @@ const answers = vi.hoisted(() => ({
   calls: [] as InvokeCall[],
   table: {} as Record<string, unknown>,
   failure: null as string | null,
+  /** Commands that reject, with their message. */
+  failures: {} as Record<string, string>,
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -44,6 +67,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     if (answers.failure && cmd === 'sync_now') {
       throw new Error(answers.failure);
     }
+    if (cmd in answers.failures) throw new Error(answers.failures[cmd]);
     return answers.table[cmd];
   },
 }));
@@ -52,6 +76,7 @@ describe('SyncStore', () => {
   beforeEach(() => {
     answers.calls = [];
     answers.failure = null;
+    answers.failures = {};
     answers.table = {
       sync_status: status,
       sync_conflicts: [conflict],
@@ -136,5 +161,114 @@ describe('SyncStore', () => {
     const commands = answers.calls.map((entry) => entry.cmd);
     expect(commands).toContain('host_list');
     expect(commands).toContain('prefs_get');
+  });
+  describe('deleting the account', () => {
+    it('takes the status the backend answers with, and forgets what belonged to the account', async () => {
+      answers.table.sync_delete_account = signedOutStatus;
+      const store = new SyncStore();
+      await store.load();
+      store.devices = [device()];
+      store.devicesLoaded = true;
+      expect(store.conflicts).toHaveLength(1);
+
+      expect(await store.deleteAccount('correct horse')).toBe(true);
+
+      const call = answers.calls.find((entry) => entry.cmd === 'sync_delete_account');
+      expect(call?.args).toEqual({ password: 'correct horse' });
+      expect(store.signedIn).toBe(false);
+      expect(store.conflicts).toEqual([]);
+      expect(store.devices).toEqual([]);
+      expect(store.devicesLoaded).toBe(false);
+      expect(store.deleteError).toBeNull();
+      expect(store.busy).toBe(false);
+    });
+
+    it('keeps the account and says why when the server refuses', async () => {
+      answers.failures.sync_delete_account =
+        'the sync server refused the request: the password is not correct';
+      const store = new SyncStore();
+      await store.load();
+      expect(await store.deleteAccount('wrong')).toBe(false);
+      expect(store.signedIn).toBe(true);
+      expect(store.conflicts).toHaveLength(1);
+      expect(store.deleteError).toContain('the password is not correct');
+      expect(store.busy).toBe(false);
+    });
+
+    it('does not keep the password in a notice or in the error', async () => {
+      answers.failures.sync_delete_account = 'refused';
+      const store = new SyncStore();
+      await store.deleteAccount('hunter2-secret');
+      expect(JSON.stringify(store.deleteError)).not.toContain('hunter2-secret');
+    });
+  });
+
+  describe('devices', () => {
+    it('reads the devices of the account and leaves out the revoked ones', async () => {
+      answers.table.sync_devices = [
+        device({ id: 'a', current: true }),
+        device({ id: 'b' }),
+        device({ id: 'c', revoked_at: '2026-11-02T00:00:00Z' }),
+      ];
+      const store = new SyncStore();
+      await store.load();
+      await store.loadDevices();
+      expect(store.devices.map((entry) => entry.id)).toEqual(['a', 'b']);
+      expect(store.devicesLoaded).toBe(true);
+      expect(store.devicesError).toBeNull();
+    });
+
+    it('reads nothing while signed out', async () => {
+      answers.table.sync_status = signedOutStatus;
+      const store = new SyncStore();
+      await store.load();
+      await store.loadDevices();
+      expect(answers.calls.map((entry) => entry.cmd)).not.toContain('sync_devices');
+    });
+
+    it('keeps the reason when the list cannot be read', async () => {
+      answers.failures.sync_devices = 'the sync server is unreachable';
+      const store = new SyncStore();
+      await store.load();
+      await store.loadDevices();
+      expect(store.devicesError).toBe('the sync server is unreachable');
+      expect(store.devicesLoaded).toBe(false);
+    });
+
+    it('renames a device, then reads the list again', async () => {
+      answers.table.sync_devices = [device({ id: 'a', name: 'Work laptop' })];
+      answers.table.sync_rename_device = null;
+      const store = new SyncStore();
+      await store.load();
+      expect(await store.renameDevice('a', 'Work laptop')).toBe(true);
+      expect(answers.calls.find((entry) => entry.cmd === 'sync_rename_device')?.args).toEqual({
+        deviceId: 'a',
+        name: 'Work laptop',
+      });
+      expect(store.devices[0].name).toBe('Work laptop');
+    });
+
+    it('signs a device out, and says so when it cannot', async () => {
+      answers.table.sync_devices = [];
+      answers.table.sync_revoke_device = null;
+      const store = new SyncStore();
+      await store.load();
+      expect(await store.revokeDevice('b')).toBe(true);
+      expect(answers.calls.find((entry) => entry.cmd === 'sync_revoke_device')?.args).toEqual({
+        deviceId: 'b',
+      });
+      answers.failures.sync_revoke_device = 'forbidden';
+      expect(await store.revokeDevice('b')).toBe(false);
+    });
+
+    it('forgets the devices when signing out', async () => {
+      answers.table.sync_devices = [device()];
+      const store = new SyncStore();
+      await store.load();
+      await store.loadDevices();
+      await store.signOut();
+      expect(store.devices).toEqual([]);
+      expect(store.devicesLoaded).toBe(false);
+    });
   });
 });

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { appear } from '../actions/appear';
+  import DeleteAccountDialog from '../components/DeleteAccountDialog.svelte';
   import Field from '../components/Field.svelte';
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
@@ -11,7 +12,7 @@
   import { sync } from '../stores/sync.svelte';
   import { notify } from '../notify.svelte';
   import { copyText } from '../terminal/links';
-  import type { ConflictView } from '../types';
+  import { KINDS, MAX_DIFFERENCES, differences, recordName } from '../conflict-diff';
   import { emailError, serverUrlError } from '../validation';
 
   /**
@@ -71,6 +72,8 @@
   let touched = $state<Record<string, boolean>>({});
   /** The signed-in page shows the form only when asked. */
   let configuring = $state(false);
+  /** The "delete the account" question is open. */
+  let deleting = $state(false);
   /** The user typed in the form: a status reload must not overwrite it. */
   let dirty = false;
 
@@ -183,56 +186,6 @@
   );
 
   // ---- conflicts -----------------------------------------------------------
-
-  const KINDS: Record<string, string> = {
-    host: 'Host',
-    group: 'Folder',
-    identity: 'Identity',
-    tag: 'Tag',
-    preferences: 'Preferences',
-  };
-
-  /** Fields that always differ between two revisions of a record. */
-  const BOOKKEEPING = new Set(['updated_at', 'created_at', 'server_rev', 'dirty', 'id']);
-
-  function recordName(conflict: ConflictView): string {
-    for (const copy of [conflict.local, conflict.remote]) {
-      if (copy && typeof copy === 'object' && 'name' in copy) {
-        const name = (copy as { name?: unknown }).name;
-        if (typeof name === 'string' && name.length > 0) return name;
-      }
-    }
-    return conflict.kind === 'preferences' ? 'Preferences' : conflict.record_id;
-  }
-
-  function show(value: unknown): string {
-    if (value === undefined) return '—';
-    const text = typeof value === 'string' ? value : JSON.stringify(value);
-    return text.length > 64 ? `${text.slice(0, 63)}…` : text;
-  }
-
-  interface Difference {
-    field: string;
-    local: string;
-    server: string;
-  }
-
-  /** The fields whose values differ; empty when one side was deleted. */
-  function differences(conflict: ConflictView): Difference[] {
-    const local = conflict.local as Record<string, unknown> | null;
-    const remote = conflict.remote as Record<string, unknown> | null;
-    if (!local || !remote || typeof local !== 'object' || typeof remote !== 'object') return [];
-    const keys = new Set([...Object.keys(local), ...Object.keys(remote)]);
-    const out: Difference[] = [];
-    for (const key of keys) {
-      if (BOOKKEEPING.has(key)) continue;
-      if (JSON.stringify(local[key]) === JSON.stringify(remote[key])) continue;
-      out.push({ field: key, local: show(local[key]), server: show(remote[key]) });
-    }
-    return out;
-  }
-
-  const MAX_DIFFERENCES = 4;
 </script>
 
 <div class="workpage syncpage">
@@ -401,6 +354,25 @@
             device.
           </p>
         </section>
+
+        <section aria-labelledby="delete-account-label" class="group">
+          <h2 class="label" id="delete-account-label">Delete account</h2>
+          <p class="note">
+            Permanently erases the account and everything synced to it from the server, and signs
+            every device out. Hosts, identities and preferences stay on this device.
+          </p>
+          <div class="account-actions">
+            <button
+              type="button"
+              class="danger"
+              disabled={sync.busy || offline}
+              title={syncTitle}
+              onclick={() => (deleting = true)}
+            >
+              Delete account…
+            </button>
+          </div>
+        </section>
       {/if}
 
       {#if !sync.signedIn || configuring}
@@ -515,6 +487,8 @@
     </div>
   </div>
 </div>
+
+<DeleteAccountDialog open={deleting} onclose={() => (deleting = false)} />
 
 <style>
   .scroll {

@@ -27,6 +27,7 @@ import type {
   SshConfigPreview,
   SyncOutcome,
   SyncStatus,
+  DeviceView,
   TransferUpdate,
   WorkspaceDoc,
 } from './types';
@@ -210,6 +211,16 @@ export const api = {
   syncConflicts: () => invoke<ConflictView[]>('sync_conflicts'),
   syncResolveConflict: (recordId: string, keepLocal: boolean) =>
     invoke<void>('sync_resolve_conflict', { recordId, keepLocal }),
+  /**
+   * Deletes the account on the sync server (it checks the password again),
+   * then forgets the server on this device. Hosts, identities and preferences
+   * stay. Answers with the status of the signed-out device.
+   */
+  syncDeleteAccount: (password: string) => invoke<SyncStatus>('sync_delete_account', { password }),
+  syncDevices: () => invoke<DeviceView[]>('sync_devices'),
+  syncRenameDevice: (deviceId: string, name: string) =>
+    invoke<void>('sync_rename_device', { deviceId, name }),
+  syncRevokeDevice: (deviceId: string) => invoke<void>('sync_revoke_device', { deviceId }),
 };
 
 export type { HostKeyPromptRequest };

@@ -440,3 +440,79 @@ describe('what the page reads', () => {
     expect(text()).toContain('Stays on this device');
   });
 });
+
+describe('signed in: deleting the account', () => {
+  const dialog = () => document.querySelector('[role="alertdialog"]') as HTMLElement | null;
+
+  async function ask(): Promise<HTMLInputElement> {
+    click(findButton(target, 'Delete account…'));
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    return dialog()!.querySelector('input[type="password"]') as HTMLInputElement;
+  }
+
+  it('has a Delete account section that says what goes and what stays', async () => {
+    give(status());
+    await mountPage();
+    expect(text()).toContain('Delete account');
+    expect(text()).toContain('Permanently erases the account');
+    expect(text()).toContain('Hosts, identities and preferences stay on this device.');
+  });
+
+  it('has none while signed out', async () => {
+    give(signedOut());
+    await mountPage();
+    expect(text()).not.toContain('Delete account');
+  });
+
+  it('asks for the password first, and the question can be cancelled', async () => {
+    give(status());
+    await mountPage();
+    const input = await ask();
+    expect(input.getAttribute('autocomplete')).toBe('current-password');
+    expect(dialog()!.textContent).toContain('This cannot be undone');
+    click(findButton(dialog()!, 'Cancel'));
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(callsOf('sync_delete_account')).toHaveLength(0);
+    expect(sync.signedIn).toBe(true);
+  });
+
+  it('deletes with the right password and leaves the sign-in form', async () => {
+    give(status());
+    await mountPage();
+    const input = await ask();
+    expect((findButton(dialog()!, 'Delete account') as HTMLButtonElement).disabled).toBe(true);
+
+    failures.set(
+      'sync_delete_account',
+      'the sync server refused the request: the password is not correct',
+    );
+    type(input, 'wrong');
+    click(findButton(dialog()!, 'Delete account'));
+    await vi.waitFor(() =>
+      expect(dialog()!.querySelector('[role="alert"]')?.textContent).toContain(
+        'the password is not correct',
+      ),
+    );
+    expect(sync.signedIn).toBe(true);
+
+    failures.delete('sync_delete_account');
+    answers.set('sync_delete_account', signedOut());
+    type(input, 'right');
+    click(findButton(dialog()!, 'Delete account'));
+    await vi.waitFor(() => expect(callsOf('sync_delete_account')).toHaveLength(2));
+    expect(callsOf('sync_delete_account')[1].args).toEqual({ password: 'right' });
+    await vi.waitFor(() => expect(sync.signedIn).toBe(false));
+    await vi.waitFor(() =>
+      expect(notices.visible.map((n) => n.key)).toContain('sync.account-deleted'),
+    );
+    expect(JSON.stringify(notices.visible)).not.toContain('right');
+  });
+
+  it('is not offered while offline', async () => {
+    give(status());
+    await mountPage();
+    network.online = false;
+    flushSync();
+    expect((findButton(target, 'Delete account…') as HTMLButtonElement).disabled).toBe(true);
+  });
+});

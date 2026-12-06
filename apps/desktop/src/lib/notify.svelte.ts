@@ -107,6 +107,11 @@ export type NoticeKey =
   | 'sync.signin-failed'
   | 'sync.signed-out'
   | 'sync.signout-failed'
+  | 'sync.account-deleted'
+  | 'sync.delete-failed'
+  | 'sync.device-renamed'
+  | 'sync.device-revoked'
+  | 'sync.device-failed'
   | 'sync.synced'
   | 'sync.failed'
   | 'sync.kept-local'
@@ -525,6 +530,27 @@ const COPY: Record<NoticeKey, Copy> = {
     description: () => 'Sync is off. Everything stays on this device.',
   },
   'sync.signout-failed': { kind: 'error', title: 'Could not sign out', description: detail },
+  'sync.account-deleted': {
+    kind: 'success',
+    title: 'Account deleted',
+    description: () => 'Sync is off. Your hosts stay on this device.',
+  },
+  'sync.delete-failed': {
+    kind: 'error',
+    title: 'Could not delete the account',
+    description: detail,
+  },
+  'sync.device-renamed': { kind: 'success', title: 'Device renamed' },
+  'sync.device-revoked': {
+    kind: 'success',
+    title: 'Device removed',
+    description: () => 'It is signed out of your account.',
+  },
+  'sync.device-failed': {
+    kind: 'error',
+    title: 'Could not change the device',
+    description: detail,
+  },
   'sync.synced': {
     kind: 'success',
     title: 'Sync finished',
