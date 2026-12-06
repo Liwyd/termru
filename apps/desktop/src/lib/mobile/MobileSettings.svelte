@@ -17,7 +17,7 @@
       <button
         type="button"
         aria-current={route.route === section.id ? 'page' : undefined}
-        onclick={() => route.go(section.id)}
+        onclick={() => route.go(section.id, { replace: true })}
       >
         {section.name}
       </button>

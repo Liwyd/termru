@@ -3,6 +3,9 @@
   import { errorMessage, hosts } from '../stores/hosts.svelte';
   import type { SshConfigImportReport, SshConfigPreview } from '../types';
 
+  /** `sheet`: the importer's body alone, for a bottom sheet (no disclosure around it). */
+  let { sheet = false }: { sheet?: boolean } = $props();
+
   let file = $state<File | null>(null);
   let username = $state('');
   let preview = $state<SshConfigPreview | null>(null);
@@ -70,8 +73,7 @@
   }
 </script>
 
-<details class="mobile-details">
-  <summary>Import OpenSSH config</summary>
+{#snippet panel()}
   <div class="mobile-fields">
     <p class="mobile-detail">
       Select a standalone config to import hosts and ProxyJump routes. Import any private keys
@@ -155,4 +157,13 @@
       {/each}
     {/if}
   </div>
-</details>
+{/snippet}
+
+{#if sheet}
+  {@render panel()}
+{:else}
+  <details class="mobile-details">
+    <summary>Import OpenSSH config</summary>
+    {@render panel()}
+  </details>
+{/if}

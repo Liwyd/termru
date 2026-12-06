@@ -1,11 +1,81 @@
+/* The Android shell ("Obsidian Mobile"): edge to edge, a 24 px gutter-less
+   page under the status bar, an 80 dp bottom navigation. The system bars
+   arrive as `--sat/--sab/--sal/--sar` (`insets.ts`, fed by MainActivity);
+   `env()` wins when the WebView reports it itself. */
+:root {
+  --inset-t: max(env(safe-area-inset-top, 0px), var(--sat, 0px));
+  --inset-b: max(env(safe-area-inset-bottom, 0px), var(--sab, 0px));
+  --inset-l: max(env(safe-area-inset-left, 0px), var(--sal, 0px));
+  --inset-r: max(env(safe-area-inset-right, 0px), var(--sar, 0px));
+  --mobile-nav-h: 80px;
+  --mobile-nav-offset: calc(var(--mobile-nav-h) + var(--inset-b));
+  --motion-nav: 200ms;
+  /* The avatar tile of a host: hue from the name, lightness from the theme. */
+  --av-bg: 26% 21%;
+  --av-fg: 52% 74%;
+}
+
+:root[data-theme='light'] {
+  --av-bg: 38% 86%;
+  --av-fg: 46% 26%;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    --av-bg: 38% 86%;
+    --av-fg: 46% 26%;
+  }
+}
+
+/* Pages without the bottom navigation (the host editor) and the open
+   keyboard: a snackbar sits on the bottom edge instead of above the bar. */
+:root[data-mobile-nav='off'],
+:root[data-keyboard='open'] {
+  --mobile-nav-offset: var(--inset-b);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion='off']) {
+    --motion-nav: 0ms;
+  }
+}
+
+:root[data-reduced-motion='on'] {
+  --motion-nav: 0ms;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .mobile-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  padding-inline: var(--inset-l) var(--inset-r);
   background: var(--termru-base);
-  font-size: 16px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 20px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* An update banner sits above everything and takes the status bar's place. */
+.mobile-banner:has(> *) {
+  padding-top: var(--inset-t);
+}
+
+.mobile-shell:has(.mobile-banner > *) {
+  --inset-t: 0px;
 }
 
 .mobile-shell main,
@@ -17,81 +87,66 @@
 
 .mobile-shell h1 {
   margin: 0;
-  font-size: 24px;
-  font-weight: 650;
-  line-height: 1.25;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 36px;
+  letter-spacing: -0.015em;
 }
 
 .mobile-shell button,
 .mobile-shell input,
 .mobile-shell select {
-  min-height: 44px;
+  min-height: 48px;
   font: inherit;
 }
 
 .mobile-shell button {
   padding: 8px 12px;
+  border-radius: 16px;
 }
 
 .mobile-shell input,
 .mobile-shell select {
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--termru-border);
+  border-radius: 12px;
   background: var(--termru-raised);
   color: var(--termru-text);
 }
 
 .mobile-shell button.mobile-primary {
-  background: var(--termru-accent);
+  background: var(--termru-primary-fill);
+  box-shadow: var(--termru-primary-edge);
   color: var(--termru-accent-ink);
+  font-weight: 600;
 }
 
 .mobile-shell button:disabled {
   opacity: 0.55;
 }
 
-.mobile-nav,
+/* The legacy tab strips (the open sessions, the panes, the settings
+   sections) until their pages are rebuilt. */
 .mobile-tabs {
   display: flex;
   overflow-x: auto;
   flex: none;
-  border-bottom: 1px solid var(--termru-border);
+  border-bottom: 1px solid var(--termru-line);
   background: var(--termru-side);
-}
-
-.mobile-nav button,
-.mobile-tabs button {
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-}
-
-.mobile-nav button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  flex: 1;
-  min-width: 0;
-  padding-inline: 4px;
-  white-space: nowrap;
-}
-
-.mobile-nav img {
-  flex: none;
-  border-radius: 4px;
 }
 
 .mobile-tabs button {
   flex: 0 0 auto;
   max-width: 170px;
   overflow: hidden;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.mobile-nav button[aria-current],
 .mobile-tabs button[aria-current] {
   border-bottom-color: var(--termru-accent);
   color: var(--termru-accent-text);
@@ -101,7 +156,7 @@
   height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 16px;
+  padding: calc(var(--inset-t) + 16px) 16px 16px;
 }
 
 .mobile-title,
@@ -189,6 +244,11 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  padding-top: var(--inset-t);
+}
+
+.mobile-sessions:has(.mobile-frame) {
+  padding-top: 0;
 }
 
 .mobile-session-actions {
@@ -230,10 +290,6 @@
 }
 
 @media (max-height: 350px) {
-  .mobile-shell:has(.mobile-sessions:not([hidden]) .mobile-terminal) .mobile-nav {
-    display: none;
-  }
-
   .mobile-session-actions:not(:has(.mobile-primary)),
   .mobile-resume {
     display: none;
@@ -241,7 +297,7 @@
 }
 
 .mobile-shell {
-  --termru-input-h: 44px;
+  --termru-input-h: 48px;
 }
 
 .mobile-shell input:is([type='checkbox'], [type='radio']) {
@@ -373,4 +429,26 @@
   .mobile-shell .mobile-terminal:has(.mobile-files) {
     min-height: 0;
   }
+}
+
+/* A terminal in a short landscape window takes the whole height; the open
+   keyboard does the same for any page (it would ride up on top of it). */
+@media (max-height: 350px) {
+  .mobile-shell:has(.mobile-sessions:not([hidden]) .mobile-terminal) .mobile-nav {
+    display: none;
+  }
+}
+
+:root[data-keyboard='open'] .mobile-nav,
+:root[data-keyboard='open'] .mobile-fab {
+  display: none;
+}
+
+.mobile-empty {
+  margin: var(--termru-space-24, 24px) 16px 0;
+  color: var(--termru-text-2);
+}
+
+.mobile-empty p {
+  margin: 0 0 16px;
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, setContext } from 'svelte';
   import AuthPromptDialog from '../components/AuthPromptDialog.svelte';
   import CloseConfirm from '../components/CloseConfirm.svelte';
   import ConnectDialog from '../components/ConnectDialog.svelte';
@@ -11,6 +11,8 @@
   import UpdatePanel from '../components/UpdatePanel.svelte';
   import { forwardRows, hostPort } from '../forwards';
   import { listen, type UnlistenFn } from '../ipc-backend';
+  import { notify } from '../notify.svelte';
+  import { SHEET_CONTEXT } from '../sheet-context';
   import { connectFlow } from '../stores/connect.svelte';
   import { execApproval } from '../stores/exec-approval.svelte';
   import { hosts } from '../stores/hosts.svelte';
@@ -18,18 +20,23 @@
   import { route, type RouteId } from '../stores/route.svelte';
   import { sessions } from '../stores/sessions.svelte';
   import { sync } from '../stores/sync.svelte';
+  import type { Host } from '../types';
+  import BottomNav from './BottomNav.svelte';
   import HostEditor from './HostEditor.svelte';
+  import HostsPage from './HostsPage.svelte';
+  import { liveTabCount } from './hosts-view';
+  import { setLightSystemBars, watchInsets } from './insets';
   import KeysPage from './KeysPage.svelte';
   import MobileFiles from './MobileFiles.svelte';
   import MobileSettings from './MobileSettings.svelte';
+  import PageFrame from './PageFrame.svelte';
   import './mobile.css';
 
-  const pages: { id: RouteId; title: string }[] = [
-    { id: 'hosts', title: 'Hosts' },
-    { id: 'sessions', title: 'Sessions' },
-    { id: 'identities', title: 'Keys' },
-    { id: 'preferences', title: 'Settings' },
-  ];
+  // Every dialog below is drawn as a bottom sheet, and the system Back
+  // button walks the history page by page (see `route.svelte.ts`).
+  setContext(SHEET_CONTEXT, true);
+  route.browserHistory = true;
+
   const settingsRoutes: RouteId[] = ['folders', 'sync', 'preferences'];
   const active = $derived(sessions.active);
   const pane = $derived(sessions.activePane);
@@ -38,17 +45,9 @@
   let resumed = $state(false);
   let tools = $state(false);
   let files = $state<Record<string, boolean>>({});
-  let folder = $state('');
-  let tag = $state('');
-  let favorites = $state(false);
-  const hostRows = $derived(
-    hosts.visible.filter(
-      (host) =>
-        (!folder || (folder === 'unfiled' ? !host.group_id : hosts.inFolder(host, folder))) &&
-        (!tag || host.tags.includes(tag)) &&
-        (!favorites || host.favorite),
-    ),
-  );
+  /** A host whose files were asked for before it was connected. */
+  let filesFor = $state<string | null>(null);
+  const liveTabs = $derived(liveTabCount(sessions.tabs));
   const forwards = $derived(
     forwardRows(pane?.host ?? null, pane?.forwards, pane?.execPending === true),
   );
@@ -57,7 +56,11 @@
     void (async () => {
       await Promise.all([prefs.load(), hosts.load()]);
       await sessions.restoreLayout();
+      // An app that starts on another page still has Hosts under it.
+      route.anchorHome();
     })();
+    void sync.load();
+    const stopInsets = watchInsets();
 
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
@@ -80,6 +83,7 @@
     return () => {
       disposed = true;
       unlisten?.();
+      stopInsets();
       document.removeEventListener('visibilitychange', onVisibility);
     };
   });
@@ -96,30 +100,79 @@
     sessions.scheduleLayoutSave();
   });
 
+  // The status bar icons follow the app's theme, not the system's.
+  $effect(() => {
+    const theme = prefs.prefs.theme;
+    const light =
+      theme === 'light' ||
+      (theme === 'system' && window.matchMedia?.('(prefers-color-scheme: light)').matches === true);
+    setLightSystemBars(light);
+  });
+
+  // Pages without the bottom navigation: a snackbar sits on the bottom edge.
+  const showNav = $derived(route.route !== 'host-edit');
+  $effect(() => {
+    document.documentElement.dataset.mobileNav = showNav ? 'on' : 'off';
+  });
+
+  // The peak of the app: the first time a pane connects, say so (once per pane).
+  const announced = new Set<string>();
+  $effect(() => {
+    for (const tab of sessions.tabs) {
+      for (const entry of tab.panes) {
+        if (entry.status.state !== 'ready' || entry.local || !entry.host) continue;
+        if (announced.has(entry.id)) continue;
+        announced.add(entry.id);
+        // A session the app found already running is not news.
+        if (Date.now() - (entry.connectedAt ?? 0) > 10_000) continue;
+        notify({
+          key: 'session.connected',
+          entityId: entry.host.id,
+          values: { name: entry.host.name },
+        });
+      }
+    }
+  });
+
+  // The files of a host that was not connected when they were asked for open
+  // as soon as its session is ready.
+  $effect(() => {
+    if (!filesFor) return;
+    const found = sessions.tabs
+      .flatMap((tab) => tab.panes)
+      .find((entry) => entry.host?.id === filesFor && entry.status.state === 'ready');
+    if (!found) return;
+    filesFor = null;
+    files[found.id] = true;
+  });
+
+  /** The Files action of a host: its running session's files, or connect first. */
+  function openFiles(host: Host): void {
+    const tab = sessions.tabs.find((entry) =>
+      entry.panes.some((candidate) => candidate.host?.id === host.id),
+    );
+    const running = tab?.panes.find(
+      (candidate) => candidate.host?.id === host.id && candidate.status.state === 'ready',
+    );
+    if (tab && running) {
+      sessions.setActive(tab.id);
+      sessions.focusPane(running);
+      files[running.id] = true;
+      route.switchRoot('sessions');
+      return;
+    }
+    filesFor = host.id;
+    void connectFlow.request(host);
+  }
+
   function localShell(): void {
     sessions.openLocal();
-    route.go('sessions');
+    route.switchRoot('sessions');
   }
 </script>
 
 <div class="mobile-shell">
-  <UpdatePanel mode="banner" />
-  {#if route.route !== 'host-edit'}
-    <nav class="mobile-nav" aria-label="Termru">
-      {#each pages as page (page.id)}
-        <button
-          type="button"
-          aria-current={selectedPage === page.id ? 'page' : undefined}
-          onclick={() => route.go(page.id)}
-        >
-          {#if page.id === 'hosts'}
-            <img src="/termru-mascot.png" alt="" width="18" height="18" />
-          {/if}
-          {page.title}
-        </button>
-      {/each}
-    </nav>
-  {/if}
+  <div class="mobile-banner"><UpdatePanel mode="banner" /></div>
 
   <main>
     {#if route.route === 'host-edit'}
@@ -131,75 +184,7 @@
     {:else if inSettings}
       <MobileSettings />
     {:else if route.route === 'hosts'}
-      <section class="mobile-page" aria-labelledby="mobile-hosts-title">
-        <div class="mobile-title">
-          <h1 id="mobile-hosts-title">Hosts</h1>
-          <button type="button" class="mobile-primary" onclick={() => route.edit(null)}
-            >New host</button
-          >
-        </div>
-        {#if hosts.loading}
-          <p role="status">Loading hosts…</p>
-        {:else if hosts.error}
-          <p class="mobile-error" role="alert">{hosts.error}</p>
-          <button type="button" onclick={() => void hosts.load()}>Retry</button>
-        {:else if !hosts.hosts.length}
-          <p class="mobile-detail">Add a host to make your first SSH connection.</p>
-        {:else}
-          <div class="mobile-host-filters">
-            <input
-              type="search"
-              aria-label="Search hosts"
-              placeholder="Search hosts"
-              bind:value={hosts.query}
-            />
-            <button
-              type="button"
-              aria-label="Show favorite hosts"
-              aria-pressed={favorites}
-              onclick={() => (favorites = !favorites)}>★</button
-            >
-            {#if hosts.groups.length}
-              <select aria-label="Filter hosts by folder" bind:value={folder}>
-                <option value="">All folders</option>
-                <option value="unfiled">No folder</option>
-                {#each hosts.folderOptions as record (record.id)}
-                  <option value={record.id}>{record.label}</option>
-                {/each}
-              </select>
-            {/if}
-            {#if hosts.tags.length}
-              <select aria-label="Filter hosts by tag" bind:value={tag}>
-                <option value="">All tags</option>
-                {#each hosts.tags as record (record.id)}
-                  <option value={record.id}>{record.name}</option>
-                {/each}
-              </select>
-            {/if}
-          </div>
-          <ul class="mobile-list">
-            {#each hostRows as host (host.id)}
-              <li>
-                <button
-                  class="mobile-label mobile-host"
-                  type="button"
-                  onclick={() => void connectFlow.request(host)}
-                >
-                  <strong>{host.name}</strong>
-                  <small class="mobile-detail">{host.username}@{host.address}</small>
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Edit ${host.name}`}
-                  onclick={() => route.edit(host)}>Edit</button
-                >
-              </li>
-            {:else}
-              <li class="mobile-detail">No matching hosts.</li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
+      <HostsPage onfiles={openFiles} onshell={localShell} />
     {/if}
 
     <section class="mobile-sessions" hidden={route.route !== 'sessions'} aria-label="Sessions">
@@ -364,24 +349,33 @@
           {/each}
         </div>
       {:else}
-        <div class="mobile-page">
-          <h1>Sessions</h1>
-          <p class="mobile-detail">No open sessions.</p>
-          <div class="mobile-actions">
-            <button type="button" class="mobile-primary" onclick={() => route.go('hosts')}
-              >Choose a host</button
-            >
-            <button type="button" onclick={localShell}>Local shell</button>
+        <PageFrame title="Sessions">
+          {#snippet subtitle()}No open sessions{/snippet}
+          <div class="mobile-empty">
+            <p>Connect to a host, or open a shell on this phone.</p>
+            <div class="mobile-actions">
+              <button type="button" class="mobile-primary" onclick={() => route.switchRoot('hosts')}
+                >Choose a host</button
+              >
+              <button type="button" onclick={localShell}>Local shell</button>
+            </div>
           </div>
-        </div>
+        </PageFrame>
       {/if}
     </section>
   </main>
+
+  {#if showNav}
+    <BottomNav current={selectedPage} live={liveTabs} onselect={(page) => route.switchRoot(page)} />
+  {/if}
 </div>
 
 <ConnectDialog
   request={connectFlow.pending}
-  oncancel={() => connectFlow.cancel()}
+  oncancel={() => {
+    connectFlow.cancel();
+    filesFor = null;
+  }}
   onsubmit={(secrets, remember, hops) => connectFlow.submit(secrets, remember, hops)}
 />
 <HostKeyDialog />
@@ -389,4 +383,4 @@
 <ExecApprovalDialog />
 <CloseConfirm />
 <PasteConfirm />
-<Toasts />
+<Toasts mobile />

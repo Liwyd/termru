@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newHost } from '../host-form.svelte';
+import { overlaysSettled } from '../overlay-history';
 import { connectFlow } from '../stores/connect.svelte';
 import { resetFiles } from '../stores/files.svelte';
 import { hosts } from '../stores/hosts.svelte';
@@ -86,6 +87,9 @@ afterEach(async () => {
   if (app) await unmount(app);
   app = undefined;
   target.remove();
+  // A sheet that was open at the end steps back out of the history: let it
+  // finish before the next test sets its own address.
+  await overlaysSettled();
 });
 
 async function start(ids: Identity[] = []): Promise<void> {
@@ -105,6 +109,13 @@ function submit(button: HTMLButtonElement): void {
     }),
   );
   flushSync();
+}
+
+/** Opens the quick-action sheet of a host and taps Edit. */
+function editHost(name: string): void {
+  click(findByLabel(target, `Actions for ${name}`));
+  const sheet = target.querySelector('[role="dialog"]')!;
+  click(findButton(sheet, 'Edit'));
 }
 
 function pickFile(file: File | null): void {
@@ -331,6 +342,7 @@ describe('the Android workspace', () => {
 
     for (const [index, host] of [web, db].entries()) {
       click(findButton(target.querySelector('.mobile-nav')!, 'Hosts'));
+      await vi.waitFor(() => expect(route.route).toBe('hosts'));
       const connect = [...target.querySelectorAll('.mobile-host')].find((row) =>
         row.textContent?.includes(host.address),
       )!;
@@ -349,14 +361,17 @@ describe('the Android workspace', () => {
     expect(visitedTerminals.every((term) => !term.disposed)).toBe(true);
     expect(callsOf('session_open')).toHaveLength(2);
     expect(
-      calls.filter(({ cmd }) => /^(sync_|window_|sftp_)|^session_open_local$/u.test(cmd)),
+      calls.filter(({ cmd }) =>
+        /^(sync_(?!status$|conflicts$)|window_|sftp_)|^session_open_local$/u.test(cmd),
+      ),
     ).toEqual([]);
   });
 
   it('saves a password host, then binds that host to an imported identity', async () => {
     await start([key]);
     answers.set('host_save', (args: { host: Host }) => args.host);
-    click(findByLabel(target, 'Edit Web'));
+    editHost('Web');
+    await vi.waitFor(() => expect(route.route).toBe('host-edit'));
     const fields = target.querySelectorAll<HTMLInputElement>('.mobile-form input');
     type(fields[0], 'Updated web');
     submit(findButton(target, 'Save'));
@@ -367,7 +382,8 @@ describe('the Android workspace', () => {
       auth: { type: 'password' },
     });
 
-    click(findByLabel(target, 'Edit Updated web'));
+    editHost('Updated web');
+    await vi.waitFor(() => expect(route.route).toBe('host-edit'));
     type(target.querySelector('select')!, 'key');
     submit(findButton(target, 'Save'));
     await vi.waitFor(() => expect(route.route).toBe('hosts'));
@@ -380,7 +396,8 @@ describe('the Android workspace', () => {
 
   it('asks before discarding edits and keeps a failed password removal from deleting its host', async () => {
     await start();
-    click(findByLabel(target, 'Edit Web'));
+    editHost('Web');
+    await vi.waitFor(() => expect(route.route).toBe('host-edit'));
     type(target.querySelector('.mobile-form input')!, 'Unsaved');
     click(findButton(target, 'Cancel'));
     expect(target.textContent).toContain('Discard changes?');

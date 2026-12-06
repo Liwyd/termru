@@ -74,8 +74,11 @@
         error = hosts.saveError ?? 'Could not save the host.';
         return;
       }
-      route.go('hosts', { force: true });
+      route.back('hosts', { force: true });
       if (event.submitter?.getAttribute('value') === 'connect') {
+        // The step back through the history must finish before the session
+        // page is pushed on top of Hosts.
+        await route.whenIdle();
         await connectFlow.request(saved);
       }
     } finally {
@@ -103,7 +106,7 @@
     error = '';
     try {
       await api.secretDelete(host.id, 'password');
-      if (await hosts.remove(host.id)) route.go('hosts', { force: true });
+      if (await hosts.remove(host.id)) route.back('hosts', { force: true });
     } catch (err) {
       error = errorMessage(err);
     } finally {
@@ -407,7 +410,7 @@
         >Save and connect</button
       >
       <button type="submit" disabled={busy}>Save</button>
-      <button type="button" disabled={busy} onclick={() => route.go('hosts')}>Cancel</button>
+      <button type="button" disabled={busy} onclick={() => route.back('hosts')}>Cancel</button>
     </div>
     {#if stored}
       <button type="button" disabled={busy} onclick={() => void forget('password')}>
