@@ -7,6 +7,7 @@
   import PageHeader from '../components/PageHeader.svelte';
   import { listen } from '../ipc-backend';
   import { formatLastSession } from '../last-session';
+  import { lastSeenText } from '../mobile/settings-view';
   import { network } from '../stores/network.svelte';
   import { afterFirstPaint } from '../settled.svelte';
   import { sync } from '../stores/sync.svelte';
@@ -23,9 +24,10 @@
    * glyph, never a colour alone. Being offline never means an SSH session is
    * down, and the page says so.
    *
-   * What the backend gives: the status, the settings, the open conflicts and
-   * Sync now / sign in / sign out. It gives no list of the account's other
-   * devices yet, so the Devices section shows this device and says so.
+   * What the backend gives: the status, the settings, the open conflicts, the
+   * devices of the account and Sync now / sign in / sign out. The Devices
+   * section lists them; renaming or signing one out is done in the Android app
+   * or on the server.
    */
 
   const deviceId = $derived(sync.status?.settings.device_id ?? '');
@@ -39,6 +41,12 @@
     if (!deviceId) return;
     notify({ key: (await copyText(deviceId)) ? 'sync.device-id-copied' : 'clipboard.copy-failed' });
   }
+
+  // The other devices of the account are read when the page opens signed in.
+  $effect(() => {
+    if (sync.signedIn) untrack(() => void sync.loadDevices());
+  });
+  const otherDevices = $derived(sync.devices.filter((entry) => !entry.current));
 
   /** The form that opens while the page is open moves in; one there at the start does not. */
   const page = afterFirstPaint();
@@ -327,10 +335,26 @@
                 </button>
               </span>
             </li>
+            {#each otherDevices as entry (entry.id)}
+              <li>
+                <span class="device-name">{entry.name}</span>
+                <span class="seen">{lastSeenText(entry.last_seen_at)}</span>
+              </li>
+            {/each}
           </ul>
+          {#if sync.devicesError}
+            <p class="note" role="alert">
+              The other devices could not be read: {sync.devicesError}
+              <button type="button" class="quiet" onclick={() => void sync.loadDevices()}>
+                Try again
+              </button>
+            </p>
+          {:else if sync.devicesLoaded && otherDevices.length === 0}
+            <p class="note">No other device is signed in to this account.</p>
+          {/if}
           <p class="note">
-            The desktop app cannot list your other devices yet. To revoke one, use the server’s
-            device list.
+            To rename a device or sign it out, use Termru on Android (Settings, Account & Sync) or
+            the server’s device list.
           </p>
         </section>
 
@@ -770,6 +794,12 @@
     font-size: var(--termru-text-secondary-size);
     font-weight: 400;
     line-height: 20px;
+  }
+
+  .seen {
+    flex: none;
+    color: var(--termru-text-2);
+    font-size: var(--termru-text-secondary-size);
   }
 
   .device-id {

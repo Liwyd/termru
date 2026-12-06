@@ -403,13 +403,40 @@ describe('signed in: conflicts', () => {
 });
 
 describe('signed in: devices', () => {
-  it('shows this device, and says the others cannot be listed yet', async () => {
+  const other = {
+    id: '00000000-0000-4000-8000-0000000000aa',
+    name: 'pixel-7',
+    created_at: '2026-12-01T10:00:00Z',
+    revoked_at: null,
+    last_seen_at: new Date().toISOString(),
+    current: false,
+  };
+
+  it('shows this device and the other devices of the account', async () => {
     give(status());
+    answers.set('sync_devices', [{ ...other, name: 'workstation', current: true }, other]);
     await mountPage();
     const devices = target.querySelector('.devices') as HTMLElement;
+    await vi.waitFor(() => expect(devices.textContent).toContain('pixel-7'));
     expect(devices.textContent).toContain('workstation');
     expect(devices.textContent).toContain('This device');
-    expect(text()).toContain('cannot list your other devices yet');
+    expect(devices.textContent).toContain('Active now');
+    expect(text()).not.toContain('cannot list');
+  });
+
+  it('says when no other device is signed in', async () => {
+    give(status());
+    answers.set('sync_devices', []);
+    await mountPage();
+    await vi.waitFor(() => expect(text()).toContain('No other device is signed in'));
+  });
+
+  it('says why the other devices could not be read, and offers to try again', async () => {
+    give(status());
+    failures.set('sync_devices', 'the server is not reachable');
+    await mountPage();
+    await vi.waitFor(() => expect(text()).toContain('could not be read'));
+    expect(findButton(target, 'Try again')).toBeTruthy();
   });
 });
 
