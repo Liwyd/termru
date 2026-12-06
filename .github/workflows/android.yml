@@ -316,7 +316,7 @@ jobs:
           "$JAVA_HOME/bin/jarsigner" \
             -keystore "$key_dir/signing.p12" -storetype PKCS12 \
             -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \
-            -sigalg SHA256withRSA -digestalg SHA-256 \
+            -digestalg SHA-256 \
             -signedjar "$RUNNER_TEMP/termru-release-signed.aab" \
             "$RUNNER_TEMP/termru-release-unsigned.aab" "$KEY_ALIAS"
 
