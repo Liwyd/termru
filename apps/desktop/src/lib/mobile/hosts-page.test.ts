@@ -117,10 +117,6 @@ async function start(list: Host[] = [web, db, pi]): Promise<void> {
   await vi.waitFor(() => expect(sessions.layoutLoaded).toBe(true));
 }
 
-const rowNames = () =>
-  [...target.querySelectorAll('.mobile-host')].map(
-    (row) => row.querySelector('strong, .name, b')?.textContent?.trim() ?? row.textContent?.trim(),
-  );
 const sheet = () => target.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
 
 function openSheet(name: string): HTMLElement {

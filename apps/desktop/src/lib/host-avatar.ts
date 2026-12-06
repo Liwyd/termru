@@ -7,11 +7,12 @@
 /** Two letters for a name: `atlas-prod` is AP, `db-replica-2` DR, `archive` AR. */
 export function hostInitials(name: string): string {
   const words = name.match(/[\p{L}\p{N}]+/gu) ?? [];
-  if (words.length === 0) return '?';
+  const [first, second] = words;
+  if (first === undefined) return '?';
   const letters =
-    words.length > 1
-      ? Array.from(words[0])[0] + Array.from(words[1])[0]
-      : Array.from(words[0]).slice(0, 2).join('');
+    second !== undefined
+      ? (Array.from(first)[0] ?? '') + (Array.from(second)[0] ?? '')
+      : Array.from(first).slice(0, 2).join('');
   return letters.toUpperCase();
 }
 
