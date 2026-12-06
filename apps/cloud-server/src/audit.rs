@@ -1,7 +1,7 @@
 //! Audit log.
 //!
-//! Security relevant events (authentication, device lifecycle, token reuse,
-//! sync conflicts) are written to the `audit_log` table. The log is append
+//! Security relevant events (authentication, device lifecycle, account
+//! deletion, token reuse, sync conflicts) are written to the `audit_log` table. The log is append
 //! only and never contains credentials.
 
 use deadpool_postgres::Client;
@@ -22,6 +22,8 @@ pub mod events {
     pub const DEVICE_ENROLLED: &str = "device.enrolled";
     pub const DEVICE_RENAMED: &str = "device.renamed";
     pub const DEVICE_REVOKED: &str = "device.revoked";
+    pub const ACCOUNT_DELETED: &str = "account.deleted";
+    pub const ACCOUNT_DELETE_REFUSED: &str = "account.delete.refused";
     pub const SYNC_CONFLICT: &str = "sync.conflict";
     pub const RATE_LIMITED: &str = "security.rate_limited";
 }

@@ -10,6 +10,7 @@
 //! | POST   | `/v1/auth/login`      | sign in                                   |
 //! | POST   | `/v1/auth/refresh`    | rotate a token pair                       |
 //! | POST   | `/v1/auth/logout`     | revoke the session of the caller          |
+//! | DELETE | `/v1/account`         | delete the account of the caller          |
 //! | GET    | `/v1/devices`         | list the devices of the caller            |
 //! | POST   | `/v1/devices`         | enroll an additional device               |
 //! | PATCH  | `/v1/devices/{id}`    | rename a device                           |
@@ -21,7 +22,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -47,7 +48,9 @@ use crate::sync;
 ///    paths, and charges the client address before any other work.
 /// 2. [`limit_public_auth`] additionally charges the address on the public
 ///    authentication routes, which hash passwords and rotate credentials for
-///    callers that have not proven who they are.
+///    callers that have not proven who they are. Account deletion draws from
+///    the same budget: it checks a password as well, and a stolen access token
+///    must not buy more guesses than a login does.
 /// 3. The account limiter runs in the [`AuthContext`] extractor, after the
 ///    access token was verified, and is keyed by the verified user id.
 pub fn router(state: AppState) -> Router {
@@ -59,6 +62,17 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/auth/register", post(register))
         .route("/v1/auth/login", post(login))
         .route("/v1/auth/refresh", post(refresh))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            limit_public_auth,
+        ));
+
+    // Deleting the account re-checks the password. The caller is signed in,
+    // but the check is as expensive as a login and as worth guessing, so it
+    // shares the stricter address budget (and the failure lockout) of the
+    // public authentication routes.
+    let account = Router::new()
+        .route("/v1/account", delete(delete_account))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             limit_public_auth,
@@ -76,6 +90,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(public)
         .merge(public_auth)
+        .merge(account)
         .merge(private)
         .layer(axum::extract::DefaultBodyLimit::max(
             state.config.max_body_bytes,
@@ -415,6 +430,108 @@ async fn logout(
             user_id: Some(context.user_id),
             device_id: Some(context.device_id),
             event: events::LOGOUT,
+            detail: None,
+            ip: Some(ip),
+        },
+    )
+    .await;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------
+// Account
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct DeleteAccountRequest {
+    /// The password of the account, entered again: a stolen access token alone
+    /// can not delete an account.
+    password: String,
+}
+
+/// Deletes the account of the caller with everything that belongs to it.
+///
+/// The password is checked first, against the same failure counter and
+/// lockout as a login (a wrong password counts as a failed login, so the
+/// endpoint can not be used to guess it). The deletion is one transaction: the
+/// `users` row goes, and its devices, sessions, refresh tokens, sync records
+/// and applied mutations follow through `ON DELETE CASCADE`, so either all of
+/// them are gone or none is. The audit rows that hold the account's email
+/// address or user id are removed with it; one `account.deleted` row (user id,
+/// time, address, no email) is written afterwards.
+async fn delete_account(
+    State(state): State<AppState>,
+    context: AuthContext,
+    ClientIp(ip): ClientIp,
+    JsonBody(request): JsonBody<DeleteAccountRequest>,
+) -> ApiResult<StatusCode> {
+    let now = state.clock.now();
+    let mut client = state.pool.get().await?;
+
+    let account = client
+        .query_opt(
+            "SELECT email, password_hash FROM users WHERE id = $1",
+            &[&context.user_id],
+        )
+        .await?;
+    let Some(account) = account else {
+        // The account went away between the token check and now.
+        return Err(ApiError::Unauthorized(
+            "invalid or expired access token".to_string(),
+        ));
+    };
+    let email: String = account.get("email");
+    let password_hash: String = account.get("password_hash");
+
+    // The same key as the login of this account: a wrong password here and a
+    // wrong password there draw from one budget.
+    let lock_key = format!("login:{email}");
+    auth::check_login_lock(&client, &lock_key, now).await?;
+
+    if !auth::password::verify_password(&request.password, &password_hash) {
+        auth::record_login_failure(&client, &lock_key, &state.config, now).await?;
+        audit::record(
+            &client,
+            AuditEvent {
+                user_id: Some(context.user_id),
+                device_id: Some(context.device_id),
+                event: events::ACCOUNT_DELETE_REFUSED,
+                detail: None,
+                ip: Some(ip),
+            },
+        )
+        .await;
+        return Err(ApiError::Forbidden(
+            "the password is not correct".to_string(),
+        ));
+    }
+
+    let tx = client.transaction().await?;
+    tx.execute(
+        "DELETE FROM audit_log WHERE user_id = $1 OR detail ->> 'email' = $2",
+        &[&context.user_id, &email],
+    )
+    .await?;
+    tx.execute("DELETE FROM login_attempts WHERE key = $1", &[&lock_key])
+        .await?;
+    let removed = tx
+        .execute("DELETE FROM users WHERE id = $1", &[&context.user_id])
+        .await?;
+    if removed == 0 {
+        tx.rollback().await?;
+        return Err(ApiError::Unauthorized(
+            "invalid or expired access token".to_string(),
+        ));
+    }
+    tx.commit().await?;
+
+    audit::record(
+        &client,
+        AuditEvent {
+            user_id: Some(context.user_id),
+            device_id: None,
+            event: events::ACCOUNT_DELETED,
             detail: None,
             ip: Some(ip),
         },
@@ -901,6 +1018,33 @@ mod tests {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
         assert_eq!(state.limits.auth.tracked_keys(), 2);
+        assert_eq!(state.limits.account.tracked_keys(), 0);
+    }
+
+    #[tokio::test]
+    async fn account_deletion_draws_from_the_stricter_auth_budget() {
+        let (router, state) = app(|c| {
+            c.rate_limit_per_minute = 100;
+            c.auth_rate_limit_per_minute = 2;
+        });
+        let peer = "198.51.100.7:4000";
+
+        // Without a bearer token the request is refused before any database
+        // work, but it has been charged to the authentication budget.
+        for _ in 0..2 {
+            let response = call(&router, "DELETE", "/v1/account", peer, &[]).await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+        let response = call(&router, "DELETE", "/v1/account", peer, &[]).await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(retry_after(&response).is_some_and(|secs| secs >= 1));
+
+        // The budget is the one of login, register and refresh.
+        let response = call(&router, "POST", "/v1/auth/login", peer, &[]).await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        // Nothing unverified opened an account bucket.
+        assert_eq!(state.limits.auth.tracked_keys(), 1);
         assert_eq!(state.limits.account.tracked_keys(), 0);
     }
 

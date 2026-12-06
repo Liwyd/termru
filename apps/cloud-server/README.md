@@ -56,6 +56,7 @@ half-configured state.
 | `POST` | `/v1/auth/login` | sign in |
 | `POST` | `/v1/auth/refresh` | rotate a token pair |
 | `POST` | `/v1/auth/logout` | revoke the session of the caller |
+| `DELETE` | `/v1/account` | delete the account of the caller and everything that belongs to it (the password goes in the body) |
 | `GET` | `/v1/devices` | list the devices of the caller |
 | `POST` | `/v1/devices` | enroll an additional device |
 | `PATCH` | `/v1/devices/{id}` | rename a device |
@@ -66,6 +67,10 @@ half-configured state.
 Authenticated calls use `Authorization: Bearer <access token>`. Tokens are
 opaque random values that are stored hashed; a stolen database does not hand
 out usable credentials.
+
+`DELETE /v1/account` takes `{ "password": "…" }` and answers `204`. It
+removes the account, its devices, sessions, tokens and synced records in one
+transaction; see [Deleting an account](../../docs/cloud/deployment.md#deleting-an-account).
 
 Error responses always look like this:
 

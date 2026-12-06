@@ -559,6 +559,240 @@ async fn a_device_of_another_account_can_not_be_touched() {
 }
 
 // ---------------------------------------------------------------------------
+// Account deletion
+// ---------------------------------------------------------------------------
+
+/// A push of one new host.
+fn host_push() -> serde_json::Value {
+    let host = sample_host();
+    json!({
+        "mutations": [{
+            "mutation_id": Uuid::new_v4(),
+            "id": host.id.to_string(),
+            "kind": "host",
+            "base_rev": null,
+            "deleted": false,
+            "payload": serde_json::to_value(&host).expect("serialize the host"),
+            "updated_at": chrono::Utc::now(),
+        }]
+    })
+}
+
+/// Deletes the account behind `access` with the given password.
+async fn delete_account(server: &TestServer, access: &str, password: &str) -> common::TestResponse {
+    send(
+        &server.router,
+        "DELETE",
+        "/v1/account",
+        Some(access),
+        Some(json!({ "password": password })),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn an_account_is_deleted_with_everything_that_belongs_to_it() {
+    let server = server!();
+    let (access, refresh_token, _) = register(&server, "gone@example.com").await;
+
+    // A second device, and a record that is synced.
+    let enrolled = send(
+        &server.router,
+        "POST",
+        "/v1/devices",
+        Some(&access),
+        Some(json!({ "name": "second device" })),
+    )
+    .await;
+    assert_eq!(enrolled.status, StatusCode::OK);
+    let pushed = send(
+        &server.router,
+        "POST",
+        "/v1/sync/changes",
+        Some(&access),
+        Some(host_push()),
+    )
+    .await;
+    assert_eq!(pushed.status, StatusCode::OK, "{}", pushed.body);
+    assert_eq!(count(&server, "SELECT count(*) FROM records").await, 1);
+    assert_eq!(count(&server, "SELECT count(*) FROM devices").await, 2);
+
+    let deleted = delete_account(&server, &access, PASSWORD).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.body);
+
+    // Nothing of the account is left, in any table.
+    for table in [
+        "users",
+        "devices",
+        "sessions",
+        "refresh_tokens",
+        "records",
+        "applied_mutations",
+        "login_attempts",
+    ] {
+        assert_eq!(
+            count(&server, &format!("SELECT count(*) FROM {table}")).await,
+            0,
+            "{table}"
+        );
+    }
+    // The audit log keeps no email address: only the deletion itself.
+    assert_eq!(
+        count(
+            &server,
+            "SELECT count(*) FROM audit_log WHERE detail::text LIKE '%gone@example.com%'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        count(
+            &server,
+            "SELECT count(*) FROM audit_log WHERE event = 'account.deleted'"
+        )
+        .await,
+        1
+    );
+
+    // Its tokens are dead and so is the login.
+    let after = send(&server.router, "GET", "/v1/devices", Some(&access), None).await;
+    assert_eq!(after.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        refresh(&server, &refresh_token).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let login = send(
+        &server.router,
+        "POST",
+        "/v1/auth/login",
+        None,
+        Some(json!({
+            "email": "gone@example.com",
+            "password": PASSWORD,
+            "device_id": device_id(),
+            "device_name": "test device",
+        })),
+    )
+    .await;
+    assert_eq!(login.status, StatusCode::UNAUTHORIZED);
+
+    // The address is free again.
+    register(&server, "gone@example.com").await;
+}
+
+#[tokio::test]
+async fn deleting_an_account_needs_the_right_password() {
+    let server = server!();
+    let (access, _, _) = register(&server, "careful@example.com").await;
+
+    let wrong = delete_account(&server, &access, "not the right password").await;
+    assert_eq!(wrong.status, StatusCode::FORBIDDEN);
+    assert_eq!(wrong.body["error"]["code"], "forbidden");
+
+    // A body without a password is refused as a bad request.
+    let missing = send(
+        &server.router,
+        "DELETE",
+        "/v1/account",
+        Some(&access),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+    let empty = send(&server.router, "DELETE", "/v1/account", Some(&access), None).await;
+    assert_eq!(empty.status, StatusCode::BAD_REQUEST);
+
+    // The account is untouched and still works.
+    assert_eq!(count(&server, "SELECT count(*) FROM users").await, 1);
+    let list = send(&server.router, "GET", "/v1/devices", Some(&access), None).await;
+    assert_eq!(list.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn deleting_an_account_needs_a_valid_token() {
+    let server = server!();
+    register(&server, "token@example.com").await;
+
+    let without = send(
+        &server.router,
+        "DELETE",
+        "/v1/account",
+        None,
+        Some(json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(without.status, StatusCode::UNAUTHORIZED);
+    let garbage = delete_account(&server, &unknown_token(0), PASSWORD).await;
+    assert_eq!(garbage.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(count(&server, "SELECT count(*) FROM users").await, 1);
+}
+
+#[tokio::test]
+async fn wrong_passwords_on_the_delete_route_lock_the_account_like_a_login() {
+    let server = server!();
+    let (access, _, _) = register(&server, "locked@example.com").await;
+
+    // The lockout budget is three failures (see the test configuration).
+    for _ in 0..3 {
+        let response = delete_account(&server, &access, "not the right password").await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN);
+    }
+    // The right password is refused too while the account is locked ...
+    let locked = delete_account(&server, &access, PASSWORD).await;
+    assert_eq!(locked.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(count(&server, "SELECT count(*) FROM users").await, 1);
+
+    // ... and so is a login: both draw from one budget.
+    let login = send(
+        &server.router,
+        "POST",
+        "/v1/auth/login",
+        None,
+        Some(json!({
+            "email": "locked@example.com",
+            "password": PASSWORD,
+            "device_id": device_id(),
+            "device_name": "test device",
+        })),
+    )
+    .await;
+    assert_eq!(login.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn deleting_one_account_leaves_the_others_alone() {
+    let server = server!();
+    let (alice, _, _) = register(&server, "alice-del@example.com").await;
+    let (bob, _, _) = register(&server, "bob-del@example.com").await;
+
+    let pushed = send(
+        &server.router,
+        "POST",
+        "/v1/sync/changes",
+        Some(&bob),
+        Some(host_push()),
+    )
+    .await;
+    assert_eq!(pushed.status, StatusCode::OK, "{}", pushed.body);
+
+    let deleted = delete_account(&server, &alice, PASSWORD).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+
+    assert_eq!(count(&server, "SELECT count(*) FROM users").await, 1);
+    assert_eq!(count(&server, "SELECT count(*) FROM records").await, 1);
+    let pulled = send(
+        &server.router,
+        "GET",
+        "/v1/sync/changes?since=0",
+        Some(&bob),
+        None,
+    )
+    .await;
+    assert_eq!(pulled.status, StatusCode::OK);
+    assert_eq!(pulled.body["records"].as_array().expect("records").len(), 1);
+}
+
+// ---------------------------------------------------------------------------
 // Sync
 // ---------------------------------------------------------------------------
 

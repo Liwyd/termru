@@ -150,6 +150,42 @@ Access tokens are short-lived (one hour by default) and refresh tokens
 rotate on every use. To invalidate every session of an account, revoke its
 devices in the desktop app — a revoked device loses API access immediately.
 
+## Deleting an account
+
+Every account can be deleted by its owner. The apps do it from **Settings ›
+Account & Sync › Delete account** (Android and desktop); the endpoint is the
+same one a script can call:
+
+```bash
+curl -fsS -X DELETE https://termru.example.com/v1/account \
+  -H "authorization: Bearer $ACCESS_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"password":"the password of the account"}'
+```
+
+* The call needs a valid access token **and** the password of the account,
+  entered again. A stolen token alone cannot delete anything.
+* The answer is `204` with no body. A wrong password is `403`
+  (`forbidden`); a missing password is `400`; too many wrong passwords is
+  `429`. The wrong guesses count against the same lockout as `/v1/auth/login`
+  (`TERMRU_LOGIN_MAX_FAILURES`, `TERMRU_LOGIN_LOCKOUT_SECS`), and the route is
+  limited by the same per-address budget as login
+  (`TERMRU_AUTH_RATE_LIMIT_PER_MINUTE`).
+* The deletion is one database transaction. The account, its devices, its
+  sessions and tokens, its synced records and its applied mutations are all
+  removed, or none of them is. Every token of the account stops working at
+  once.
+* The audit log keeps no trace of the account's email address afterwards: its
+  earlier rows are removed, and one `account.deleted` row (the user id, the time
+  and the client address) is written.
+* Nothing on the devices is deleted. Hosts, folders, identities and
+  preferences stay where they are; the apps only forget the server address and
+  the token. A device that is signed out this way can sign in again with a new
+  account and uploads what it holds.
+* Database backups taken before the deletion still contain the account until
+  they are rotated out. Keep the retention of backups short enough to match
+  what you promise your users.
+
 ## Troubleshooting
 
 | Symptom | What to check |
