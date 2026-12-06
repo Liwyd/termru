@@ -15,6 +15,7 @@ import {
   findButton,
   findByLabel,
   newTarget,
+  press,
   stubBrowserApis,
   type,
 } from '../test-support/dom';
@@ -29,6 +30,7 @@ import {
 import { resetXtermMock, terminals } from '../test-support/xterm-mock';
 import type { FileEntry, Host, Identity } from '../types';
 import MobileApp from './MobileApp.svelte';
+import { sessionUi } from './session-ui.svelte';
 
 vi.mock('@tauri-apps/api/core', () => import('../test-support/tauri-core-mock'));
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
@@ -84,6 +86,10 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  // The session screen and its Files own history steps: give them back while
+  // the app is still there to hear the step go.
+  sessionUi.reset();
+  await overlaysSettled();
   if (app) await unmount(app);
   app = undefined;
   target.remove();
@@ -155,7 +161,7 @@ async function openFiles(entries: FileEntry[]): Promise<void> {
     total: entries.length,
   });
   await openReadySession();
-  click(findButton(target, 'Files'));
+  click(findByLabel(target, 'Files'));
   await vi.waitFor(() => expect(findButton(target, 'Upload')).not.toBeNull());
 }
 
@@ -169,9 +175,11 @@ describe('the Android workspace', () => {
     }));
     await openFiles(entries);
     const browser = target.querySelector('[aria-label="Remote files"]')!;
-    const rows = () => browser.querySelectorAll('.mobile-list li');
-    const count = () => browser.querySelector('[role="status"]')?.textContent?.replace(/\s+/g, ' ');
-    const filter = browser.querySelector<HTMLInputElement>('[aria-label="Filter files"]')!;
+    const rows = () => browser.querySelectorAll('.entries li');
+    const count = () =>
+      browser.querySelector('.count[role="status"]')?.textContent?.replace(/\s+/g, ' ');
+    click(findByLabel(browser, 'Search this folder'));
+    const filter = browser.querySelector<HTMLInputElement>('input[aria-label="Filter files"]')!;
 
     expect(rows()).toHaveLength(100);
     expect(count()).toContain('Showing 100 of 240 entries');
@@ -260,6 +268,7 @@ describe('the Android workspace', () => {
     });
     click(findByLabel(target, 'Actions for reports'));
     click(findButton(target.querySelector('[role="dialog"]')!, 'Delete'));
+    await vi.waitFor(() => expect(target.querySelector('[role="alertdialog"]')).not.toBeNull());
     submit(findButton(target.querySelector('[role="alertdialog"]')!, 'Delete'));
     await vi.waitFor(() => expect(target.textContent).toContain('Delete folder and contents?'));
     expect(callsOf('sftp_delete').map((call) => call.args?.recursive)).toEqual([false]);
@@ -289,8 +298,10 @@ describe('the Android workspace', () => {
     transfer.channel.onmessage({ kind: 'done', bytes: 32 });
     flushSync();
     expect(target.textContent).toContain('Download saved');
-    click(findButton(target, '‹ Terminal'));
+    click(findByLabel(target, 'Back to terminal'));
     expect(sessions.activePane?.sessionId).toBe('session-1');
+    expect(sessionUi.filesPaneId).toBeNull();
+    expect(target.querySelector('[aria-label="Remote files"]')?.closest('[hidden]')).not.toBeNull();
   });
 
   it('starts the Android sandbox shell from Sessions', async () => {
@@ -325,8 +336,9 @@ describe('the Android workspace', () => {
       algorithm: 'ssh-ed25519',
       encrypted: false,
     });
-    click(findButton(target, 'Keys'));
-    click(target.querySelector('.mobile-host')!);
+    click(findButton(target.querySelector('.mobile-nav')!, 'Keys'));
+    await vi.waitFor(() => expect(callsOf('identity_public_key_android')).toHaveLength(1));
+    click(findByLabel(target, 'Open Work key'));
     await vi.waitFor(() => expect(findButton(target, 'Detach from Android')).toBeTruthy());
     click(findButton(target, 'Detach from Android'));
     expect(callsOf('identity_unlink_android')).toHaveLength(0);
@@ -341,6 +353,11 @@ describe('the Android workspace', () => {
     answers.set('session_open', (args: { hostId: string }) => `session-${args.hostId}`);
 
     for (const [index, host] of [web, db].entries()) {
+      // The session screen has no bottom navigation: Back reaches the list.
+      if (!target.querySelector('.mobile-nav')) {
+        click(findByLabel(target, 'Back to sessions'));
+        await overlaysSettled();
+      }
       click(findButton(target.querySelector('.mobile-nav')!, 'Hosts'));
       await vi.waitFor(() => expect(route.route).toBe('hosts'));
       const connect = [...target.querySelectorAll('.mobile-host')].find((row) =>
@@ -352,9 +369,16 @@ describe('the Android workspace', () => {
     }
 
     const visitedTerminals = [...terminals];
-    click(findButton(target.querySelector('.mobile-tabs')!, 'Web'));
+    const card = (name: string) =>
+      target.querySelector<HTMLElement>(`[aria-label^="Open ${name},"]`)!;
+    click(findByLabel(target, 'Back to sessions'));
+    await overlaysSettled();
+    click(card('Web'));
     expect(sessions.activePane?.sessionId).toBe('session-host-web');
-    click(findButton(target.querySelector('.mobile-tabs')!, 'DB'));
+    expect(target.querySelector('.mobile-nav')).toBeNull();
+    click(findByLabel(target, 'Back to sessions'));
+    await overlaysSettled();
+    click(card('DB'));
     expect(sessions.activePane?.sessionId).toBe('session-host-db');
     expect(terminals).toEqual(visitedTerminals);
     expect(visitedTerminals).toHaveLength(2);
@@ -417,10 +441,12 @@ describe('the Android workspace', () => {
 
   it('imports a chosen file through IPC, shows vault errors and forgets its identity on request', async () => {
     await start();
-    click(findButton(target, 'Keys'));
+    click(findButton(target.querySelector('.mobile-nav')!, 'Keys'));
+    click(findButton(target, 'Import a key'));
     const privateMaterial = 'test-private-key-content';
     const file = new File([privateMaterial], 'work');
     Object.defineProperty(file, 'text', { value: async () => privateMaterial });
+    await vi.waitFor(() => expect(target.querySelector('input[type=file]')).toBeTruthy());
     type(target.querySelector('.mobile-form input')!, key.name);
     pickFile(file);
     pickFile(null);
@@ -440,13 +466,121 @@ describe('the Android workspace', () => {
       name: key.name,
       key: privateMaterial,
     });
-    expect(findButton(target, 'Import key').disabled).toBe(true);
     expect(target.textContent).not.toContain(privateMaterial);
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(privateMaterial);
+    // The key opens on its own sheet (the import sheet leaves first); close it,
+    // then use the card's menu.
+    await vi.waitFor(() => expect(target.querySelectorAll('[role="dialog"]')).toHaveLength(1));
+    press(target.querySelector('[role="dialog"]')!, 'Escape');
+    await overlaysSettled();
+    await vi.waitFor(() => expect(target.querySelector('[role="dialog"]')).toBeNull());
 
-    click(findByLabel(target, 'Remove key Work key'));
-    click(findButton(target, 'Remove key'));
+    click(findByLabel(target, 'Actions for Work key'));
+    click(findButton(target.querySelector('[role="dialog"]')!, 'Delete'));
+    await vi.waitFor(() => expect(target.querySelector('[role="alertdialog"]')).not.toBeNull());
+    click(findButton(target.querySelector('[role="alertdialog"]')!, 'Remove key'));
     await vi.waitFor(() => expect(hosts.identities).toHaveLength(0));
     expect(callsOf('identity_forget')[0].args).toEqual({ id: key.id });
+  });
+
+  it('shows the Sessions list with a card per tab, a preview, and focus mode on a tap', async () => {
+    await start();
+    await openReadySession();
+    // A new session opens its screen; Back reaches the list (no bottom bar in focus).
+    expect(target.querySelector('.mobile-nav')).toBeNull();
+    expect(target.querySelector('[aria-label="Terminal keys"]')).not.toBeNull();
+    terminals[0].screen = ['deploy@db.test ~ $ uptime', ' 10:02 up 4 days', 'deploy@db.test ~ $'];
+    click(findByLabel(target, 'Back to sessions'));
+    await overlaysSettled();
+    expect(target.querySelector('.mobile-nav')).not.toBeNull();
+    // The terminal stays mounted behind the list (its connection and scrollback live there).
+    expect(target.querySelector('.mobile-focus')?.hasAttribute('hidden')).toBe(true);
+
+    const card = target.querySelector<HTMLElement>('[aria-label^="Open DB,"]')!;
+    expect(card.getAttribute('aria-label')).toContain('Connected');
+    expect(target.textContent).toContain('1 live');
+    await vi.waitFor(() => expect(card.textContent).toContain('10:02 up 4 days'));
+
+    click(card);
+    expect(target.querySelector('.mobile-nav')).toBeNull();
+    expect(findByLabel(target, 'Back to sessions')).toBeTruthy();
+    expect(target.querySelector('.focus-bar')?.textContent ?? target.textContent).toContain('DB');
+  });
+
+  it('lets the system Back leave the session screen for the list', async () => {
+    await start();
+    await openReadySession();
+    expect(sessionUi.open).toBe(true);
+    window.history.back();
+    await vi.waitFor(() => expect(sessionUi.open).toBe(false));
+    expect(target.querySelector('.mobile-nav')).not.toBeNull();
+    expect(route.route).toBe('sessions');
+  });
+
+  it('guides an empty list to a new session or a local shell', async () => {
+    await start();
+    click(findButton(target.querySelector('.mobile-nav')!, 'Sessions'));
+    expect(target.textContent).toContain('Nothing running yet');
+    expect(findButton(target, 'New session')).toBeTruthy();
+    expect(findButton(target, 'Local shell')).toBeTruthy();
+    answers.set('secret_has', true);
+    click(findButton(target, 'New session'));
+    await vi.waitFor(() => expect(target.querySelector('[role="dialog"]')).not.toBeNull());
+    const sheet = target.querySelector('[role="dialog"]')!;
+    expect(sheet.textContent).toContain('DB');
+    const row = [...sheet.querySelectorAll<HTMLButtonElement>('button.pick')].find((entry) =>
+      entry.textContent?.includes('db.test'),
+    )!;
+    click(row);
+    await vi.waitFor(() => expect(callsOf('session_open')).toHaveLength(1));
+  });
+
+  it('writes the symbol keys through the latched modifiers', async () => {
+    await start();
+    await openReadySession();
+    Object.assign(terminals[0], { modes: { applicationCursorKeysMode: false } });
+    const keys = target.querySelector('[aria-label="Terminal keys"]')!;
+    click(findByLabel(keys, 'Pipe'));
+    await vi.waitFor(() => expect(callsOf('session_write')).toHaveLength(1));
+    expect(callsOf('session_write')[0]?.args).toEqual({ id: 'session-1', data: [0x7c] });
+    click(findButton(keys, 'Alt'));
+    expect(findButton(keys, 'Alt').getAttribute('aria-pressed')).toBe('true');
+    click(findByLabel(keys, 'Slash'));
+    // Alt + / is Escape then the slash; the latch is spent.
+    await vi.waitFor(() => expect(callsOf('session_write')).toHaveLength(2));
+    expect(callsOf('session_write')[1]?.args).toEqual({ id: 'session-1', data: [0x1b, 0x2f] });
+    expect(findButton(keys, 'Alt').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('puts "Connection lost" over a session that went down, and reconnects from it', async () => {
+    await start();
+    await openReadySession();
+    const stream = channels.find((entry) => entry.cmd === 'session_open')!;
+    stream.channel.onmessage({
+      kind: 'status',
+      status: { state: 'closed', reason: 'connection lost' },
+    });
+    flushSync();
+    expect(target.textContent).toContain('Connection lost');
+    expect(target.textContent).toContain('deploy@db.test');
+    expect(findButton(target, 'Close session')).toBeTruthy();
+    answers.set('session_open', 'session-2');
+    click(findButton(target, 'Reconnect'));
+    await vi.waitFor(() => expect(callsOf('session_open').length).toBeGreaterThan(1));
+  });
+
+  it('opens the actions of a session from its card', async () => {
+    await start();
+    await openReadySession();
+    click(findByLabel(target, 'Back to sessions'));
+    await overlaysSettled();
+    click(findByLabel(target, 'Actions for DB'));
+    await vi.waitFor(() => expect(target.querySelector('[role="dialog"]')).not.toBeNull());
+    const sheet = target.querySelector('[role="dialog"]')!;
+    for (const label of ['Open', 'Files', 'Add pane', 'Duplicate']) {
+      expect(findButton(sheet, label)).toBeTruthy();
+    }
+    click(findButton(sheet, 'Add pane'));
+    await vi.waitFor(() => expect(sessions.active?.panes).toHaveLength(2));
   });
 });

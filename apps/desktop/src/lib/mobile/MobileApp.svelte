@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, setContext } from 'svelte';
+  import { onMount, setContext, untrack } from 'svelte';
   import AuthPromptDialog from '../components/AuthPromptDialog.svelte';
   import CloseConfirm from '../components/CloseConfirm.svelte';
   import ConnectDialog from '../components/ConnectDialog.svelte';
@@ -9,27 +9,33 @@
   import Terminal from '../components/Terminal.svelte';
   import Toasts from '../components/Toasts.svelte';
   import UpdatePanel from '../components/UpdatePanel.svelte';
-  import { forwardRows, hostPort } from '../forwards';
   import { listen, type UnlistenFn } from '../ipc-backend';
   import { notify } from '../notify.svelte';
   import { SHEET_CONTEXT } from '../sheet-context';
   import { connectFlow } from '../stores/connect.svelte';
-  import { execApproval } from '../stores/exec-approval.svelte';
   import { hosts } from '../stores/hosts.svelte';
   import { prefs } from '../stores/prefs.svelte';
   import { route, type RouteId } from '../stores/route.svelte';
-  import { sessions } from '../stores/sessions.svelte';
+  import { sessions, type Pane } from '../stores/sessions.svelte';
   import { sync } from '../stores/sync.svelte';
   import type { Host } from '../types';
   import BottomNav from './BottomNav.svelte';
   import HostEditor from './HostEditor.svelte';
+  import HostPicker from './HostPicker.svelte';
   import HostsPage from './HostsPage.svelte';
   import { liveTabCount } from './hosts-view';
   import { setLightSystemBars, watchInsets } from './insets';
   import KeysPage from './KeysPage.svelte';
+  import LostCard from './LostCard.svelte';
   import MobileFiles from './MobileFiles.svelte';
+  import MobileIcon from './MobileIcon.svelte';
   import MobileSettings from './MobileSettings.svelte';
-  import PageFrame from './PageFrame.svelte';
+  import NewSessionSheet from './NewSessionSheet.svelte';
+  import SessionBar from './SessionBar.svelte';
+  import SessionSheet from './SessionSheet.svelte';
+  import SessionsPage from './SessionsPage.svelte';
+  import { sessionUi } from './session-ui.svelte';
+  import SessionSwitcher from './SessionSwitcher.svelte';
   import './mobile.css';
 
   // Every dialog below is drawn as a bottom sheet, and the system Back
@@ -43,14 +49,15 @@
   const inSettings = $derived(settingsRoutes.includes(route.route));
   const selectedPage = $derived(inSettings ? 'preferences' : route.route);
   let resumed = $state(false);
-  let tools = $state(false);
-  let files = $state<Record<string, boolean>>({});
   /** A host whose files were asked for before it was connected. */
   let filesFor = $state<string | null>(null);
+  let now = $state(Date.now());
   const liveTabs = $derived(liveTabCount(sessions.tabs));
-  const forwards = $derived(
-    forwardRows(pane?.host ?? null, pane?.forwards, pane?.execPending === true),
+  /** The session screen (the terminal, no bottom navigation) is open. */
+  const focused = $derived(
+    route.route === 'sessions' && sessionUi.open && active !== null && pane !== null,
   );
+  const filesOpen = $derived(focused && pane !== null && sessionUi.filesPaneId === pane.id);
 
   onMount(() => {
     void (async () => {
@@ -61,6 +68,7 @@
     })();
     void sync.load();
     const stopInsets = watchInsets();
+    const tick = setInterval(() => (now = Date.now()), 30_000);
 
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
@@ -84,6 +92,7 @@
       disposed = true;
       unlisten?.();
       stopInsets();
+      clearInterval(tick);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   });
@@ -109,8 +118,8 @@
     setLightSystemBars(light);
   });
 
-  // Pages without the bottom navigation: a snackbar sits on the bottom edge.
-  const showNav = $derived(route.route !== 'host-edit');
+  // Pages without the bottom navigation (the editor, a session): a snackbar sits on the bottom edge.
+  const showNav = $derived(route.route !== 'host-edit' && !focused);
   $effect(() => {
     document.documentElement.dataset.mobileNav = showNav ? 'on' : 'off';
   });
@@ -143,7 +152,47 @@
       .find((entry) => entry.host?.id === filesFor && entry.status.state === 'ready');
     if (!found) return;
     filesFor = null;
-    files[found.id] = true;
+    const tab = sessions.tabOfPane(found.id);
+    if (tab) sessions.setActive(tab.id);
+    sessions.focusPane(found);
+    route.switchRoot('sessions');
+    sessionUi.showFiles(found.id);
+  });
+
+  // A session the user starts (a host, a local shell, a duplicate) opens on
+  // its screen at once; the ones the app restored wait in the list.
+  let knownTabs: Set<string> | null = null;
+  $effect(() => {
+    if (!sessions.layoutLoaded) return;
+    const ids = sessions.tabs.map((tab) => tab.id);
+    const known = knownTabs;
+    knownTabs = new Set(ids);
+    if (!known) return;
+    if (ids.some((id) => !known.has(id)) && route.route === 'sessions') {
+      untrack(() => sessionUi.enter());
+    }
+  });
+
+  // The session screen only exists over a session, on the Sessions page.
+  $effect(() => {
+    if (sessionUi.open && (route.route !== 'sessions' || active === null || pane === null)) {
+      untrack(() => sessionUi.leave());
+    }
+  });
+
+  // When each session went down, for "Disconnected · 09:38".
+  $effect(() => {
+    const panes = sessions.tabs.flatMap((tab) => tab.panes);
+    for (const entry of panes) void [entry.status.state, entry.restored, entry.awaitingReconnect];
+    untrack(() => sessionUi.trackEnded(panes));
+  });
+
+  // The Files of a pane that was closed go with it.
+  $effect(() => {
+    const alive = new Set(sessions.tabs.flatMap((tab) => tab.panes.map((entry) => entry.id)));
+    for (const id of Object.keys(sessionUi.filesMounted)) {
+      if (!alive.has(id)) untrack(() => sessionUi.forgetFiles(id));
+    }
   });
 
   /** The Files action of a host: its running session's files, or connect first. */
@@ -157,8 +206,8 @@
     if (tab && running) {
       sessions.setActive(tab.id);
       sessions.focusPane(running);
-      files[running.id] = true;
       route.switchRoot('sessions');
+      sessionUi.showFiles(running.id);
       return;
     }
     filesFor = host.id;
@@ -168,6 +217,13 @@
   function localShell(): void {
     sessions.openLocal();
     route.switchRoot('sessions');
+  }
+
+  /** The ⋮ of the session screen on a pane's files. */
+  function filesOfPane(target: Pane): void {
+    sessions.setActive(sessions.tabOfPane(target.id)?.id ?? '');
+    sessions.focusPane(target);
+    sessionUi.showFiles(target.id);
   }
 </script>
 
@@ -188,180 +244,79 @@
     {/if}
 
     <section class="mobile-sessions" hidden={route.route !== 'sessions'} aria-label="Sessions">
-      {#if active}
-        <nav class="mobile-tabs" aria-label="Open sessions">
-          {#each sessions.tabs as tab (tab.id)}
-            <button
-              type="button"
-              aria-current={tab.id === sessions.activeId ? 'true' : undefined}
-              onclick={() => {
-                sessions.setActive(tab.id);
-                tools = false;
-              }}>{tab.title}</button
-            >
-          {/each}
-          <button type="button" aria-label="Open local shell" onclick={localShell}>+ Shell</button>
-        </nav>
-        {#if active.panes.length > 1}
-          <nav class="mobile-tabs mobile-panes" aria-label="Panes">
-            {#each active.panes as entry, index (entry.id)}
-              <button
-                type="button"
-                aria-current={entry.id === pane?.id ? 'true' : undefined}
-                onclick={() => sessions.focusPane(entry)}
-              >
-                {index + 1} · {entry.host?.name ?? (entry.local ? 'Local' : 'Choose host')}
-              </button>
-            {/each}
-          </nav>
-        {/if}
-        <div class="mobile-session-actions">
-          {#if pane?.dead}
-            <p class="mobile-detail" role="status">
-              {pane.lastFailure?.message ?? (pane.local ? 'Shell exited' : 'Disconnected')}
-            </p>
-            <button
-              type="button"
-              class="mobile-primary"
-              onclick={() => pane && void connectFlow.reconnect(pane)}
-            >
-              {pane.local ? 'Restart' : 'Reconnect'}
-            </button>
-          {:else}
-            <p class="mobile-detail">
-              {pane?.host?.name ?? (pane?.local ? 'App sandbox' : 'Choose a host')}
-            </p>
-          {/if}
-          {#if pane?.host && pane.status.state === 'ready' && !files[pane.id]}
-            {@const paneId = pane.id}
-            <button type="button" onclick={() => (files[paneId] = true)}>Files</button>
-          {/if}
-          <button
-            type="button"
-            aria-label="Session actions"
-            aria-expanded={tools}
-            onclick={() => (tools = !tools)}>•••</button
-          >
-        </div>
-        {#if tools}
-          <div class="mobile-session-tools">
-            <div class="mobile-actions">
-              <button
-                type="button"
-                onclick={() => {
-                  sessions.splitActive('rows');
-                  tools = false;
-                }}>Add pane</button
-              >
-              <button
-                type="button"
-                disabled={!pane?.sessionId}
-                onclick={() => {
-                  if (active) sessions.duplicate(active);
-                  tools = false;
-                }}>Duplicate</button
-              >
-              <button
-                type="button"
-                onclick={() => {
-                  if (pane) sessions.requestClosePane(pane);
-                  tools = false;
-                }}>Close pane</button
-              >
-              {#if active.panes.length > 1}
-                <button
-                  type="button"
-                  onclick={() => {
-                    if (active) sessions.requestClose(active);
-                    tools = false;
-                  }}>Close tab</button
-                >
-              {/if}
-              {#if pane?.host && pane.execPending}
-                {@const id = pane.host.id}
-                <button type="button" onclick={() => void execApproval.show(id)}
-                  >Review synced settings</button
-                >
-              {/if}
-            </div>
-            {#each forwards as forward (forward.id)}
-              <small
-                >{forward.line} ·
-                {forward.status.state === 'listening'
-                  ? `Listening on ${hostPort(forward.status.address, forward.status.port)}`
-                  : forward.status.state === 'failed'
-                    ? forward.status.reason
-                    : forward.status.state === 'blocked'
-                      ? 'Needs approval'
-                      : 'Waiting'}
-              </small>
-            {/each}
-          </div>
-        {/if}
-        {#if resumed && pane?.status.state === 'ready' && !pane.local}
-          <div class="mobile-resume">
-            <small>Android may pause SSH while the app is in the background.</small>
-            <button type="button" onclick={() => (resumed = false)}>Dismiss</button>
-          </div>
-        {/if}
-        <div class="mobile-terminal-stack">
-          {#each sessions.tabs as tab (tab.id)}
-            {#each tab.panes as terminalPane (terminalPane.id)}
-              {#if terminalPane.host || terminalPane.local}
-                <div
-                  class="mobile-terminal"
-                  hidden={tab.id !== sessions.activeId || terminalPane.id !== pane?.id}
-                >
-                  <div class="mobile-terminal" hidden={files[terminalPane.id] === true}>
-                    <Terminal pane={terminalPane} mobile />
-                  </div>
-                  {#if terminalPane.host && files[terminalPane.id] !== undefined}
-                    <div class="mobile-terminal" hidden={!files[terminalPane.id]}>
-                      <MobileFiles
-                        pane={terminalPane}
-                        onterminal={() => (files[terminalPane.id] = false)}
-                      />
-                    </div>
-                  {/if}
-                </div>
-              {:else if terminalPane.id === pane?.id && tab.id === sessions.activeId}
-                <div class="mobile-page">
-                  <h1>Choose a host</h1>
-                  <ul class="mobile-list">
-                    {#each hosts.hosts as host (host.id)}
-                      <li>
-                        <button
-                          type="button"
-                          class="mobile-label mobile-host"
-                          onclick={() => void connectFlow.pick(terminalPane, host)}
-                          >{host.name}</button
-                        >
-                      </li>
-                    {:else}
-                      <li>
-                        <button type="button" onclick={() => route.edit(null)}>Add a host</button>
-                      </li>
-                    {/each}
-                  </ul>
-                </div>
-              {/if}
-            {/each}
-          {/each}
-        </div>
-      {:else}
-        <PageFrame title="Sessions">
-          {#snippet subtitle()}No open sessions{/snippet}
-          <div class="mobile-empty">
-            <p>Connect to a host, or open a shell on this phone.</p>
-            <div class="mobile-actions">
-              <button type="button" class="mobile-primary" onclick={() => route.switchRoot('hosts')}
-                >Choose a host</button
-              >
-              <button type="button" onclick={localShell}>Local shell</button>
-            </div>
-          </div>
-        </PageFrame>
+      {#if !focused}
+        <SessionsPage onshell={localShell} />
       {/if}
+
+      <!-- The session screen. The terminals stay mounted behind it (and behind the
+           list): a terminal keeps its scrollback and its connection for as long
+           as its pane lives. -->
+      <div class="mobile-focus" hidden={!focused}>
+        <div class="mobile-screen" hidden={filesOpen}>
+          {#if active && pane}
+            <SessionBar
+              tab={active}
+              {pane}
+              {now}
+              onback={() => sessionUi.leave()}
+              onfiles={() => sessionUi.showFiles(pane.id)}
+            />
+            {#if resumed && pane.status.state === 'ready' && !pane.local}
+              <div class="focus-banner" role="status">
+                <MobileIcon name="alert" />
+                <p>
+                  <strong>Android may pause SSH while the app is in the background.</strong>
+                  <span>Allow unrestricted battery use for Termru to keep sessions alive.</span>
+                </p>
+                <button type="button" aria-label="Dismiss" onclick={() => (resumed = false)}>
+                  <MobileIcon name="x" />
+                </button>
+              </div>
+            {/if}
+          {/if}
+          <div class="mobile-terminal-stack">
+            {#each sessions.tabs as tab (tab.id)}
+              {#each tab.panes as terminalPane (terminalPane.id)}
+                {#if terminalPane.host || terminalPane.local}
+                  <div
+                    class="mobile-terminal"
+                    hidden={tab.id !== sessions.activeId || terminalPane.id !== pane?.id}
+                  >
+                    <Terminal pane={terminalPane} mobile>
+                      {#snippet lost()}
+                        {#if terminalPane.dead || terminalPane.status.state === 'failed'}
+                          <LostCard pane={terminalPane} />
+                        {/if}
+                      {/snippet}
+                    </Terminal>
+                  </div>
+                {:else if terminalPane.id === pane?.id && tab.id === sessions.activeId}
+                  <div class="mobile-terminal mobile-choose">
+                    <h2>Choose a host</h2>
+                    <p>This pane is empty. Pick the host it should connect to.</p>
+                    <HostPicker
+                      onpick={(host) => void connectFlow.pick(terminalPane, host)}
+                      onshell={() => sessions.connectLocalPane(terminalPane)}
+                    />
+                    {#if hosts.hosts.length === 0}
+                      <button type="button" onclick={() => route.edit(null)}>Add a host</button>
+                    {/if}
+                  </div>
+                {/if}
+              {/each}
+            {/each}
+          </div>
+        </div>
+        {#each sessions.tabs as tab (tab.id)}
+          {#each tab.panes as filesPane (filesPane.id)}
+            {#if filesPane.host && sessionUi.filesMounted[filesPane.id]}
+              <div class="mobile-screen" hidden={sessionUi.filesPaneId !== filesPane.id}>
+                <MobileFiles pane={filesPane} onterminal={() => sessionUi.hideFiles()} />
+              </div>
+            {/if}
+          {/each}
+        {/each}
+      </div>
     </section>
   </main>
 
@@ -370,6 +325,9 @@
   {/if}
 </div>
 
+<SessionSheet onfiles={filesOfPane} />
+<SessionSwitcher onshell={localShell} />
+<NewSessionSheet />
 <ConnectDialog
   request={connectFlow.pending}
   oncancel={() => {

@@ -12,6 +12,12 @@
  *   &error           `host_list` rejects (the error state)
  *   &demo            two tabs are restored and connected on startup:
  *                    atlas-prod in two panes, and relay-edge
+ *   &states          like `demo`, with two more tabs for the Android Sessions list:
+ *                    staging-api is reconnecting (attempt 2) and archive lost its
+ *                    connection a moment after start ("Connection lost" card)
+ *   &keys            two more identities for the Android Keys page: one whose key
+ *                    is not on this device (it arrived through sync), one with a
+ *                    passphrase
  *   &theme=dark      the dark theme (or `light`)
  *   &edit[=name]     opens the host editor on start (default staging-api;
  *                    `&edit=new` opens it empty), because `#host-edit`
@@ -126,6 +132,10 @@ export interface MockFlags {
   empty: boolean;
   error: boolean;
   demo: boolean;
+  /** Two more demo tabs: one reconnecting, one that lost its connection. */
+  states: boolean;
+  /** Two more identities (one without its key on this device). */
+  keys: boolean;
   /** The host name the editor opens on (`new` = an empty editor), or null. */
   edit: string | null;
   /** The folder (by name) the folders page starts on, or null. */
@@ -174,7 +184,9 @@ function readFlags(): MockFlags {
   return {
     empty: params.has('empty'),
     error: params.has('error'),
-    demo: params.has('demo') || params.has('files'),
+    demo: params.has('demo') || params.has('files') || params.has('states'),
+    states: params.has('states'),
+    keys: params.has('keys'),
     edit: params.has('edit') ? params.get('edit') || 'staging-api' : null,
     folder: params.get('folder') || null,
     identity: params.get('identity') || null,
@@ -253,6 +265,8 @@ const ID = {
   sandbox: fixtureId(0x204),
   work: fixtureId(0x301),
   buildKey: fixtureId(0x302),
+  syncedKey: fixtureId(0x303),
+  rsaKey: fixtureId(0x304),
 };
 
 const CREATED = '2026-09-14T08:30:00Z';
@@ -566,7 +580,7 @@ function eighteenthOfOctober(): number {
 }
 
 /** The restored layout of `?demo`: atlas-prod in two panes, and relay-edge. */
-function demoLayout(): WorkspaceDoc {
+function demoLayout(withStates = false): WorkspaceDoc {
   const pane = (n: number) => fixtureId(0x500 + n);
   return {
     version: 1,
@@ -593,6 +607,22 @@ function demoLayout(): WorkspaceDoc {
             root: { leaf: { pane: pane(3), host_id: ID.relay } },
             active_pane: pane(3),
           },
+          ...(withStates
+            ? [
+                {
+                  id: fixtureId(0x603),
+                  title: 'staging-api',
+                  root: { leaf: { pane: pane(4), host_id: ID.staging } },
+                  active_pane: pane(4),
+                },
+                {
+                  id: fixtureId(0x604),
+                  title: 'archive',
+                  root: { leaf: { pane: pane(5), host_id: ID.archive } },
+                  active_pane: pane(5),
+                },
+              ]
+            : []),
         ],
         active_tab: fixtureId(0x601),
       },
@@ -783,6 +813,22 @@ function seed(flags: MockFlags): MockState {
   const hosts = flags.empty ? [] : flags.v2 ? withV2(fixtureHosts()) : fixtureHosts();
   const groups = fixtureGroups();
   const identities = fixtureIdentities();
+  if (flags.keys) {
+    identities.push(
+      fixtureIdentity(
+        ID.syncedKey,
+        'pi-garage-key',
+        'Arrived through sync',
+        'SHA256:7kD2nP1cYt9hQv4mBz6LrA0eXs8fUj3WgNo5hRiTq2s',
+      ),
+      fixtureIdentity(
+        ID.rsaKey,
+        'legacy-rsa',
+        'Old deploy key',
+        'SHA256:Hy81bVfEq3TnK6xZp0RdLs9MwUc2jAo7gYi4HtNbQe5',
+      ),
+    );
+  }
   const tags: Tag[] = [];
   const recents = new Map<string, number>();
   if (!flags.empty) {
@@ -811,6 +857,7 @@ function seed(flags: MockFlags): MockState {
     bindings: new Map([
       [ID.work, '/home/demo/.ssh/work_ed25519'],
       [ID.buildKey, '/home/demo/.ssh/build_ed25519'],
+      ...(flags.keys ? ([[ID.rsaKey, '/home/demo/.ssh/id_rsa']] as [string, string][]) : []),
     ]),
     keyInfo: new Map(),
     recents,
@@ -819,7 +866,7 @@ function seed(flags: MockFlags): MockState {
     prefs,
     sync: seedSync(flags),
     conflicts: flags.sync === 'conflicts' ? fixtureConflicts() : [],
-    layout: flags.demo ? demoLayout() : null,
+    layout: flags.demo ? demoLayout(flags.states) : null,
     // What was saved here is approved: every host starts that way, unless the
     // harness plays "these arrived through sync".
     execApproved: new Map(
@@ -1473,6 +1520,8 @@ async function connectRestoredPanes(): Promise<void> {
   const connectedAt = new Map([
     [ID.atlas, todayAt(9, 20)],
     [ID.relay, todayAt(9, 19)],
+    [ID.staging, todayAt(9, 18)],
+    [ID.archive, todayAt(9, 12)],
   ]);
   for (const tab of store.tabs) {
     for (const pane of tab.panes) {
@@ -1490,6 +1539,24 @@ async function connectRestoredPanes(): Promise<void> {
     }
   }
   await hosts.refreshRecents();
+  if (flags.states) {
+    // A moment later, so the terminals have attached: one session is
+    // retrying, one lost its connection for good.
+    setTimeout(() => {
+      for (const pane of store.tabs.flatMap((tab) => tab.panes)) {
+        if (pane.host?.id === ID.staging) {
+          store.applyStatus(pane, {
+            state: 'reconnecting',
+            attempt: 2,
+            delay_ms: 4000,
+            last_error: 'no route to host',
+          });
+        } else if (pane.host?.id === ID.archive) {
+          store.applyStatus(pane, { state: 'closed', reason: 'connection lost' });
+        }
+      }
+    }, 1200);
+  }
 }
 
 /**
@@ -2114,6 +2181,86 @@ const handlers: Record<string, Handler> = {
     if (!identity) return commandError(`no identity with id ${id}`);
     return keyInfoFor(identity, keyPath);
   },
+  // The Android keys page: the private key lives in the device's credential
+  // store (`bindings` stands for it), the identity row syncs.
+  identity_public_key_android: (args) => {
+    const id = arg<string>(args, 'id');
+    const identity = state.identities.find((entry) => entry.id === id);
+    if (!identity) return commandError(`no identity with id ${id}`);
+    const keyPath = state.bindings.get(id);
+    if (!keyPath) return null;
+    const info = keyInfoFor(identity, keyPath);
+    const rsa = id === ID.rsaKey;
+    return {
+      public_key: rsa
+        ? `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQ${fakeBase64(keyPath, 120)} ${identity.name}`
+        : info.public_key,
+      fingerprint: info.fingerprint,
+      algorithm: rsa ? 'ssh-rsa' : info.algorithm,
+      encrypted: rsa || info.encrypted || id === ID.buildKey,
+    };
+  },
+  identity_generate_android: (args) => {
+    const name = arg<string>(args, 'name').trim();
+    if (name.length === 0) return commandError('identity name must not be empty');
+    const id = crypto.randomUUID();
+    const stamp = now();
+    const fingerprint = `SHA256:${fakeBase64(id, 43)}`;
+    const identity: Identity = {
+      id,
+      name,
+      comment: null,
+      fingerprint,
+      created_at: stamp,
+      updated_at: stamp,
+      deleted: false,
+    };
+    state.identities = [...state.identities, identity];
+    state.bindings.set(id, `/android/keystore/${id}`);
+    const publicKey = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${fakeBase64(`pub:${id}`, 43)} ${name}`;
+    return {
+      identity,
+      key: {
+        public_key: publicKey,
+        fingerprint,
+        algorithm: 'ssh-ed25519',
+        encrypted: ((args.passphrase as string | undefined) ?? '') !== '',
+      },
+      passphrase_note: null,
+    };
+  },
+  identity_attach_android: (args) => {
+    state.bindings.set(arg<string>(args, 'id'), `/android/keystore/${arg<string>(args, 'id')}`);
+    return null;
+  },
+  identity_unlink_android: (args) => {
+    state.bindings.delete(arg<string>(args, 'id'));
+    return null;
+  },
+  identity_import: (args) => {
+    const name = arg<string>(args, 'name').trim();
+    if (name.length === 0) return commandError('identity name must not be empty');
+    const id = crypto.randomUUID();
+    const stamp = now();
+    const identity: Identity = {
+      id,
+      name,
+      comment: null,
+      fingerprint: `SHA256:${fakeBase64(`import:${id}`, 43)}`,
+      created_at: stamp,
+      updated_at: stamp,
+      deleted: false,
+    };
+    state.identities = [...state.identities, identity];
+    state.bindings.set(id, `/android/keystore/${id}`);
+    return identity;
+  },
+  identity_forget: (args) => {
+    const id = arg<string>(args, 'id');
+    state.identities = state.identities.filter((identity) => identity.id !== id);
+    state.bindings.delete(id);
+    return null;
+  },
   identity_bindings: (): IdentityBinding[] =>
     [...state.bindings]
       .map(([identityId, keyPath]) => ({ identityId, keyPath }))
@@ -2215,6 +2362,35 @@ const handlers: Record<string, Handler> = {
           'is_folder',
         );
       }
+      return startTransfer(
+        session,
+        arg<ChannelLike<TransferUpdate>>(args, 'channel'),
+        node.size,
+        () => {},
+      );
+    }),
+  // The Android file provider: a picked document, and transfers that name it.
+  sftp_pick_document: () => ({ id: 'mock-document-1', name: 'deploy.sh' }),
+  sftp_discard_document: () => null,
+  sftp_upload_document: (args) =>
+    withFiles(args, (fs, session) => {
+      const remote = fs.canonical(arg<string>(args, 'remotePath'));
+      fs.checkUploadTarget(remote, arg<boolean>(args, 'overwrite') === true);
+      const channel = arg<ChannelLike<TransferUpdate>>(args, 'channel');
+      const size = 2_200_000;
+      later(session, 0, () =>
+        (channel as unknown as { onmessage: (update: unknown) => void }).onmessage({
+          kind: 'phase',
+          phase: 'uploading',
+        }),
+      );
+      return startTransfer(session, channel, size, () => fs.put(remote, size));
+    }),
+  sftp_download_document: (args) =>
+    withFiles(args, (fs, session) => {
+      const remote = fs.canonical(arg<string>(args, 'remotePath'));
+      const node = fs.get(remote);
+      if (!node) return commandError(`No such file or directory: ${remote}`, 'not_found');
       return startTransfer(
         session,
         arg<ChannelLike<TransferUpdate>>(args, 'channel'),
@@ -2528,6 +2704,8 @@ export function resetMock(next: Partial<MockFlags> = {}): void {
     empty: false,
     error: false,
     demo: false,
+    states: false,
+    keys: false,
     edit: null,
     folder: null,
     identity: null,

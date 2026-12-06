@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import BottomSheet from '../components/BottomSheet.svelte';
-  import { notices } from '../notify.svelte';
   import { enterOverlay, overlaysSettled } from '../overlay-history';
   import { connectFlow } from '../stores/connect.svelte';
   import { hosts } from '../stores/hosts.svelte';
@@ -9,6 +8,7 @@
   import { sessions } from '../stores/sessions.svelte';
   import { sync } from '../stores/sync.svelte';
   import type { Host } from '../types';
+  import Fab from './Fab.svelte';
   import HostAvatar from './HostAvatar.svelte';
   import HostSheet from './HostSheet.svelte';
   import {
@@ -26,6 +26,7 @@
   } from './hosts-view';
   import MobileIcon from './MobileIcon.svelte';
   import MobileImport from './MobileImport.svelte';
+  import { sessionUi } from './session-ui.svelte';
   import Onboarding from './Onboarding.svelte';
   import PageFrame from './PageFrame.svelte';
 
@@ -131,6 +132,7 @@
     }
     sessions.setActive(tab.id);
     route.switchRoot('sessions');
+    sessionUi.enter();
   }
 
   /** A tap: a host that is connected opens its session, any other connects. */
@@ -374,14 +376,7 @@
     {/if}
   </PageFrame>
 
-  <button
-    type="button"
-    class="mobile-fab"
-    style:--lift="{notices.visible.filter((notice) => !notice.leaving).length * 72}px"
-    onclick={() => route.edit(null)}
-  >
-    <MobileIcon name="plus" />New host
-  </button>
+  <Fab label="New host" onclick={() => route.edit(null)} />
 {/if}
 
 <HostSheet
@@ -714,35 +709,6 @@
     background: transparent;
     color: var(--termru-accent-text);
     font-weight: 600;
-  }
-
-  /* ---- the extended button ---- */
-  .mobile-fab {
-    position: absolute;
-    right: var(--termru-space-16);
-    bottom: var(--termru-space-16);
-    z-index: 25;
-    display: flex;
-    align-items: center;
-    gap: var(--termru-space-12);
-    height: 56px;
-    min-height: 56px;
-    padding: 0 var(--termru-space-20) 0 var(--termru-space-16);
-    border-radius: 20px;
-    background: var(--termru-primary-fill);
-    color: var(--termru-accent-ink);
-    box-shadow:
-      var(--termru-primary-edge),
-      0 10px 28px -6px rgba(0, 0, 0, 0.45);
-    font-size: 15px;
-    line-height: 20px;
-    font-weight: 600;
-    transition: transform var(--motion-nav) var(--ease-out);
-  }
-
-  /* A snackbar takes the button's place: the button rides above them. */
-  .mobile-fab {
-    transform: translateY(calc(var(--lift, 0px) * -1));
   }
 
   /* ---- search mode ---- */

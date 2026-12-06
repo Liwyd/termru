@@ -36,6 +36,24 @@ export class Terminal {
   selectAlls = 0;
   clears = 0;
   focuses = 0;
+  /** What the screen holds, one string per line (`buffer.active` reads it). */
+  screen: string[] = [];
+
+  /** The part of xterm's buffer that reads the lines: the last one holds the cursor. */
+  get buffer() {
+    const lines = this.screen;
+    return {
+      active: {
+        baseY: 0,
+        cursorY: Math.max(0, lines.length - 1),
+        length: lines.length,
+        getLine: (y: number) => {
+          const text = lines[y];
+          return text === undefined ? undefined : { translateToString: () => text };
+        },
+      },
+    };
+  }
 
   constructor(options: Record<string, unknown> = {}) {
     this.options = { ...options };

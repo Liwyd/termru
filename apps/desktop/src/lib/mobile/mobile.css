@@ -161,16 +161,14 @@
 
 .mobile-title,
 .mobile-list li,
-.mobile-actions,
-.mobile-session-actions {
+.mobile-actions {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
 .mobile-title,
-.mobile-list li,
-.mobile-session-actions {
+.mobile-list li {
   justify-content: space-between;
 }
 
@@ -244,41 +242,88 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding-top: var(--inset-t);
 }
 
-.mobile-sessions:has(.mobile-frame) {
-  padding-top: 0;
-}
-
-.mobile-session-actions {
-  padding: 0 8px;
-  border-bottom: 1px solid var(--termru-border);
-}
-
-.mobile-session-actions p {
+/* The session screen (the terminal, or its files): the bottom navigation is
+   gone, the bar under the status bar is the page's own, and the terminals
+   behind it stay mounted whether it shows or not. */
+.mobile-focus {
   flex: 1;
-  min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  min-height: 0;
+}
+
+.mobile-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* An empty pane asks which host it is for. */
+.mobile-choose {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--termru-space-24) var(--termru-space-16);
+}
+
+.mobile-choose h2 {
   margin: 0;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.mobile-choose p {
+  margin: var(--termru-space-4) 0 var(--termru-space-16);
+  color: var(--termru-text-2);
+}
+
+/* The inline warning of the session screen: dismissible, never in the way. */
+.focus-banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--termru-space-12);
+  min-height: 56px;
+  padding: var(--termru-space-8) var(--termru-space-4) var(--termru-space-8) var(--termru-space-16);
+  background: var(--termru-warn-soft);
+  box-shadow: 0 1px 0 var(--termru-line);
   font-size: 13px;
+  line-height: 16px;
+}
+
+.focus-banner > .mobile-icon {
+  color: var(--termru-warn-text);
+}
+
+.focus-banner p {
+  flex: 1;
+  margin: 0;
+}
+
+.focus-banner strong {
+  display: block;
+  font-weight: 600;
+}
+
+.focus-banner span {
+  color: var(--termru-text-2);
+}
+
+.mobile-shell .focus-banner button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  padding: 0;
+  border-radius: 24px;
+  background: transparent;
+  color: var(--termru-text-2);
 }
 
 .mobile-terminal {
   position: absolute;
   inset: 0;
-}
-
-.mobile-resume {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--termru-border);
-  color: var(--termru-text-2);
 }
 
 :is([role='dialog'], [role='alertdialog']) button {
@@ -287,17 +332,6 @@
 
 :is([role='dialog'], [role='alertdialog']) input {
   font-size: 16px;
-}
-
-@media (max-height: 350px) {
-  .mobile-session-actions:not(:has(.mobile-primary)),
-  .mobile-resume {
-    display: none;
-  }
-}
-
-.mobile-shell {
-  --termru-input-h: 48px;
 }
 
 .mobile-shell input:is([type='checkbox'], [type='radio']) {
@@ -400,43 +434,8 @@
   background: var(--termru-base);
 }
 
-.mobile-session-actions button {
-  background: transparent;
-}
-
-.mobile-session-tools {
-  padding: 5px 8px 9px;
-  max-height: 32vh;
-  overflow: auto;
-  flex: none;
-  border-bottom: 1px solid var(--termru-border);
-}
-
-.mobile-session-tools small {
-  display: block;
-  font-family: var(--termru-font-mono);
-}
-
-.mobile-panes button {
-  font-size: 13px;
-}
-
 .mobile-shell :is(.workpage, .sx-dialog) input[type='checkbox'] {
   min-height: 0;
-}
-
-@media (max-height: 350px) {
-  .mobile-shell .mobile-terminal:has(.mobile-files) {
-    min-height: 0;
-  }
-}
-
-/* A terminal in a short landscape window takes the whole height; the open
-   keyboard does the same for any page (it would ride up on top of it). */
-@media (max-height: 350px) {
-  .mobile-shell:has(.mobile-sessions:not([hidden]) .mobile-terminal) .mobile-nav {
-    display: none;
-  }
 }
 
 :root[data-keyboard='open'] .mobile-nav,
@@ -444,11 +443,101 @@
   display: none;
 }
 
-.mobile-empty {
-  margin: var(--termru-space-24, 24px) 16px 0;
+/* The rows of a sheet (session actions, the session switcher, new session,
+   key and file actions): a 56 dp row with a 24 dp icon, a 17 px label and an
+   optional value at the end, a hairline between rows. Doubled class names keep
+   them above the shell's own button rules. */
+.sheet-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sheet-rows > li {
+  position: relative;
+}
+
+.sheet-rows > li + li::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 48px;
+  right: 8px;
+  height: 1px;
+  background: var(--termru-line);
+}
+
+.sheet-rows .sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 8px;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--termru-text);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.sheet-rows .sheet-row > .mobile-icon,
+.sheet-rows .sheet-row > .lead {
+  display: flex;
+  flex: none;
   color: var(--termru-text-2);
 }
 
-.mobile-empty p {
-  margin: 0 0 16px;
+.sheet-rows .sheet-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet-rows .sheet-row .sub {
+  display: block;
+  overflow: hidden;
+  color: var(--termru-text-2);
+  font-size: 13px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-rows .sheet-row .sub.mono {
+  font-family: var(--termru-font-mono);
+}
+
+.sheet-rows .sheet-row .value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--termru-text-2);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.sheet-rows .sheet-row.accent,
+.sheet-rows .sheet-row.accent > .mobile-icon {
+  color: var(--termru-accent-text);
+}
+
+.sheet-rows .sheet-row.danger,
+.sheet-rows .sheet-row.danger > .mobile-icon {
+  color: var(--termru-err-text);
+}
+
+.sheet-rows .sheet-row:disabled {
+  opacity: 0.45;
+}
+
+.sheet-note {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--termru-text-2);
+  font-family: var(--termru-font-mono);
+  font-size: 13px;
+  line-height: 16px;
 }

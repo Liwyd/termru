@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import { matchBinding } from '../keybindings';
   import TerminalKeys from '../mobile/TerminalKeys.svelte';
   import {
@@ -47,7 +47,14 @@
     pane,
     focused = false,
     mobile = false,
-  }: { pane: Pane; focused?: boolean; mobile?: boolean } = $props();
+    lost,
+  }: {
+    pane: Pane;
+    focused?: boolean;
+    mobile?: boolean;
+    /** The Android shell draws its "connection lost" card over the dimmed terminal. */
+    lost?: Snippet;
+  } = $props();
 
   // These variables live with the xterm callback as long as the pane's
   // registry entry does. Mobile keeps terminal components mounted across tabs.
@@ -55,6 +62,15 @@
   function sendKey(key: TerminalKey): void {
     if (!handle) return;
     const bytes = encodeTerminalKey(key, modifiers, handle.term.modes.applicationCursorKeysMode);
+    modifiers = { ...noTerminalModifiers };
+    sendInput(pane.id, bytes);
+    handle.term.focus();
+  }
+
+  /** A printable key of the extra-keys bar: the latched modifiers apply to it like to the IME's. */
+  function sendChar(text: string): void {
+    if (!handle) return;
+    const bytes = withModifiers(text, modifiers);
     modifiers = { ...noTerminalModifiers };
     sendInput(pane.id, bytes);
     handle.term.focus();
@@ -226,6 +242,7 @@
         <span>Connection lost. Retrying…</span>
       </div>
     {/if}
+    {@render lost?.()}
   </div>
   {#if mobile}
     <TerminalKeys
@@ -236,6 +253,7 @@
         handle?.term.focus();
       }}
       onkey={sendKey}
+      onchar={sendChar}
       onkeyboard={() => handle?.term.focus()}
     />
   {/if}
