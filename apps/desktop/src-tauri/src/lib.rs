@@ -9,6 +9,9 @@ mod keygen;
 mod secrets;
 mod state;
 pub mod sync;
+// The Google Play edition of the Android app is updated by Play: it gets a
+// stand-in that never contacts GitHub (see the module).
+#[cfg_attr(all(target_os = "android", feature = "play"), path = "updates/play.rs")]
 mod updates;
 
 use std::sync::OnceLock;
@@ -69,7 +72,8 @@ fn build() -> tauri::Result<tauri::App> {
         .plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android_documents::init());
-    #[cfg(target_os = "android")]
+    // The Kotlin updater is not part of the Play edition.
+    #[cfg(all(target_os = "android", not(feature = "play")))]
     let builder = builder.plugin(updates::android_plugin());
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());

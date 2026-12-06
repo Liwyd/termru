@@ -18,6 +18,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "termru"
 path = "src/main.rs"
 
+[features]
+# The Google Play edition of the Android app (`tauri android build --features
+# play`). Play delivers its updates: the build neither registers the Kotlin
+# updater nor carries the GitHub update commands. It does nothing elsewhere.
+play = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
