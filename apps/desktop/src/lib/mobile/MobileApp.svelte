@@ -17,7 +17,7 @@
   import { route, type RouteId } from '../stores/route.svelte';
   import { sessions, type Pane } from '../stores/sessions.svelte';
   import { sync } from '../stores/sync.svelte';
-  import { updates } from '../stores/updates.svelte';
+  import type { UpdatesStore } from '../stores/updates.svelte';
   import type { Host } from '../types';
   import BottomNav from './BottomNav.svelte';
   import HostEditor from './HostEditor.svelte';
@@ -50,7 +50,9 @@
   const settingsRoutes: RouteId[] = ['folders', 'sync', 'preferences'];
   // The Google Play build is updated by Play: it never checks for, downloads or
   // installs an update itself, and has no update UI (Settings > About says so).
-  const selfUpdates = import.meta.env.VITE_TERMRU_DISTRIBUTION !== 'play';
+  // The updater is loaded behind a build-time condition, so the Play bundle
+  // does not even contain its commands (CI checks this).
+  let updates = $state.raw<UpdatesStore | null>(null);
   const active = $derived(sessions.active);
   const pane = $derived(sessions.activePane);
   const inSettings = $derived(settingsRoutes.includes(route.route));
@@ -75,7 +77,12 @@
     })();
     void sync.load();
     // The background check that lights the dot on Settings.
-    if (selfUpdates) updates.start();
+    if (import.meta.env.VITE_TERMRU_DISTRIBUTION !== 'play') {
+      void import('../stores/updates.svelte').then((module) => {
+        updates = module.updates;
+        module.updates.start();
+      });
+    }
     const stopInsets = watchInsets();
     const tick = setInterval(() => (now = Date.now()), 30_000);
 
@@ -349,7 +356,7 @@
     <BottomNav
       current={selectedPage}
       live={liveTabs}
-      update={selfUpdates && updates.shouldNotify}
+      update={updates?.shouldNotify ?? false}
       onselect={(page) => route.switchRoot(page)}
     />
   {/if}

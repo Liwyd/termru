@@ -80,6 +80,8 @@ describe('the update section', () => {
     expect(target.textContent).not.toContain('delivered by Google Play');
     // Opening About does not check: only the button does.
     expect(callsOf('update_check')).toHaveLength(0);
+    // The panel is its own module, loaded after the page appears.
+    await vi.waitFor(() => findButton(target, 'Check for updates'));
     click(findButton(target, 'Check for updates'));
     await vi.waitFor(() => expect(callsOf('update_check')).toHaveLength(1));
     await vi.waitFor(() => expect(target.textContent).toContain('Termru is up to date'));

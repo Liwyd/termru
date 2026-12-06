@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Component } from 'svelte';
   import BottomSheet from '../components/BottomSheet.svelte';
-  import UpdatePanel from '../components/UpdatePanel.svelte';
   import { api } from '../ipc';
   import { openUrl } from '../ipc-backend';
   import { PRIVACY_POLICY_URL, SOURCE_URL } from './links';
@@ -18,6 +17,13 @@
    */
   // Read where it is used so the bundler can drop the updater from the Play build.
   const play = import.meta.env.VITE_TERMRU_DISTRIBUTION === 'play';
+  // The update panel is a separate module that only a self-updating build loads.
+  let UpdatePanel = $state.raw<Component | null>(null);
+  if (import.meta.env.VITE_TERMRU_DISTRIBUTION !== 'play') {
+    void import('../components/UpdatePanel.svelte').then(
+      (module) => (UpdatePanel = module.default),
+    );
+  }
 
   let version = $state('');
   let name = $state('');
@@ -69,7 +75,7 @@
       </div>
     {:else}
       <div class="m-card updates">
-        <UpdatePanel />
+        {#if UpdatePanel}<UpdatePanel />{/if}
       </div>
     {/if}
   </section>
