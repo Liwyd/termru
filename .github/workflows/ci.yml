@@ -183,9 +183,20 @@ jobs:
           python3 scripts/test-update-manifest.py
           python3 scripts/test-verify-updater-signatures.py
           python3 scripts/test-action-pins.py
+          python3 scripts/test-play-whatsnew.py
+          python3 scripts/test-verify-play-bundle.py
 
       - name: Ensure development mocks cannot ship
         run: bash scripts/check-no-mock-in-dist.sh
+
+      # Google Play updates the app, so the web bundle of its edition must not
+      # contain the updater (the Android build checks the same on its bundle).
+      - name: Ensure the Google Play bundle has no updater
+        run: |
+          set -euo pipefail
+          (cd apps/desktop && TAURI_ENV_PLATFORM=android VITE_TERMRU_DISTRIBUTION=play \
+            npx vite build --outDir "$RUNNER_TEMP/dist-play" --emptyOutDir)
+          bash scripts/check-play-bundle.sh "$RUNNER_TEMP/dist-play"
 
   desktop:
     name: Desktop app (compile check, sync end-to-end)

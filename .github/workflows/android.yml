@@ -1,7 +1,25 @@
-name: Android APK
+name: Android
+
+# Two builds of the same app (package com.liwyd.termru, same version and
+# version code), both signed here:
+#   apk - the ARM64 APK that is attached to the GitHub release; it updates
+#         itself from the release.
+#   aab - the bundle for Google Play (no updater, only the INTERNET
+#         permission), signed with the upload key (or, without one, the release
+#         key). It is not attached to the release. A manual run with a
+#         `play_track` uploads it; the release workflow uploads it too, after
+#         the release is published (see play-upload.yml).
 
 on:
   workflow_dispatch:
+    inputs:
+      play_track:
+        description: >-
+          Also upload the Google Play bundle to this track (internal, alpha,
+          beta, production or the name of a closed track). Empty: build only.
+        required: false
+        default: ""
+        type: string
   workflow_call:
     inputs:
       commit:
@@ -17,6 +35,16 @@ on:
         required: true
       ANDROID_KEY_PASSWORD:
         required: true
+      # An upload key for Google Play, all four or none. Without it the
+      # bundle is signed with the release key above.
+      ANDROID_UPLOAD_KEYSTORE_BASE64:
+        required: false
+      ANDROID_UPLOAD_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_UPLOAD_KEY_ALIAS:
+        required: false
+      ANDROID_UPLOAD_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -166,3 +194,197 @@ jobs:
           name: desktop-android
           path: dist-artifacts/*
           if-no-files-found: error
+
+  aab:
+    name: Build signed Google Play bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    outputs:
+      version: ${{ steps.collect.outputs.version }}
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      NDK_VERSION: 29.0.14206865
+      ANDROID_BUILD_TOOLS: 37.0.0
+      # The Google Play edition: no updater in the Rust code (cargo feature
+      # `play`, passed below), none in Gradle (no installer permission, query,
+      # file provider or Kotlin plugin) and none in the web bundle.
+      TERMRU_DISTRIBUTION: play
+      VITE_TERMRU_DISTRIBUTION: play
+      # bundletool validates and describes the bundle the way Google Play
+      # reads it. The jar is pinned by its checksum.
+      BUNDLETOOL_VERSION: 1.18.3
+      BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: . -> target
+          key: android-play-release
+
+      - name: Install Android SDK components
+        run: |
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          printf 'NDK_HOME=%s\n' "$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          # The runner image does not put the SDK command-line tools on PATH.
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          yes | JAVA_HOME="$JAVA_HOME_21_X64" "$sdkmanager" --licenses > /dev/null
+          JAVA_HOME="$JAVA_HOME_21_X64" "$sdkmanager" \
+            'platforms;android-37.0' 'platforms;android-36' \
+            "build-tools;$ANDROID_BUILD_TOOLS" 'build-tools;36.0.0' "ndk;$NDK_VERSION"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Download bundletool
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum --check --strict -
+
+      - name: Build the unsigned release bundle
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          npm run tauri -- android build --ci --aab --target aarch64 x86_64 --features play
+          ../../scripts/check-no-mock-in-dist.sh
+          # Google Play updates the app: the web bundle must not carry the updater.
+          ../../scripts/check-play-bundle.sh
+          unsigned=src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab
+          test -s "$unsigned"
+          cp "$unsigned" "$RUNNER_TEMP/termru-release-unsigned.aab"
+
+      # An app bundle is signed like a JAR (SHA256withRSA, SHA-256 digests),
+      # not with apksigner. Google Play re-signs what users install with the app
+      # signing key; this signature identifies the uploader. The upload key is
+      # used when it is configured, otherwise the release key of the APK.
+      - name: Sign the bundle
+        id: sign
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          configured=0
+          for value in "$UPLOAD_KEYSTORE_BASE64" "$UPLOAD_KEYSTORE_PASSWORD" "$UPLOAD_KEY_ALIAS" "$UPLOAD_KEY_PASSWORD"; do
+            if [ -n "$value" ]; then configured=$((configured + 1)); fi
+          done
+          case "$configured" in
+            4)
+              key=upload
+              KEYSTORE_BASE64="$UPLOAD_KEYSTORE_BASE64"; STORE_PASSWORD="$UPLOAD_KEYSTORE_PASSWORD"
+              KEY_ALIAS="$UPLOAD_KEY_ALIAS"; KEY_PASSWORD="$UPLOAD_KEY_PASSWORD"
+              ;;
+            0)
+              key=release
+              KEYSTORE_BASE64="$RELEASE_KEYSTORE_BASE64"; STORE_PASSWORD="$RELEASE_KEYSTORE_PASSWORD"
+              KEY_ALIAS="$RELEASE_KEY_ALIAS"; KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
+              ;;
+            *)
+              echo 'The ANDROID_UPLOAD_* secrets must be set all four together, or not at all' >&2
+              exit 1
+              ;;
+          esac
+          test -n "$KEYSTORE_BASE64" && test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD" \
+            || { echo "The Android $key signing key is not configured" >&2; exit 1; }
+          echo "Signing the Google Play bundle with the $key key"
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+          export STORE_PASSWORD KEY_PASSWORD
+          umask 077
+          key_dir="$(mktemp -d "$RUNNER_TEMP/termru-key.XXXXXX")"
+          trap 'rm -f "$key_dir/signing.p12"; rmdir "$key_dir"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key_dir/signing.p12"
+          unset KEYSTORE_BASE64
+          "$JAVA_HOME/bin/jarsigner" \
+            -keystore "$key_dir/signing.p12" -storetype PKCS12 \
+            -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \
+            -sigalg SHA256withRSA -digestalg SHA-256 \
+            -signedjar "$RUNNER_TEMP/termru-release-signed.aab" \
+            "$RUNNER_TEMP/termru-release-unsigned.aab" "$KEY_ALIAS"
+
+      - name: Verify and collect the signed bundle
+        id: collect
+        env:
+          SIGNING_KEY: ${{ steps.sign.outputs.key }}
+        run: |
+          set -euo pipefail
+          aab="$RUNNER_TEMP/termru-release-signed.aab"
+          jarsigner="$JAVA_HOME/bin/jarsigner"
+          # An Android signing key is self-signed, so `-strict` reports its
+          # certificate chain as not validated (exit code 4). Any other
+          # finding fails the build.
+          set +e
+          "$jarsigner" -verify -strict -certs -verbose:summary "$aab" > "$RUNNER_TEMP/jarsigner.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/jarsigner.txt"
+          if [ $((status & ~4)) -ne 0 ] || ! grep -q '^jar verified' "$RUNNER_TEMP/jarsigner.txt"; then
+            echo 'The bundle signature does not verify' >&2
+            exit 1
+          fi
+          "$JAVA_HOME/bin/keytool" -printcert -jarfile "$aab" > "$RUNNER_TEMP/certificate.txt"
+          test "$(grep -c '^Signer #' "$RUNNER_TEMP/certificate.txt")" = 1 || { echo 'The bundle needs exactly one signer' >&2; exit 1; }
+          fingerprint="$(sed -n 's/^[[:space:]]*SHA256: //p' "$RUNNER_TEMP/certificate.txt" | head -n 1 | tr -d ':' | tr 'A-F' 'a-f')"
+          test "${#fingerprint}" = 64 || { echo 'The signer certificate has no SHA-256 fingerprint' >&2; exit 1; }
+          echo "Signer certificate SHA-256: $fingerprint"
+          if [ "$SIGNING_KEY" = release ]; then
+            test "$fingerprint" = "$(tr 'A-F' 'a-f' < packaging/android/release-certificate.sha256 | tr -d '[:space:]')" \
+              || { echo 'The bundle is not signed with the release certificate' >&2; exit 1; }
+          fi
+          {
+            echo "### Google Play bundle"
+            echo "Signed with the $SIGNING_KEY key, certificate SHA-256 \`$fingerprint\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          bundletool=("$JAVA_HOME/bin/java" -jar "$RUNNER_TEMP/bundletool.jar")
+          "${bundletool[@]}" validate --bundle="$aab"
+          "${bundletool[@]}" dump manifest --bundle="$aab" > "$RUNNER_TEMP/bundle-manifest.xml"
+          "${bundletool[@]}" dump config --bundle="$aab" > "$RUNNER_TEMP/bundle-config.json"
+          cat "$RUNNER_TEMP/bundle-manifest.xml"
+          version="$(python3 scripts/verify-play-bundle.py "$aab" \
+            "$RUNNER_TEMP/bundle-manifest.xml" "$RUNNER_TEMP/bundle-config.json")"
+
+          mkdir -p dist-artifacts
+          cp "$aab" "dist-artifacts/Termru_${version}_play.aab"
+          (cd dist-artifacts && sha256sum "Termru_${version}_play.aab" > "Termru_${version}_play.aab.sha256")
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-play-bundle
+          path: dist-artifacts/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # A manual run with a track uploads the bundle it just built.
+  play:
+    name: Upload to Google Play
+    needs: aab
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.play_track != '' }}
+    uses: ./.github/workflows/play-upload.yml
+    with:
+      commit: ${{ github.sha }}
+      track: ${{ inputs.play_track }}
+      status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+      # Someone asked for this upload: no service account is an error.
+      require_secret: true
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}

@@ -10,7 +10,10 @@ name: Release
 #   3. builds Linux/Windows packages and the Flatpak bundle,
 #   4. builds the cloud server image,
 #   5. writes the checksums and the release assets,
-#   6. verifies that everything landed.
+#   6. verifies that everything landed,
+#   7. optionally uploads the Google Play bundle (built next to the APK, never
+#      attached to the release) once the release is published: only when the
+#      repository variable PLAY_PUBLISH is `true` and for a stable version.
 
 on:
   push:
@@ -55,6 +58,8 @@ jobs:
           python3 scripts/test-update-manifest.py
           python3 scripts/test-verify-updater-signatures.py
           python3 scripts/test-action-pins.py
+          python3 scripts/test-play-whatsnew.py
+          python3 scripts/test-verify-play-bundle.py
 
       - name: Check that the tag is a semver and matches the manifests
         id: version
@@ -343,7 +348,7 @@ jobs:
           retention-days: 7
 
   android:
-    name: Android release APK
+    name: Android release APK and Google Play bundle
     needs: [verify, test, supply-chain]
     uses: ./.github/workflows/android.yml
     with:
@@ -353,6 +358,10 @@ jobs:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+      ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+      ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+      ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
 
   flatpak:
     name: Flatpak bundle (GNOME 51)
@@ -605,3 +614,19 @@ jobs:
             grep -Fxq "$(basename "$artifact")" released-assets.txt || { echo "missing published asset: $artifact" >&2; exit 1; }
           done
           gh release view "v${{ needs.verify.outputs.version }}" --json assets --jq '.assets[].name'
+
+  # The bundle was built and verified by the `android` job and waits as an
+  # artifact; it is uploaded only after the GitHub release exists. A
+  # prerelease never goes to Google Play: its version code would be the one of
+  # the stable version that follows it, and Play never accepts a code twice.
+  play:
+    name: Upload to Google Play
+    needs: [verify, android, publish]
+    if: ${{ vars.PLAY_PUBLISH == 'true' && needs.verify.outputs.prerelease == 'false' }}
+    uses: ./.github/workflows/play-upload.yml
+    with:
+      commit: ${{ needs.verify.outputs.commit }}
+      track: ${{ vars.PLAY_TRACK || 'internal' }}
+      status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}

@@ -1,0 +1,131 @@
+name: Google Play upload
+
+# Uploads the signed Google Play bundle that android.yml built in the same
+# workflow run (the artifact `android-play-bundle`) to a Google Play track.
+# It is a reusable workflow: release.yml calls it after the release is
+# published, and a manual run of android.yml calls it when it is given a track.
+#
+# What it needs, and what it never does:
+#   * the secret PLAY_SERVICE_ACCOUNT_JSON (the JSON key of a service account
+#     with release permissions for the app, see packaging/android/play/
+#     play-console-setup.md). Without it the upload is skipped with a warning,
+#     unless the caller asks for the upload explicitly (`require_secret`).
+#   * it only reads the repository (the changelog); the secret is handed to
+#     the one upload step.
+#   * the bundle is never attached to the GitHub release.
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: The commit whose CHANGELOG.md gives the "What's new" text
+        required: true
+        type: string
+      track:
+        description: The Google Play track (internal, alpha, beta, production or a closed track name)
+        required: true
+        type: string
+      status:
+        description: The release status (completed, draft, inProgress or halted)
+        required: false
+        default: completed
+        type: string
+      require_secret:
+        description: Fail instead of skipping when the service account secret is missing
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      PLAY_SERVICE_ACCOUNT_JSON:
+        required: false
+
+permissions:
+  contents: read
+
+# Two uploads at once would race for the same Play edit.
+concurrency:
+  group: google-play-upload
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    name: Upload the bundle to Google Play
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      # A secret cannot be tested in `if:`; it is read into the environment of
+      # this step, which says whether the upload goes on.
+      - name: Check the request and the service account
+        id: gate
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          REQUIRE_SECRET: ${{ inputs.require_secret }}
+          TRACK: ${{ inputs.track }}
+          STATUS: ${{ inputs.status }}
+        run: |
+          set -euo pipefail
+          [[ "$TRACK" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "::error::'$TRACK' is not a Google Play track name"; exit 1; }
+          case "$STATUS" in
+            completed|draft|inProgress|halted) ;;
+            *) echo "::error::'$STATUS' is not a Google Play release status"; exit 1 ;;
+          esac
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            if [ "$REQUIRE_SECRET" = true ]; then
+              echo '::error::PLAY_SERVICE_ACCOUNT_JSON is not set, so the bundle cannot be uploaded'
+              exit 1
+            fi
+            echo '::warning::PLAY_SERVICE_ACCOUNT_JSON is not set: the bundle is not uploaded to Google Play'
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the bundle
+        if: steps.gate.outputs.configured == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-play-bundle
+          path: play-bundle
+
+      - name: Check the bundle and write the "What's new" text
+        id: bundle
+        if: steps.gate.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          (cd play-bundle && sha256sum --check --strict ./*.sha256)
+          bundles=(play-bundle/Termru_*_play.aab)
+          test "${#bundles[@]}" = 1 && test -s "${bundles[0]}" || { echo 'There must be exactly one Play bundle' >&2; exit 1; }
+          name="$(basename "${bundles[0]}")"
+          version="${name#Termru_}"
+          version="${version%_play.aab}"
+          echo "Uploading $name (version $version)"
+          python3 scripts/play-whatsnew.py "$version" play-whatsnew CHANGELOG.md
+          printf 'file=%s\nversion=%s\n' "${bundles[0]}" "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to Google Play
+        if: steps.gate.outputs.configured == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.liwyd.termru
+          releaseFiles: ${{ steps.bundle.outputs.file }}
+          track: ${{ inputs.track }}
+          status: ${{ inputs.status }}
+          whatsNewDirectory: play-whatsnew
+
+      - name: Summarize
+        if: steps.gate.outputs.configured == 'true'
+        env:
+          VERSION: ${{ steps.bundle.outputs.version }}
+          TRACK: ${{ inputs.track }}
+          STATUS: ${{ inputs.status }}
+        run: |
+          {
+            echo "### Google Play"
+            echo "Uploaded Termru $VERSION to the \`$TRACK\` track (release status \`$STATUS\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
