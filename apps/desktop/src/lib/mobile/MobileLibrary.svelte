@@ -4,7 +4,11 @@
   import { api } from '../ipc';
   import { errorMessage, hosts } from '../stores/hosts.svelte';
   import type { Group, Tag } from '../types';
+  import { route } from '../stores/route.svelte';
+  import MobileIcon from './MobileIcon.svelte';
   import MobileImport from './MobileImport.svelte';
+  import PageFrame from './PageFrame.svelte';
+  import SettingsRow from './SettingsRow.svelte';
 
   type Item = { type: 'folder'; record: Group | null } | { type: 'tag'; record: Tag | null };
   let item = $state<Item | null>(null);
@@ -13,6 +17,11 @@
   let parent = $state('');
   let busy = $state(false);
   let error = $state('');
+
+  const hostCount = (groupId: string): number =>
+    hosts.hosts.filter((host) => host.group_id === groupId).length;
+  const plural = (count: number, noun: string): string =>
+    `${count} ${noun}${count === 1 ? '' : 's'}`;
 
   function edit(next: Item, remove = false): void {
     item = next;
@@ -86,62 +95,93 @@
   );
 </script>
 
-<section class="mobile-page" aria-label="Folders and tags">
-  <div class="mobile-title">
-    <h1>Folders</h1>
-    <button
-      type="button"
-      class="mobile-primary"
-      onclick={() => edit({ type: 'folder', record: null })}>New folder</button
-    >
-  </div>
-  <ul class="mobile-list">
-    {#each hosts.folderOptions as folder (folder.id)}
-      {@const record = hosts.groups.find((entry) => entry.id === folder.id)}
-      {#if record}
-        <li>
-          <span class="mobile-label">{folder.label}</span>
+<PageFrame title="Library" back={() => route.back('preferences')}>
+  <section class="m-group" aria-labelledby="lib-folders">
+    <h2 class="m-lbl" id="lib-folders">
+      Folders <span class="count">{hosts.groups.length}</span>
+    </h2>
+    <div class="m-card">
+      {#each hosts.folderOptions as folder (folder.id)}
+        {@const record = hosts.groups.find((entry) => entry.id === folder.id)}
+        {#if record}
+          <div class="m-row">
+            <span class="tile" aria-hidden="true"><MobileIcon name="folder" /></span>
+            <span class="tx">
+              <span class="t">{folder.label}</span>
+              <span class="s">{plural(hostCount(record.id), 'host')}</span>
+            </span>
+            <button
+              type="button"
+              class="act"
+              aria-label={`Edit folder ${record.name}`}
+              onclick={() => edit({ type: 'folder', record })}
+            >
+              <MobileIcon name="pencil" />
+            </button>
+            <button
+              type="button"
+              class="act"
+              aria-label={`Delete folder ${record.name}`}
+              onclick={() => edit({ type: 'folder', record }, true)}
+            >
+              <MobileIcon name="trash" />
+            </button>
+          </div>
+        {/if}
+      {:else}
+        <p class="empty">No folders yet.</p>
+      {/each}
+      <SettingsRow
+        icon="folder-plus"
+        title="New folder"
+        tone="accent"
+        onclick={() => edit({ type: 'folder', record: null })}
+      />
+    </div>
+  </section>
+
+  <section class="m-group" aria-labelledby="lib-tags">
+    <h2 class="m-lbl" id="lib-tags">Tags <span class="count">{hosts.tags.length}</span></h2>
+    <div class="m-card">
+      {#each hosts.tags as record (record.id)}
+        <div class="m-row compact">
+          <span class="tx"><span class="t mono">{record.name}</span></span>
           <button
             type="button"
-            aria-label={`Edit folder ${record.name}`}
-            onclick={() => edit({ type: 'folder', record })}>Edit</button
+            class="act"
+            aria-label={`Edit tag ${record.name}`}
+            onclick={() => edit({ type: 'tag', record })}
           >
+            <MobileIcon name="pencil" />
+          </button>
           <button
             type="button"
-            aria-label={`Delete folder ${record.name}`}
-            onclick={() => edit({ type: 'folder', record }, true)}>Remove</button
+            class="act"
+            aria-label={`Delete tag ${record.name}`}
+            onclick={() => edit({ type: 'tag', record }, true)}
           >
-        </li>
-      {/if}
-    {:else}
-      <li class="mobile-detail">No folders yet.</li>
-    {/each}
-  </ul>
-  <div class="mobile-title mobile-section-title">
-    <h2>Tags</h2>
-    <button type="button" onclick={() => edit({ type: 'tag', record: null })}>New tag</button>
-  </div>
-  <ul class="mobile-list">
-    {#each hosts.tags as record (record.id)}
-      <li>
-        <span class="mobile-label">{record.name}</span>
-        <button
-          type="button"
-          aria-label={`Edit tag ${record.name}`}
-          onclick={() => edit({ type: 'tag', record })}>Edit</button
-        >
-        <button
-          type="button"
-          aria-label={`Delete tag ${record.name}`}
-          onclick={() => edit({ type: 'tag', record }, true)}>Remove</button
-        >
-      </li>
-    {:else}
-      <li class="mobile-detail">No tags yet.</li>
-    {/each}
-  </ul>
-  <MobileImport />
-</section>
+            <MobileIcon name="trash" />
+          </button>
+        </div>
+      {:else}
+        <p class="empty">No tags yet.</p>
+      {/each}
+      <SettingsRow
+        icon="plus"
+        title="New tag"
+        tone="accent"
+        onclick={() => edit({ type: 'tag', record: null })}
+      />
+    </div>
+  </section>
+
+  <section class="m-group" aria-labelledby="lib-import">
+    <h2 class="m-lbl" id="lib-import">Import</h2>
+    <div class="m-card import">
+      <MobileImport />
+    </div>
+  </section>
+</PageFrame>
 
 <SessionDialog
   open={item !== null}
@@ -174,3 +214,30 @@
     >
   {/snippet}
 </SessionDialog>
+
+<style>
+  .act {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 48px;
+    min-height: 48px;
+    height: 48px;
+    padding: 0;
+    border-radius: 24px;
+    background: transparent;
+    color: var(--termru-text-2);
+  }
+
+  .empty {
+    margin: 0;
+    padding: var(--termru-space-16);
+    color: var(--termru-text-2);
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .import {
+    padding: var(--termru-space-8) var(--termru-space-12);
+  }
+</style>
