@@ -1,0 +1,1 @@
+SSH and SFTP client with saved hosts, keys, a touch terminal and optional sync.

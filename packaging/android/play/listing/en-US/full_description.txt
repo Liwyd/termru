@@ -1,0 +1,38 @@
+Termru is an SSH terminal and SFTP file manager for your phone, built for people who look after servers. Save your hosts once, open a shell in a tap, and move files without leaving the app.
+
+Connect
+- Saved hosts with folders, tags, favorites and recent connections
+- Sign in with a password, an OpenSSH private key (with passphrase) or the server's own prompts, such as one-time codes
+- Host keys are shown and checked; Termru asks before it trusts a new key and warns when a key changes
+- Jump hosts (bastion chains), local and remote port forwards and a SOCKS5 proxy, with live status
+- Environment variables and a startup command for each host
+- Import hosts from an OpenSSH config file
+
+Terminal
+- A real terminal for full-screen programs: editors, tmux, htop
+- Several sessions at once, with a quick switcher
+- A key bar for Ctrl, Alt, Shift, Tab, Esc, the arrows, Home, End, Page Up and Page Down
+- A local shell on your device (Android's own shell)
+- Themes, font size and line height, and a reduced-motion mode
+
+Files
+- Browse remote folders over SFTP, upload and download through Android's file picker
+- Rename, delete and create folders; see progress and cancel a transfer
+- Termru asks before it replaces a remote file or deletes a folder with contents
+
+Keys
+- Generate an Ed25519 key or import an OpenSSH key, copy its public key
+- Private keys, passwords and passphrases are kept in the Android Keystore-backed credential store, never in sync
+
+Optional sync
+- Sync your hosts, folders, identities and preferences between your devices through a Termru sync server that you run yourself. Sync is off until you set it up, and passwords, passphrases and private keys never leave the device
+- Delete the sync account from the app whenever you like
+
+Private by design
+- No ads, no analytics, no tracking, no crash reporting
+- Termru talks only to the servers you choose
+- Free and open source (Apache 2.0): github.com/Liwyd/termru
+
+Good to know
+- Android may pause a session when the app is in the background
+- Folder transfers, resuming an interrupted transfer, SSH agent support and Mosh are not available yet
