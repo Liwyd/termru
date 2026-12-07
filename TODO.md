@@ -1,15 +1,74 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.5.0 published** (2026-12-05,
-[release](https://github.com/Liwyd/termru/releases/tag/v0.5.0),
-[run 47512310961](https://github.com/Liwyd/termru/actions/runs/47512310961)). Version 0.4.1 was published with all five desktop package
-formats. 0.5.0 adds the Android workspace and signed APK, signed in-app
-updates, the new mascot, native clipboard support and transactional docking
-across desktop windows.
+State of the tree: **0.6.1 published** (2026-12-07,
+[release](https://github.com/Liwyd/termru/releases/tag/v0.6.1),
+[run 47758570025](https://github.com/Liwyd/termru/actions/runs/47758570025)).
+It is the first published release of the Android redesign and the Google Play
+edition. `v0.6.0` was tagged but never published: its release build stopped on
+a Maven Central rate limit (HTTP 429) before the GitHub release existed; the
+tag stays in place, and 0.6.1 is its replacement.
 
-Browser and jsdom checks do not prove native installer or window-manager
-behavior. The native Android/Windows/multiwindow walkthroughs below are
-still open for 0.5.0.
+The Android app has still not run on a real device or emulator, and the first
+Google Play Console upload is manual. Both remain open; browser and jsdom
+checks do not prove native installer, keyboard, inset or window-manager
+behavior.
+
+---
+
+## Release checkpoint — 0.6.1
+
+### What it contains
+
+* The Android redesign, sync account deletion, the Google Play edition (same
+  package and version as the GitHub APK, no updater, INTERNET only), the
+  desktop sync device list, the host-sheet fix, and retries for transient
+  Maven Central 429 responses in the Android builds.
+
+### Verification after publication
+
+* Release run 47758570025 passed every job. The first attempt of the ARM64
+  APK job hit Maven Central 429 on all three attempts; rerunning the failed
+  job succeeded. The Play bundle job passed on both attempts. `Upload to
+  Google Play` is skipped, as expected: `PLAY_PUBLISH` and
+  `PLAY_SERVICE_ACCOUNT_JSON` are not configured.
+* `v0.6.1` is published, not a draft or prerelease, and is marked Latest. It
+  has the same 19 assets as 0.5.2. Tag object `60f730a` points at
+  `41911862b914c962743a7111a7144dd9aeb10b8b`, which is also `main`; CI run
+  47758561726 passed all seven jobs.
+* Every downloaded asset matches `SHA256SUMS`. The APK matches
+  `ANDROID-SHA256SUMS`
+  (`7dcd58125b895381e920a7fc3b3483323975236e9404e2976773e178c556824d`)
+  and its v3 signer certificate digest matches
+  `packaging/android/release-certificate.sha256`
+  (`9ae1b504...fb8109`).
+* All six updater packages verify against the embedded public key (minisign
+  `ED` signatures, checked independently with PyNaCl) and every `latest.json`
+  signature equals its detached `.sig`. `latest.json` is 0.6.1 and all its
+  URLs point at the v0.6.1 tag.
+* Play bundle: `Termru_0.6.1_play.aab` matches its `.sha256`
+  (`1346f485...ebdbf`); `jarsigner -verify` reports only the expected
+  self-signed-chain warning and the signer certificate matches the release
+  certificate. bundletool 1.18.3 validates it and
+  `scripts/verify-play-bundle.py` passes. The manifest is
+  `com.liwyd.termru` 0.6.1 (version code 6001), minSdk 24, targetSdk 37,
+  INTERNET plus AndroidX's own not-exported receiver permission, and
+  arm64-v8a + x86_64 native code.
+* `ghcr.io/liwyd/termru-cloud:0.6.1` and `:latest` both exist and point at
+  the same linux/amd64 image digest (`sha256:f531b2062e6d...`).
+
+### Still manual
+
+* Install the APK and the generated bundle on a real Android device (or a
+  16 KB emulator) and run the checklist in `docs/android.md` and the Play
+  setup guide: keyboard, edge-to-edge insets, Back handling, a real SSH
+  session, SFTP and the credential store.
+* Google Play Console: create the app, enroll in Play App Signing (the
+  existing release key or a separate upload key), upload the AAB from the
+  `android-play-bundle` artifact of run 47758570025, complete Data safety and
+  the content rating, and run Internal/Closed testing. Set `PLAY_PUBLISH`
+  and `PLAY_SERVICE_ACCOUNT_JSON` only after that.
+* Dependabot backlog: 25 open PRs, several failing on stale lockfiles; not
+  part of this release.
 
 ---
 
