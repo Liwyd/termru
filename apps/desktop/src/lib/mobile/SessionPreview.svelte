@@ -53,8 +53,9 @@
 <div class="preview" class:quiet aria-hidden="true">
   {#each rows as segments, index (index)}
     <div class="line">
-      {#each segments as segment, at (at)}<span class={segment.tone}>{segment.text}</span
-        >{/each}{#if live && index === rows.length - 1}<span class="cursor"></span>{/if}
+      {#each segments as segment, at (at)}<span class={segment.tone}>
+          {segment.text}
+        </span>{/each}{#if live && index === rows.length - 1}<span class="cursor"></span>{/if}
     </div>
   {:else}
     <div class="line hint">{pane.restored ? 'Tap to reconnect' : 'Waiting for output…'}</div>

@@ -608,8 +608,9 @@
                                 {/each}
                               </span>
                             {:else}
-                              <span class="unbound">{overridden(command.id) ? 'Unbound' : '—'}</span
-                              >
+                              <span class="unbound">
+                                {overridden(command.id) ? 'Unbound' : '—'}
+                              </span>
                             {/if}
                           </td>
                         {/each}
@@ -666,16 +667,16 @@
                       <th scope="row">{entry.title}</th>
                       <td class:other={!mac}>
                         <span class="keys">
-                          {#each acceleratorParts(entry.mac, true) as key, index (index)}<kbd
-                              >{key}</kbd
-                            >{/each}
+                          {#each acceleratorParts(entry.mac, true) as key, index (index)}<kbd>
+                              {key}
+                            </kbd>{/each}
                         </span>
                       </td>
                       <td class:other={mac}>
                         <span class="keys">
-                          {#each acceleratorParts(entry.pc, false) as key, index (index)}<kbd
-                              >{key}</kbd
-                            >{/each}
+                          {#each acceleratorParts(entry.pc, false) as key, index (index)}<kbd>
+                              {key}
+                            </kbd>{/each}
                         </span>
                       </td>
                       <td class="actions"><span class="fixed">Fixed</span></td>

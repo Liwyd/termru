@@ -299,9 +299,9 @@
               <dt>Approval</dt>
               <dd class="aside">
                 <span>Approved on this device</span>
-                <button type="button" class="link" onclick={() => void execApproval.show(host.id)}
-                  >Review</button
-                >
+                <button type="button" class="link" onclick={() => void execApproval.show(host.id)}>
+                  Review
+                </button>
               </dd>
             {/if}
           </dl>

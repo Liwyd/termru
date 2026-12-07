@@ -922,8 +922,10 @@
       class="ghost sx-press"
       onclick={() => {
         dockUi.choosing = null;
-      }}>Cancel</button
+      }}
     >
+      Cancel
+    </button>
     <button type="submit" class="primary sx-press" disabled={!canSubmit}>Move</button>
   {/snippet}
 </SessionDialog>

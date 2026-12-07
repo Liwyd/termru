@@ -375,18 +375,18 @@
                     <span class="key"><Icon name="key" size={15} /></span>
                     <span class="who">
                       <span class="item-name">{entry.name}</span>
-                      <span class="item-sub" title={entry.fingerprint ?? undefined}
-                        >{shortFingerprint(entry.fingerprint)}</span
-                      >
+                      <span class="item-sub" title={entry.fingerprint ?? undefined}>
+                        {shortFingerprint(entry.fingerprint)}
+                      </span>
                     </span>
                     <span class="algo {algorithm.tone} col-algo">{algorithm.text}</span>
-                    <span class="col-hosts"
-                      ><span class="count">{usage.get(entry.id)?.length ?? 0}</span><span
+                    <span class="col-hosts">
+                      <span class="count">{usage.get(entry.id)?.length ?? 0}</span><span
                         class="sr-only"
                       >
-                        {(usage.get(entry.id)?.length ?? 0) === 1 ? 'host uses' : 'hosts use'} it</span
-                      ></span
-                    >
+                        {(usage.get(entry.id)?.length ?? 0) === 1 ? 'host uses' : 'hosts use'} it
+                      </span>
+                    </span>
                   </button>
                 </li>
               {/each}
@@ -407,13 +407,13 @@
         animate={via === 'pointer'}
       >
         <!-- The buttons change their label; this says it aloud too. -->
-        <span class="sr-only" role="status"
-          >{copied === 'fingerprint'
+        <span class="sr-only" role="status">
+          {copied === 'fingerprint'
             ? 'Fingerprint copied'
             : copied === 'public'
               ? 'Public key copied'
-              : ''}</span
-        >
+              : ''}
+        </span>
 
         {#if identity && mode === 'edit'}
           <div class="titles">
@@ -596,10 +596,10 @@
               {#if passphrase.length > 0}
                 <label class="check">
                   <input type="checkbox" bind:checked={remember} />
-                  <span
-                    >Remember the passphrase on this device
-                    <span class="muted">· Otherwise ask on connect</span></span
-                  >
+                  <span>
+                    Remember the passphrase on this device
+                    <span class="muted">· Otherwise ask on connect</span>
+                  </span>
                 </label>
               {/if}
               <p class="insp-note">
@@ -659,9 +659,9 @@
       <button type="button" class="primary" data-autofocus onclick={() => (deleteOpen = false)}>
         Cancel
       </button>
-      <button type="button" class="danger-outline" onclick={() => void confirmDelete()}
-        >Delete identity</button
-      >
+      <button type="button" class="danger-outline" onclick={() => void confirmDelete()}>
+        Delete identity
+      </button>
     {/snippet}
   </SessionDialog>
 </div>

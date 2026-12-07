@@ -176,8 +176,9 @@
   backLabel="Cancel"
 >
   {#snippet actions()}
-    <button type="submit" form="he-form" class="m-textbtn" value="save" disabled={busy}>Save</button
-    >
+    <button type="submit" form="he-form" class="m-textbtn" value="save" disabled={busy}>
+      Save
+    </button>
   {/snippet}
   {#snippet footer()}
     <div class="foot-buttons">
@@ -257,9 +258,9 @@
             aria-checked={form.authType === 'password'}
             onclick={() => chooseAuth('password')}
           >
-            {#if form.authType === 'password'}<MobileIcon name="check" size={20} />{/if}<span
-              >Password</span
-            >
+            {#if form.authType === 'password'}<MobileIcon name="check" size={20} />{/if}<span>
+              Password
+            </span>
           </button>
           <button
             type="button"
@@ -267,14 +268,14 @@
             aria-checked={form.authType === 'private_key'}
             onclick={() => chooseAuth('private_key')}
           >
-            {#if form.authType === 'private_key'}<MobileIcon name="check" size={20} />{/if}<span
-              >Private key</span
-            >
+            {#if form.authType === 'private_key'}<MobileIcon name="check" size={20} />{/if}<span>
+              Private key
+            </span>
           </button>
           {#if form.authType === 'agent'}
-            <button type="button" role="radio" aria-checked="true" disabled
-              >SSH agent (desktop)</button
-            >
+            <button type="button" role="radio" aria-checked="true" disabled>
+              SSH agent (desktop)
+            </button>
           {/if}
         </div>
         {#if form.authType === 'private_key'}
@@ -411,9 +412,9 @@
               {#each form.jumpChain as hop, index (hop)}
                 <div class="m-row compact">
                   <span class="tx">
-                    <span class="t"
-                      >{hosts.hosts.find((entry) => entry.id === hop)?.name ?? 'Missing host'}</span
-                    >
+                    <span class="t">
+                      {hosts.hosts.find((entry) => entry.id === hop)?.name ?? 'Missing host'}
+                    </span>
                   </span>
                   <button
                     type="button"

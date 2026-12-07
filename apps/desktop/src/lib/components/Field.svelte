@@ -40,9 +40,9 @@
 </script>
 
 <div class="field">
-  <label for={id}
-    >{label}{#if optional}<span class="optional">· optional</span>{/if}</label
-  >
+  <label for={id}>
+    {label}{#if optional}<span class="optional">· optional</span>{/if}
+  </label>
   {@render control(attrs)}
   <div class="message" aria-live="polite">
     {#if error}

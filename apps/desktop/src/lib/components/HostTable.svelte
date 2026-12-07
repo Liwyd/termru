@@ -382,11 +382,11 @@
             </span>
             <span class="auth-cell col-auth" role="cell" title={cellAuth(host)}>
               {#if host.auth.type === 'private_key'}<Icon name="key" size={14} />{/if}
-              <span class="auth-text"
-                >{host.auth.type === 'private_key'
+              <span class="auth-text">
+                {host.auth.type === 'private_key'
                   ? cellAuth(host).replace(/^Identity · /, '')
-                  : cellAuth(host)}</span
-              >
+                  : cellAuth(host)}
+              </span>
             </span>
             <span class="session-cell" role="cell">
               {#if session}
@@ -406,10 +406,11 @@
                   pick(host, 'pointer');
                   activate(host);
                 }}
-                >{live.has(host.id) ? 'Open' : 'Connect'}{#if selected}<kbd aria-hidden="true"
-                    >↵</kbd
-                  >{/if}</button
               >
+                {live.has(host.id) ? 'Open' : 'Connect'}{#if selected}<kbd aria-hidden="true">
+                    ↵
+                  </kbd>{/if}
+              </button>
               <button
                 type="button"
                 class="more"

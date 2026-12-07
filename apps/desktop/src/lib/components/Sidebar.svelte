@@ -152,8 +152,10 @@
           aria-current={route.route === 'sessions' && sessions.tabs.length === 0
             ? 'page'
             : undefined}
-          onclick={() => route.go('sessions')}>Live</button
+          onclick={() => route.go('sessions')}
         >
+          Live
+        </button>
         {#if liveCount > 0}<span class="n">{liveCount}</span>{/if}
       </div>
       {#if rail}
@@ -255,8 +257,10 @@
             aria-label="Manage folders"
             aria-current={route.route === 'folders' ? 'page' : undefined}
             title="Manage folders"
-            onclick={() => route.go('folders')}>Folders</button
+            onclick={() => route.go('folders')}
           >
+            Folders
+          </button>
           <button
             type="button"
             class="mini sx-press"

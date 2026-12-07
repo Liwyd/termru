@@ -203,9 +203,9 @@
       {/if}
       <li>
         <button type="button" class="row" onclick={() => void toggleFavorite()}>
-          <span class="lead" class:fav={current.favorite}
-            ><MobileIcon name="star" filled={current.favorite} /></span
-          >
+          <span class="lead" class:fav={current.favorite}>
+            <MobileIcon name="star" filled={current.favorite} />
+          </span>
           <span>{current.favorite ? 'Remove from favorites' : 'Add to favorites'}</span>
         </button>
       </li>

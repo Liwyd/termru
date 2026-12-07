@@ -431,16 +431,20 @@
           onclick={() => {
             query = '';
             void files.open(crumb.path);
-          }}>{crumb.label}</button
+          }}
         >
+          {crumb.label}
+        </button>
       {:else}
         <button
           type="button"
           class="crumb"
           aria-current="page"
           disabled={!online}
-          onclick={() => open({ kind: 'path' }, '~')}>Home</button
+          onclick={() => open({ kind: 'path' }, '~')}
         >
+          Home
+        </button>
       {/each}
     </nav>
 
@@ -455,17 +459,19 @@
         </span>
         <div class="tx" aria-live="polite">
           <strong>{transfer.name}</strong>
-          <span class="meta accent"
-            >{transfer.cancelling ? 'Cancelling…' : phaseLabels[transfer.phase]}</span
-          >
+          <span class="meta accent">
+            {transfer.cancelling ? 'Cancelling…' : phaseLabels[transfer.phase]}
+          </span>
         </div>
         {#if transfer.phase !== 'choosing_destination'}
           <button
             type="button"
             class="cancel"
             disabled={!transfer.id || transfer.cancelling}
-            onclick={() => void cancelTransfer()}>Cancel transfer</button
+            onclick={() => void cancelTransfer()}
           >
+            Cancel transfer
+          </button>
           <progress
             max={transfer.total || 1}
             value={transfer.total ? transfer.done : undefined}
@@ -485,9 +491,9 @@
       <div class="state">
         <p>Reconnect the session to browse remote files.</p>
         {#if pane.dead || pane.status.state === 'failed'}
-          <button type="button" class="text" onclick={() => void connectFlow.reconnect(pane)}
-            >Reconnect</button
-          >
+          <button type="button" class="text" onclick={() => void connectFlow.reconnect(pane)}>
+            Reconnect
+          </button>
         {/if}
       </div>
     {:else if files.status === 'loading'}
@@ -497,9 +503,9 @@
         <p class="err" role="alert">{files.failure.message}</p>
         <div class="pair">
           <button type="button" class="text" onclick={() => void files.refresh()}>Retry</button>
-          <button type="button" class="text" onclick={() => void files.open(files.lastGood)}
-            >Go back</button
-          >
+          <button type="button" class="text" onclick={() => void files.open(files.lastGood)}>
+            Go back
+          </button>
         </div>
       </div>
     {:else}
@@ -588,9 +594,9 @@
   description={sheetShown ? kindLabel(sheetShown) : undefined}
 >
   {#snippet lead()}
-    {#if sheetShown}<span class="tile big" aria-hidden="true"
-        ><MobileIcon name={entryIcon(sheetShown)} /></span
-      >{/if}
+    {#if sheetShown}<span class="tile big" aria-hidden="true">
+        <MobileIcon name={entryIcon(sheetShown)} />
+      </span>{/if}
   {/snippet}
   {#if sheetShown}
     {@const entry = sheetShown}

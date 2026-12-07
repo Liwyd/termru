@@ -121,12 +121,12 @@
               />
               <span class="mobile-label">
                 <strong>{entry.alias}</strong>
-                <small class="mobile-detail"
-                  >{entry.problem ??
+                <small class="mobile-detail">
+                  {entry.problem ??
                     (entry.existing_host_id
                       ? 'Already saved'
-                      : `${entry.user}@${entry.host}:${entry.port}`)}</small
-                >
+                      : `${entry.user}@${entry.host}:${entry.port}`)}
+                </small>
               </span>
             </label>
           </li>

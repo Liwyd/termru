@@ -259,8 +259,10 @@
       class="state"
       title={footer}
       role="status"
-      aria-live={tone === 'failed' || tone === 'closed' ? 'assertive' : 'polite'}>{footer}</span
+      aria-live={tone === 'failed' || tone === 'closed' ? 'assertive' : 'polite'}
     >
+      {footer}
+    </span>
     {#if reconnect.can}
       <button
         type="button"

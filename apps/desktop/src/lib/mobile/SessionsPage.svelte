@@ -115,9 +115,9 @@
                 {/if}
                 <span class="tx">
                   <strong class="nm">{tab.title}</strong>
-                  <span class="st {line.dot}"
-                    ><span class="dot {line.dot}" aria-hidden="true"></span>{line.text}</span
-                  >
+                  <span class="st {line.dot}">
+                    <span class="dot {line.dot}" aria-hidden="true"></span>{line.text}
+                  </span>
                 </span>
                 {#if tab.panes.length > 1}
                   <span class="panes" role="img" aria-label={`${tab.panes.length} panes`}>

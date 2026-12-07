@@ -582,10 +582,9 @@
                       value={option.id}
                       disabled={option.disabled}
                       title={option.reason ?? undefined}
-                      >{option.label}{option.disabled && option.reason
-                        ? ' (unavailable)'
-                        : ''}</option
                     >
+                      {option.label}{option.disabled && option.reason ? ' (unavailable)' : ''}
+                    </option>
                   {/each}
                 </select>
               {/snippet}
@@ -636,9 +635,9 @@
       <button type="button" class="primary" data-autofocus onclick={() => (deleteOpen = false)}>
         Cancel
       </button>
-      <button type="button" class="danger-outline" onclick={() => void confirmDelete()}
-        >Delete folder</button
-      >
+      <button type="button" class="danger-outline" onclick={() => void confirmDelete()}>
+        Delete folder
+      </button>
     {/snippet}
   </SessionDialog>
 </div>
