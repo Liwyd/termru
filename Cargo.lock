@@ -6242,7 +6242,7 @@ dependencies = [
 name = "termru-pty"
 version = "0.6.1"
 dependencies = [
- "nix 0.28.0",
+ "nix 0.31.3",
  "portable-pty",
  "tempfile",
  "thiserror 2.0.21",
