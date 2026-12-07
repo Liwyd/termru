@@ -5,9 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-07
 
 ### Added
+
+* Android: a redesigned app built for phones instead of the desktop layout
+  shrunk down. A bottom navigation bar (Hosts, Sessions, Keys, Settings),
+  bottom sheets for every dialog, edge-to-edge layout, and a Back button that
+  closes the top sheet, then the editor, then the page. Hosts has a welcome
+  screen, search with recent hosts and favorites, filter chips, a Recent row
+  and a long-press action sheet. Sessions shows a card per session with a live
+  preview; the terminal is full screen with two rows of extra keys and a
+  "Connection lost" card. Files, Keys, Settings, Sync and the host editor are
+  rebuilt as Android pages.
+* Sync: delete your account from the app (Settings › Account & Sync on
+  Android, the Sync page on desktop). The server gains `DELETE /v1/account`,
+  which asks for the password again and removes the account, its devices and
+  its synced records in one transaction. Hosts stay on the device.
 
 * Android: a Google Play edition. It has the same package and version as the
   APK on GitHub, no self-update code and only the Internet permission, because
