@@ -106,6 +106,15 @@ async function start(ids: Identity[] = []): Promise<void> {
   await vi.waitFor(() => expect(sessions.layoutLoaded).toBe(true));
 }
 
+/** A fresh install: the library has loaded and holds no hosts. */
+async function startEmpty(): Promise<void> {
+  answers.set('host_list', []);
+  answers.set('identity_list', []);
+  app = mount(MobileApp, { target });
+  await vi.waitFor(() => expect(hosts.loaded).toBe(true));
+  await vi.waitFor(() => expect(sessions.layoutLoaded).toBe(true));
+}
+
 function submit(button: HTMLButtonElement): void {
   button.form?.dispatchEvent(
     new SubmitEvent('submit', {
@@ -543,6 +552,41 @@ describe('the Android workspace', () => {
     )!;
     click(row);
     await vi.waitFor(() => expect(callsOf('session_open')).toHaveLength(1));
+  });
+
+  it('adds the first host from the empty Sessions screen instead of the local shell', async () => {
+    await startEmpty();
+    click(findButton(target.querySelector('.mobile-nav')!, 'Sessions'));
+    expect(target.textContent).toContain('Nothing running yet');
+    // Nothing to connect to: the primary action opens the host editor.
+    expect(findButton(target, 'Add your first host')).toBeTruthy();
+    expect(findButton(target, 'Local shell')).toBeTruthy();
+    click(findButton(target, 'Add your first host'));
+    await vi.waitFor(() => expect(route.route).toBe('host-edit'));
+    expect(route.editHost).toBeNull();
+    expect(target.querySelector('h1')?.textContent).toBe('New host');
+  });
+
+  it('offers Add host in the new-session sheet when no host is saved', async () => {
+    await startEmpty();
+    answers.set('session_open_local', { id: 'android-local', shell: 'sh' });
+    // A local shell gives the Sessions page its New session button back.
+    click(findButton(target.querySelector('.mobile-nav')!, 'Sessions'));
+    click(findButton(target, 'Local shell'));
+    await vi.waitFor(() => expect(sessions.activePane?.sessionId).toBe('android-local'));
+    click(findByLabel(target, 'Back to sessions'));
+    await overlaysSettled();
+    click(findButton(target, 'New session'));
+    await vi.waitFor(() => expect(target.querySelector('[role="dialog"]')).not.toBeNull());
+    const sheet = target.querySelector('[role="dialog"]')!;
+    expect(sheet.textContent).toContain('Local shell');
+    expect(sheet.textContent).toContain('No hosts yet.');
+    click(findButton(sheet, 'Add host'));
+    await vi.waitFor(() => expect(route.route).toBe('host-edit'));
+    // The sheet and the session screen gave their history steps back.
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
+    expect(sessionUi.open).toBe(false);
+    expect(target.querySelector('h1')?.textContent).toBe('New host');
   });
 
   it('writes the symbol keys through the latched modifiers', async () => {

@@ -15,10 +15,13 @@
   let {
     onpick,
     onshell,
+    onaddhost,
     label = 'Hosts',
   }: {
     onpick: (host: Host) => void;
     onshell: () => void;
+    /** Opens the host editor; without it the picker has no way to add one. */
+    onaddhost?: () => void;
     label?: string;
   } = $props();
 
@@ -51,6 +54,15 @@
     bind:value={query}
   />
 {/if}
+{#snippet addHostRow()}
+  <li>
+    <button type="button" class="sheet-row" onclick={onaddhost}>
+      <span class="lead tile"><MobileIcon name="plus" /></span>
+      <span class="grow">Add host</span>
+    </button>
+  </li>
+{/snippet}
+
 <ul class="sheet-rows" aria-label={label}>
   {#if !needle}
     <li>
@@ -77,10 +89,13 @@
   {:else}
     <li>
       <p class="none" role="status">
-        {#if needle}No hosts match “{query.trim()}”.{:else}No hosts yet. Add one on the Hosts page.{/if}
+        {#if needle}No hosts match “{query.trim()}”.{:else}No hosts yet.{/if}
       </p>
     </li>
   {/each}
+  {#if onaddhost}
+    {@render addHostRow()}
+  {/if}
 </ul>
 
 <style>

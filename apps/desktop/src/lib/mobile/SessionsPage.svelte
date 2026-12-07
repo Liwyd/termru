@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { hosts } from '../stores/hosts.svelte';
+  import { route } from '../stores/route.svelte';
   import { sessions, type Tab } from '../stores/sessions.svelte';
   import { hasSession } from '../terminal/session-view';
   import Fab from './Fab.svelte';
@@ -16,6 +18,9 @@
    * panes, and the last lines of the terminal), a menu per card, and the
    * extended "New session" button. A tap opens the session screen. With no
    * sessions it explains itself and offers the two ways to start one.
+   *
+   * A library with no hosts yet has nothing to connect to: the first action
+   * is then the host editor, not a sheet whose only row is the local shell.
    */
   let { onshell }: { onshell: () => void } = $props();
 
@@ -26,6 +31,7 @@
   });
 
   const summary = $derived(summarize(sessions.tabs));
+  const noHosts = $derived(hosts.loaded && !hosts.error && hosts.hosts.length === 0);
   const counts = $derived(
     [
       { dot: 'live', n: summary.live, word: 'live' },
@@ -67,9 +73,15 @@
       <h2>Nothing running yet</h2>
       <p>Connect to a host, or open a shell on this phone. Your sessions will wait here.</p>
       <div class="ctas">
-        <button type="button" class="primary" onclick={() => (sessionUi.creating = true)}>
-          <MobileIcon name="plus" />New session
-        </button>
+        {#if noHosts}
+          <button type="button" class="primary" onclick={() => route.edit(null)}>
+            <MobileIcon name="plus" />Add your first host
+          </button>
+        {:else}
+          <button type="button" class="primary" onclick={() => (sessionUi.creating = true)}>
+            <MobileIcon name="plus" />New session
+          </button>
+        {/if}
         <button type="button" class="secondary" onclick={onshell}>
           <MobileIcon name="prompt" />Local shell
         </button>
