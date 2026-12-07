@@ -24,9 +24,9 @@
       aria-label="Minimize"
       onclick={() => void windowAction('minimize')}
     >
-      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"
-        ><path d="M0 5h10" stroke="currentColor" stroke-width="1" /></svg
-      >
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+        <path d="M0 5h10" stroke="currentColor" stroke-width="1" />
+      </svg>
     </button>
     <button
       type="button"
@@ -34,8 +34,8 @@
       aria-label="Maximize"
       onclick={() => void windowAction('toggleMaximize')}
     >
-      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"
-        ><rect
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+        <rect
           x="0.5"
           y="0.5"
           width="9"
@@ -43,8 +43,8 @@
           fill="none"
           stroke="currentColor"
           stroke-width="1"
-        /></svg
-      >
+        />
+      </svg>
     </button>
     <button
       type="button"
@@ -52,9 +52,9 @@
       aria-label="Close window"
       onclick={() => void windowAction('close')}
     >
-      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"
-        ><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1" /></svg
-      >
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+        <path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1" />
+      </svg>
     </button>
   </div>
 {/if}

@@ -215,8 +215,9 @@
           </span>
           <span class="tx">
             <span class="mail">{sync.status?.settings.email}</span>
-            <span class="srv">Signed in · {serverHost(sync.status?.settings.server_url ?? '')}</span
-            >
+            <span class="srv">
+              Signed in · {serverHost(sync.status?.settings.server_url ?? '')}
+            </span>
           </span>
         </div>
         <div class="state" role="status" aria-live="polite">

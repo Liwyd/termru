@@ -80,8 +80,10 @@
       aria-pressed={modifiers[item.key]}
       onpointerdown={keepTerminalFocus}
       onclick={() => onmodifier(item.key)}
-      disabled={!ready}>{item.text}</button
+      disabled={!ready}
     >
+      {item.text}
+    </button>
   {:else if item.kind === 'char'}
     <button
       type="button"
@@ -89,8 +91,10 @@
       aria-label={item.label}
       onpointerdown={keepTerminalFocus}
       onclick={() => onchar(item.text)}
-      disabled={!ready}>{item.text}</button
+      disabled={!ready}
     >
+      {item.text}
+    </button>
   {:else}
     <button
       type="button"

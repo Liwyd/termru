@@ -202,8 +202,10 @@
             >
               <span class="long" aria-hidden="true">{sort.label}</span><span
                 class="short"
-                aria-hidden="true">{sort.short}</span
+                aria-hidden="true"
               >
+                {sort.short}
+              </span>
             </button>
           {/each}
         </div>

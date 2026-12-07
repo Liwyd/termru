@@ -172,9 +172,9 @@
       </span>
       <span class="tr">
         {#if host.favorite}
-          <span class="fav" role="img" aria-label="Favorite"
-            ><MobileIcon name="star" size={20} filled /></span
-          >
+          <span class="fav" role="img" aria-label="Favorite">
+            <MobileIcon name="star" size={20} filled />
+          </span>
         {/if}
         {#if live.has(host.id)}
           <span class="dot" role="img" aria-label="Connected"></span>
@@ -366,9 +366,9 @@
       {#if rows.length === 0}
         <div class="state">
           <p>No matching hosts.</p>
-          <button type="button" class="text" onclick={() => (chip = ALL_HOSTS)}
-            >Show all hosts</button
-          >
+          <button type="button" class="text" onclick={() => (chip = ALL_HOSTS)}>
+            Show all hosts
+          </button>
         </div>
       {:else}
         {@render groups(sections)}

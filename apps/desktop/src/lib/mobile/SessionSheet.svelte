@@ -168,9 +168,9 @@
           class="sheet-row danger"
           onclick={() => void then(() => sessions.requestClose(tab))}
         >
-          <MobileIcon name="trash" /><span
-            >{tab.panes.length > 1 ? 'Close all panes' : 'Close session'}</span
-          >
+          <MobileIcon name="trash" /><span>
+            {tab.panes.length > 1 ? 'Close all panes' : 'Close session'}
+          </span>
         </button>
       </li>
     </ul>

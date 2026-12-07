@@ -194,8 +194,8 @@
     <div class="mobile-fields">
       <label>Name <input bind:value={name} data-autofocus required maxlength="128" /></label>
       {#if item.type === 'folder'}
-        <label
-          >Parent folder
+        <label>
+          Parent folder
           <select bind:value={parent}>
             <option value="">Top level</option>
             {#each parentOptions(hosts.groups, hosts.hosts, item.record?.id ?? null) as option (option.id)}
@@ -209,9 +209,9 @@
   {#if error}<p role="alert" class="mobile-error">{error}</p>{/if}
   {#snippet actions()}
     <button type="button" disabled={busy} onclick={close}>Cancel</button>
-    <button type="submit" disabled={busy} class:danger-outline={deleting}
-      >{deleting ? 'Remove' : 'Save'}</button
-    >
+    <button type="submit" disabled={busy} class:danger-outline={deleting}>
+      {deleting ? 'Remove' : 'Save'}
+    </button>
   {/snippet}
 </SessionDialog>
 

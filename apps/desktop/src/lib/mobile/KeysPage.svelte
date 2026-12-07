@@ -374,17 +374,18 @@
       <li>
         <button type="button" class="sheet-row" data-autofocus onclick={() => (view = 'generate')}>
           <MobileIcon name="plus" />
-          <span class="grow"
-            >Generate a new key<span class="sub">Ed25519, made on this phone</span></span
-          >
+          <span class="grow">
+            Generate a new key<span class="sub">Ed25519, made on this phone</span>
+          </span>
           <span class="value"><MobileIcon name="chev-r" size={20} /></span>
         </button>
       </li>
       <li>
         <button type="button" class="sheet-row" onclick={() => (view = 'file')}>
           <MobileIcon name="file-down" />
-          <span class="grow">Import from a file<span class="sub">An OpenSSH private key</span></span
-          >
+          <span class="grow">
+            Import from a file<span class="sub">An OpenSSH private key</span>
+          </span>
           <span class="value"><MobileIcon name="chev-r" size={20} /></span>
         </button>
       </li>
@@ -527,9 +528,9 @@
             <MobileIcon name="share" />Share
           </button>
         {/if}
-        <button type="button" class="quiet" disabled={busy} onclick={() => (detaching = true)}
-          >Detach from Android</button
-        >
+        <button type="button" class="quiet" disabled={busy} onclick={() => (detaching = true)}>
+          Detach from Android
+        </button>
       {:else if state?.status === 'none'}
         <button
           type="button"
@@ -651,12 +652,12 @@
   }}
 >
   {#snippet actions()}
-    <button type="button" class="quiet" disabled={busy} onclick={() => (detaching = false)}
-      >Cancel</button
-    >
-    <button type="button" class="danger-outline" disabled={busy} onclick={() => void detach()}
-      >Remove from Android</button
-    >
+    <button type="button" class="quiet" disabled={busy} onclick={() => (detaching = false)}>
+      Cancel
+    </button>
+    <button type="button" class="danger-outline" disabled={busy} onclick={() => void detach()}>
+      Remove from Android
+    </button>
   {/snippet}
 </SessionDialog>
 
@@ -680,11 +681,13 @@
       class="quiet"
       data-autofocus
       disabled={busy}
-      onclick={() => (removing = null)}>Keep key</button
+      onclick={() => (removing = null)}
     >
-    <button type="button" class="danger-outline" disabled={busy} onclick={() => void remove()}
-      >Remove key</button
-    >
+      Keep key
+    </button>
+    <button type="button" class="danger-outline" disabled={busy} onclick={() => void remove()}>
+      Remove key
+    </button>
   {/snippet}
 </SessionDialog>
 

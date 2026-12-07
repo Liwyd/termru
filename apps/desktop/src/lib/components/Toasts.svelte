@@ -114,9 +114,9 @@
       onfocusin={() => notices.hold(notice.id)}
       onfocusout={() => notices.release(notice.id)}
     >
-      <span class="glyph" aria-hidden="true"
-        ><Icon name={ICONS[notice.kind]} size={mobile ? 20 : 16} /></span
-      >
+      <span class="glyph" aria-hidden="true">
+        <Icon name={ICONS[notice.kind]} size={mobile ? 20 : 16} />
+      </span>
       <div class="text">
         <p class="title">{notice.title}</p>
         {#if notice.description}<p class="description">{notice.description}</p>{/if}

@@ -60,9 +60,9 @@
             {/if}
             <span class="grow">
               {tab.title}
-              <span class="sub"
-                ><span class="dot {line.dot}" aria-hidden="true"></span>{line.text}</span
-              >
+              <span class="sub">
+                <span class="dot {line.dot}" aria-hidden="true"></span>{line.text}
+              </span>
             </span>
             {#if current && tab.panes.length === 1}
               <span class="value"><MobileIcon name="check" size={20} /></span>
@@ -83,9 +83,9 @@
                     <span class="dot {paneDot(pane)}" aria-hidden="true"></span>
                     <span class="grow">{paneName(pane, index)}</span>
                     {#if hasSession(pane)}
-                      <span class="value"
-                        >{statusLine(pane, now, sessionUi.ended.get(pane.id)).text}</span
-                      >
+                      <span class="value">
+                        {statusLine(pane, now, sessionUi.ended.get(pane.id)).text}
+                      </span>
                     {/if}
                     {#if here}<span class="value"><MobileIcon name="check" size={20} /></span>{/if}
                   </button>

@@ -92,9 +92,9 @@
       {/if}
       {#if report.already_present.length > 0}
         <p class="note">
-          Already in your library: <span class="mono"
-            >{report.already_present.map(revealed).join(', ')}</span
-          >.
+          Already in your library: <span class="mono">
+            {report.already_present.map(revealed).join(', ')}
+          </span>.
         </p>
       {/if}
       {#if report.skipped.length > 0}
@@ -137,14 +137,18 @@
             type="button"
             class="link"
             disabled={importable.length === 0 || count === importable.length}
-            onclick={() => store.selectAll()}>Select all new</button
+            onclick={() => store.selectAll()}
           >
+            Select all new
+          </button>
           <button
             type="button"
             class="link"
             disabled={count === 0}
-            onclick={() => store.selectNone()}>Select none</button
+            onclick={() => store.selectNone()}
           >
+            Select none
+          </button>
         </span>
       </legend>
       <ul class="rows">
@@ -208,9 +212,9 @@
       Key files are only referenced by their path: Termru never reads or copies them. A host that
       another one jumps through is imported with it.
       {#if also.length > 0}
-        <strong class="also"
-          >Also imports <span class="mono">{also.map(revealed).join(', ')}</span>.</strong
-        >
+        <strong class="also">
+          Also imports <span class="mono">{also.map(revealed).join(', ')}</span>.
+        </strong>
       {/if}
     </p>
 

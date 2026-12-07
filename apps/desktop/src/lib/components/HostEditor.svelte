@@ -582,9 +582,9 @@
                       value={choice.value}
                       bind:group={form.authType}
                     />
-                    <span class="mark" aria-hidden="true"
-                      >{form.authType === choice.value ? '●' : '○'}</span
-                    >
+                    <span class="mark" aria-hidden="true">
+                      {form.authType === choice.value ? '●' : '○'}
+                    </span>
                     {choice.label}
                   </label>
                 {/each}
@@ -662,8 +662,9 @@
                     {#if keyPath}
                       <span class="muted">Key file</span> <code>{keyPath}</code>
                     {:else}
-                      <span class="warn">No key file is bound to this identity on this device.</span
-                      >
+                      <span class="warn">
+                        No key file is bound to this identity on this device.
+                      </span>
                     {/if}
                     {#if keyState?.status === 'ready'}
                       <br /><span class="muted">Fingerprint</span>
@@ -703,9 +704,9 @@
                     </p>
                   {/if}
                 </div>
-                <button type="button" class="link" onclick={manageIdentities}
-                  >Manage identities…</button
-                >
+                <button type="button" class="link" onclick={manageIdentities}>
+                  Manage identities…
+                </button>
               {:else}
                 <p class="blurb">
                   Termru asks your running SSH agent to sign. No key and no password is stored for
@@ -873,11 +874,13 @@
                 </span>
               </button>
               <div class="preview-body" id="preview-body" class:open={previewOpen}>
-                <code class="command"
-                  >{#each previewTokens as token, index (index)}{#if index > 0}{' '}{/if}<span
-                      class="tok">{token}</span
-                    >{/each}</code
-                >
+                <code class="command">
+                  {#each previewTokens as token, index (index)}{#if index > 0}{' '}{/if}<span
+                      class="tok"
+                    >
+                      {token}
+                    </span>{/each}
+                </code>
                 <p class="muted">{authSummary}</p>
                 <p class="muted where">{whereSummary}</p>
               </div>

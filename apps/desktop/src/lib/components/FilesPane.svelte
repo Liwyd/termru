@@ -860,8 +860,9 @@
                   }}
                 />
                 {#if createError}
-                  <span class="field-error" id="{uid}-create-error" role="alert">{createError}</span
-                  >
+                  <span class="field-error" id="{uid}-create-error" role="alert">
+                    {createError}
+                  </span>
                 {/if}
               </div>
             </div>
@@ -915,9 +916,9 @@
                     }}
                   />
                   {#if renameError}
-                    <span class="field-error" id="{uid}-rename-error" role="alert"
-                      >{renameError}</span
-                    >
+                    <span class="field-error" id="{uid}-rename-error" role="alert">
+                      {renameError}
+                    </span>
                   {/if}
                 {:else}
                   <span class="name-text">{entry.name}</span>

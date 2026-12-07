@@ -49,8 +49,9 @@
         <span class="nm">{name}</span>
         <MobileIcon name="chev-d" size={20} />
       </span>
-      <span class="sub" class:mono={ready} class:down={!ready && line.dot === 'down'}>{second}</span
-      >
+      <span class="sub" class:mono={ready} class:down={!ready && line.dot === 'down'}>
+        {second}
+      </span>
     </button>
   {/snippet}
   {#snippet actions()}
