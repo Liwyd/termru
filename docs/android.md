@@ -137,7 +137,8 @@ GitHub release. The `aab` job
 
 1. builds the bundle with the three switches above and checks that no mock code
    and no update command reached the web bundle;
-2. signs it like a JAR (`jarsigner`, SHA256withRSA, SHA-256) with the upload key
+2. signs it like a JAR (`jarsigner`, SHA-256 digests; the signature algorithm
+   follows the key type) with the upload key
    when the four `ANDROID_UPLOAD_*` secrets are set, otherwise with the release
    key (the log says which, and the certificate fingerprint);
 3. verifies it with `jarsigner -verify -strict` (an Android key is

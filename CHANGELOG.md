@@ -5,7 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.0] - 2026-12-07
+## [0.6.1] - 2026-12-07
+
+0.6.0 was tagged but never published: its release build stopped on a Maven
+Central rate limit (HTTP 429) before the GitHub release was created. 0.6.1 is
+the first published release of this set.
 
 ### Added
 
@@ -35,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Android: **Edit** in a host's action sheet opens the host editor again; a
   closing sheet's history step no longer undoes the navigation that follows it.
+* Release builds: the Android APK and Google Play bundle retry a transient
+  Maven Central rate limit instead of failing the release. A real build error
+  is still reported immediately.
 
 ## [0.5.2] - 2026-12-06
 

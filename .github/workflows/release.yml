@@ -60,6 +60,7 @@ jobs:
           python3 scripts/test-action-pins.py
           python3 scripts/test-play-whatsnew.py
           python3 scripts/test-verify-play-bundle.py
+          python3 scripts/test-retry-transient.py
 
       - name: Check that the tag is a semver and matches the manifests
         id: version

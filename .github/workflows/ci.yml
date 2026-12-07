@@ -185,6 +185,7 @@ jobs:
           python3 scripts/test-action-pins.py
           python3 scripts/test-play-whatsnew.py
           python3 scripts/test-verify-play-bundle.py
+          python3 scripts/test-retry-transient.py
 
       - name: Ensure development mocks cannot ship
         run: bash scripts/check-no-mock-in-dist.sh

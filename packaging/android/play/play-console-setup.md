@@ -106,7 +106,9 @@ through Play support, while a leaked app signing key cannot.
      -file upload_certificate.pem
    ```
 
-   The CI signs with `SHA256withRSA`, so the key must be RSA.
+   The workflow signs with the algorithm the key type implies (RSA:
+   `SHA256withRSA`, EC: `SHA256withECDSA`), so an RSA or an EC key works.
+   The example above uses RSA, which is the conservative choice.
 2. In the same Play App Signing step choose to use a different upload key and
    upload `upload_certificate.pem` (Console wording: *Use a different key for
    uploading*). Later you can change it under **App signing → Upload key
@@ -142,7 +144,7 @@ Console, so the very first upload is yours.
    and send the opt-in link.
 
 The version code of a bundle is derived from the version (`major * 1000000 +
-minor * 1000 + patch`, so 0.5.2 is 5002). Play never accepts a code twice, which
+minor * 1000 + patch`, so 0.6.1 is 6001). Play never accepts a code twice, which
 is why CI skips prereleases.
 
 ## 5. Store listing

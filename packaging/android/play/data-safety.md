@@ -3,7 +3,7 @@
 These are the answers for **Play Console → Policy and programs → App content →
 Data safety** for the Google Play edition of Termru (`com.liwyd.termru`), with
 the reasoning, so that anyone can check them against the code and re-answer
-when something changes. They are written for version 0.5.x. The facts come from
+when something changes. They are written for version 0.6.x. The facts come from
 [`docs/privacy-policy.md`](../../../docs/privacy-policy.md), the sync code
 (`apps/desktop/src-tauri/src/sync`, `crates/termru-core/src/sync.rs`) and the
 Play manifest (INTERNET is the only permission).

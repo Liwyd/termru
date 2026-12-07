@@ -94,7 +94,8 @@ jobs:
         working-directory: apps/desktop
         run: |
           set -euo pipefail
-          npm run tauri -- android build --ci --apk --target aarch64
+          ../../scripts/retry-transient.sh \
+            npm run tauri -- android build --ci --apk --target aarch64
           ../../scripts/check-no-mock-in-dist.sh
           unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
           test -s "$unsigned"
@@ -258,7 +259,8 @@ jobs:
         working-directory: apps/desktop
         run: |
           set -euo pipefail
-          npm run tauri -- android build --ci --aab --target aarch64 x86_64 --features play
+          ../../scripts/retry-transient.sh \
+            npm run tauri -- android build --ci --aab --target aarch64 x86_64 --features play
           ../../scripts/check-no-mock-in-dist.sh
           # Google Play updates the app: the web bundle must not carry the updater.
           ../../scripts/check-play-bundle.sh
@@ -266,8 +268,9 @@ jobs:
           test -s "$unsigned"
           cp "$unsigned" "$RUNNER_TEMP/termru-release-unsigned.aab"
 
-      # An app bundle is signed like a JAR (SHA256withRSA, SHA-256 digests),
-      # not with apksigner. Google Play re-signs what users install with the app
+      # An app bundle is signed like a JAR (SHA-256 digests; jarsigner chooses
+      # the signature algorithm from the key type), not with apksigner.
+      # Google Play re-signs what users install with the app
       # signing key; this signature identifies the uploader. The upload key is
       # used when it is configured, otherwise the release key of the APK.
       - name: Sign the bundle
