@@ -107,13 +107,14 @@ alert (GHSA-662x-8wvj-2276) is fixed on main with pageant 0.2.5.
 ### Still manual
 
 * Install the APK and the generated bundle on a real Android device (or a
-  16 KB emulator) and run the checklist in `docs/android.md` and the Play
-  setup guide: keyboard, edge-to-edge insets, Back handling, a real SSH
-  session, SFTP and the credential store. Android has still not run on a
-  device.
-* Google Play Console: follow the 0.6.1 setup and upload the AAB from the
-  `android-play-bundle` artifact of run 48027084687. Set `PLAY_PUBLISH` and
-  `PLAY_SERVICE_ACCOUNT_JSON` only after that.
+  16 KB emulator) and run the checklist in `docs/android.md`: keyboard,
+  edge-to-edge insets, Back handling, a real SSH session, SFTP and the
+  credential store. Android has still not run on a device.
+* Google Play Console: **deferred** (see
+  [Google Play publishing — deferred](#google-play-publishing--deferred)).
+  The AAB from the `android-play-bundle` artifact of run 48027084687 is kept
+  but not uploaded. Do not set `PLAY_PUBLISH` or re-add the secret until a
+  Play developer account exists.
 
 ---
 
