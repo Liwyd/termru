@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2] - 2026-12-08
+
+### Fixed
+
+* Android: adding the first host. With no hosts saved, **New session** offered
+  only the local shell, so the first tap landed in a terminal on the phone
+  with no way to reach the host editor. The picker now has an **Add host**
+  row, and the empty Sessions page makes **Add your first host** its primary
+  action.
+
+### Changed
+
+* Dependencies: Rust (tauri 2.12.7, tokio 1.54.1, uuid 1.29.3, tower-http
+  0.7.1, serde_json 1.0.157 for two security advisories), npm (svelte 5.60,
+  vite 8.4, vitest 5.1, prettier 3.10, svelte-check 4.7, @tauri-apps/cli
+  2.13) and the pinned GitHub Actions (cargo-deny 2.1.5). Dependabot now
+  reads the npm workspace from the root lockfile, and major updates are left
+  to a deliberate, release-tested change.
+
 ## [0.6.1] - 2026-12-07
 
 0.6.0 was tagged but never published: its release build stopped on a Maven
