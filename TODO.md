@@ -1,17 +1,70 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.6.1 published** (2026-12-07,
-[release](https://github.com/Liwyd/termru/releases/tag/v0.6.1),
-[run 47758570025](https://github.com/Liwyd/termru/actions/runs/47758570025)).
-It is the first published release of the Android redesign and the Google Play
-edition. `v0.6.0` was tagged but never published: its release build stopped on
-a Maven Central rate limit (HTTP 429) before the GitHub release existed; the
-tag stays in place, and 0.6.1 is its replacement.
+State of the tree: **0.6.2 published** (2026-12-08,
+[release](https://github.com/Liwyd/termru/releases/tag/v0.6.2),
+[run 48027084687](https://github.com/Liwyd/termru/actions/runs/48027084687)).
+It adds the first-host fix to 0.6.1, the first published release of the
+Android redesign and the Google Play edition. `v0.6.0` was tagged but never
+published: its release build stopped on a Maven Central rate limit (HTTP 429)
+before the GitHub release existed; the tag stays in place, and 0.6.1 is its
+replacement.
 
 The Android app has still not run on a real device or emulator, and the first
 Google Play Console upload is manual. Both remain open; browser and jsdom
 checks do not prove native installer, keyboard, inset or window-manager
 behavior.
+
+---
+
+## Release checkpoint — 0.6.2
+
+### What it contains
+
+* Android: a fresh install can add its first host. **New session** with no
+  hosts saved now offers **Add host**, and the empty Sessions page leads with
+  **Add your first host**, instead of dropping the user into a local shell
+  with no way to the host editor.
+* Dependency work from 2026-12-07/08: serde_json 1.0.157 (clears
+  RUSTSEC-2026-0649 and RUSTSEC-2026-0650), tauri 2.12.7, tokio 1.54.1,
+  uuid 1.29.3, tower-http 0.7.1, svelte 5.60.2, vite 8.4.1, vitest 5.1.2,
+  prettier 3.10.2, @tauri-apps/cli 2.13.0 and cargo-deny-action 2.1.5.
+  Dependabot now reads the npm workspace from the root lockfile, and
+  semver-majors are ignored in all three ecosystems.
+
+### Verification after publication
+
+* Release run 48027084687 passed. Two failures were fixed on the way:
+  the AppImage job copied linuxdeploy's own tool AppImages from
+  `bundle/appimage/tools/` and then chmod'ed a newline-joined list, so the
+  collection now takes only `Termru_*.AppImage` (e7892fc); and the first Play
+  bundle build hit Maven Central 429 on every retry, which a rerun of the
+  failed jobs cleared. `Upload to Google Play` is skipped, as expected:
+  `PLAY_PUBLISH` is not configured.
+* `v0.6.2` is published, not a draft or prerelease, and is marked Latest. It
+  has the same 19 assets as 0.6.1. Tag object `12393d9` points at
+  `e7892fcdb54237c7a028995b74076cc8a83f1491`, which is also `main`; CI run
+  48027083813 passed all seven jobs. The tag was recreated on e7892fc after
+  the AppImage fix, before any release existed; 0.6.2 was never published
+  from the old commit.
+* Spot checks: `latest.json` is 0.6.2, lists all six platforms and points at
+  the v0.6.2 tag. The downloaded ARM64 APK matches `ANDROID-SHA256SUMS`
+  (`1525cab76b313555845d8fa7f610703aaadc442646a0d29bab2e2582c5334f54`).
+  The Play AAB is the `android-play-bundle` artifact of the run
+  (18,142,458 bytes), not attached to the release, as intended.
+* `ghcr.io/liwyd/termru-cloud:0.6.2` and `:latest` both resolve and point at
+  the same digest (`sha256:00d9fb17bc2825c6d63a88c474f5b43d2db421f1215a1ee136e82b41e3e7687c`).
+* Dependabot backlog: 0 open PRs and no `dependabot/*` branches.
+
+### Still manual
+
+* Install the APK and the generated bundle on a real Android device (or a
+  16 KB emulator) and run the checklist in `docs/android.md` and the Play
+  setup guide: keyboard, edge-to-edge insets, Back handling, a real SSH
+  session, SFTP and the credential store. Android has still not run on a
+  device.
+* Google Play Console: follow the 0.6.1 setup and upload the AAB from the
+  `android-play-bundle` artifact of run 48027084687. Set `PLAY_PUBLISH` and
+  `PLAY_SERVICE_ACCOUNT_JSON` only after that.
 
 ---
 
