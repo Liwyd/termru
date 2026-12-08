@@ -16,6 +16,52 @@ behavior.
 
 ---
 
+## Google Play publishing
+
+The service-account secret and the release settings are in GitHub now:
+
+* `PLAY_SERVICE_ACCOUNT_JSON` is an Actions secret (set 2026-12-08); the key
+  is not in the tree, the history or a workflow.
+* `PLAY_PUBLISH=true`, `PLAY_TRACK=internal`, `PLAY_RELEASE_STATUS=draft`.
+  `release.yml` calls `play-upload.yml` after the GitHub release is published,
+  with `require_secret: true`: a stable `v*` tag cannot silently skip Play
+  when the key is missing.
+* The v0.6.2 bundle from run 48027084687 was checked independently:
+  `com.liwyd.termru`, versionCode 6002, targetSdk 37, only `INTERNET` (plus
+  AndroidX's own not-exported receiver permission), 16 KB-aligned native
+  libraries, signed by the release certificate, and zero updater commands.
+  Its SHA-256 matches the artifact's `.sha256`.
+* A manual **Android** run takes a `commit`/tag input now, so the existing
+  v0.6.2 bundle can be rebuilt and uploaded with
+  `gh workflow run android.yml -f commit=v0.6.2 -f play_track=internal`
+  without re-running or mutating the published release.
+
+Blocked on Google Cloud/Play Console (one-time, needs the project owner):
+
+* The Play Developer API is disabled in Cloud project `termru` (project
+  number 45239745154). The key authenticates, but the first Play call returns
+  `PERMISSION_DENIED ... Google Play Android Developer API has not been used
+  in project 45239745154`. Enable it at
+  <https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com?project=termru>.
+* The service account `termru@termru.iam.gserviceaccount.com` must be invited
+  in Play Console → Users and permissions with release permissions for
+  Termru. The API cannot create the app; if `com.liwyd.termru` does not exist
+  in the Console yet, create it and finish the App content declarations
+  first. The first bundle upload may then be a Console action; after that,
+  `PLAY_RELEASE_STATUS=completed` makes every tagged release automatic.
+* The key was pasted into the chat, so create a fresh JSON key after the
+  first successful upload, replace the secret, and delete the old key. Do
+  not put either key in the repository or a workflow log.
+
+Residual dependency alert: Dependabot reports `glib` 0.18.5
+(RUSTSEC-2024-0429 / GHSA-wrw7-89jp-8q8g, medium, unsound `VariantStrIter`).
+It is fixed only in glib 0.20.0, while Tauri 2.12.7 → wry 0.57 →
+webkit2gtk 2.0.2 → gtk 0.18 requires glib `^0.18`; there is no compatible
+upgrade in this stack. Track the Tauri/wry GTK 0.20 migration. The pageant
+alert (GHSA-662x-8wvj-2276) is fixed on main with pageant 0.2.5.
+
+---
+
 ## Release checkpoint — 0.6.2
 
 ### What it contains
