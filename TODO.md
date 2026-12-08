@@ -36,13 +36,20 @@ The service-account secret and the release settings are in GitHub now:
   `gh workflow run android.yml -f commit=v0.6.2 -f play_track=internal`
   without re-running or mutating the published release.
 
-Blocked on Google Cloud/Play Console (one-time, needs the project owner):
+Blocked on Google Cloud/Play Console (one-time, needs the account owner):
 
+* The Play developer account is not registered yet (2026-12-09): Play Console
+  asks for the one-time US$25 signup. Until that is paid and the app is
+  created, there is no app for the API to update. The account, app, App
+  content declarations and first bundle upload are Console actions; the API
+  cannot create an app or its first release.
 * The Play Developer API is disabled in Cloud project `termru` (project
   number 45239745154). The key authenticates, but the first Play call returns
   `PERMISSION_DENIED ... Google Play Android Developer API has not been used
   in project 45239745154`. Enable it at
-  <https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com?project=termru>.
+  <https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com?project=45239745154>.
+  If that project is not accessible, create or link a Cloud project from
+  Play Console → Setup → API access and use a service account from there.
 * The service account `termru@termru.iam.gserviceaccount.com` must be invited
   in Play Console → Users and permissions with release permissions for
   Termru. The API cannot create the app; if `com.liwyd.termru` does not exist
