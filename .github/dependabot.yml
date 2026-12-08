@@ -1,10 +1,17 @@
 version: 2
 updates:
+  # Majors are not taken by the bot: they change APIs and, for the app and
+  # the cloud server, the release pipeline, so they land deliberately with a
+  # real release tested. The bot keeps proposing patches and minors.
   - package-ecosystem: cargo
     directory: "/"
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
 
   # The npm workspace lives in apps/desktop, but the lockfile is the root
   # one; Dependabot has to start at the root or every PR updates only the
@@ -14,9 +21,19 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
 
+  # The workflows pin these by commit SHA; an action major has to be tried
+  # in the release jobs, not merged from a version bump.
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
