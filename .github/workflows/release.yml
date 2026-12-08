@@ -280,8 +280,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist-artifacts
+          # Only the app's AppImage: the bundler also leaves linuxdeploy's own
+          # tool AppImages under bundle/appimage/tools/, and copying those
+          # made the smoke test chmod a newline-joined list of paths.
           find . -path '*/target/release/bundle/*' \
-            \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' \) \
+            \( -name '*.deb' -o -name '*.rpm' -o -name 'Termru_*.AppImage' -o -name '*.exe' \) \
             -exec cp -v {} dist-artifacts/ \;
           ls -l dist-artifacts
           test -n "$(ls -A dist-artifacts)" || { echo "no package was built"; exit 1; }
@@ -314,7 +317,7 @@ jobs:
               rpm -qp --requires "$package"
               ;;
             appimage)
-              appimage="$(ls dist-artifacts/*.AppImage)"
+              appimage="$(ls dist-artifacts/Termru_*.AppImage)"
               chmod +x "$appimage"
               # The AppImage must be self-contained: it extracts without a
               # system installation.
