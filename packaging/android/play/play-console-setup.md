@@ -236,6 +236,30 @@ The release notes ("What's new") come from the `CHANGELOG.md` section of the
 version, keeping the entries that mention Android; with none, Play shows a short
 generic line.
 
+### Common API errors
+
+* `PERMISSION_DENIED ... Google Play Android Developer API has not been used
+  in project NNN ... or it is disabled`: the API is disabled in the Google
+  Cloud project that owns the service-account key. Open the link in the error
+  while signed in to the account that owns that exact project and enable it.
+  This is free. The one-time US$25 Play developer registration is a different
+  thing: it is required to create a Play developer account and an app, and it
+  does not enable any Cloud API.
+* If you cannot open that Cloud project, use **Play Console → Setup → API
+  access** to create or link a project you can access, create a service
+  account there, enable the **Google Play Android Developer API** in that
+  project, invite the service account under **Users and permissions**, and
+  replace the GitHub secret with its JSON key. The key's `project_id` must be
+  the project where the API is enabled.
+* `PERMISSION_DENIED` without the API-disabled message: the service account is
+  not invited to the Play Console app, or the invitation has not propagated
+  yet. Check **Users and permissions**; it can take minutes to hours.
+* `404` for `com.liwyd.termru`: the app does not exist in Play Console yet.
+  Create it there first; the API cannot create an app, and the first bundle
+  upload is a Console action.
+* `APK specifies a version code that has already been used`: that version code
+  is already on a track. Play never accepts a code twice; bump the version.
+
 ## 8. From internal testing to production
 
 1. **Internal testing** (no review of the testers; available within minutes):
