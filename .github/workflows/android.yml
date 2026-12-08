@@ -13,6 +13,13 @@ name: Android
 on:
   workflow_dispatch:
     inputs:
+      commit:
+        description: >-
+          Commit or tag to build (default: the commit of this run). Use a
+          release tag to rebuild exactly what was released.
+        required: false
+        default: ""
+        type: string
       play_track:
         description: >-
           Also upload the Google Play bundle to this track (internal, alpha,
@@ -384,7 +391,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.play_track != '' }}
     uses: ./.github/workflows/play-upload.yml
     with:
-      commit: ${{ github.sha }}
+      commit: ${{ inputs.commit || github.sha }}
       track: ${{ inputs.play_track }}
       status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
       # Someone asked for this upload: no service account is an error.

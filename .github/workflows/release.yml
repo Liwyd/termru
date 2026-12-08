@@ -632,5 +632,8 @@ jobs:
       commit: ${{ needs.verify.outputs.commit }}
       track: ${{ vars.PLAY_TRACK || 'internal' }}
       status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+      # PLAY_PUBLISH=true is a promise that every stable release reaches Play.
+      # A missing or broken key must fail the job, not silently skip the store.
+      require_secret: true
     secrets:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}

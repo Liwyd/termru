@@ -196,7 +196,12 @@ declaration forms to fill.
 
 1. **Create the service account.** In the Google Cloud console create (or pick)
    a project, enable the **Google Play Android Developer API**, create a service
-   account (no Cloud roles are needed) and a JSON key for it.
+   account (no Cloud roles are needed) and a JSON key for it. The API must be
+   enabled in the project that owns the key, not only in the Play Console:
+   without it every call fails with `PERMISSION_DENIED` and a link to
+   `console.developers.google.com/apis/api/androidpublisher.googleapis.com`.
+   Enabling it is a one-time project-owner action; the service account itself
+   does not need Cloud IAM roles.
 2. **Let it release.** In the Play Console open **Users and permissions → Invite
    new users**, enter the service account's e-mail address, and under **App
    permissions** add Termru with the permissions **Release apps to testing
@@ -220,9 +225,12 @@ declaration forms to fill.
      published release yet, Play only accepts `draft`: you then press **Send for
      review / Roll out** in the Console yourself. Switch to `completed` when the
      app is live.
-4. A manual upload of the current commit: run the **Android** workflow with the
-   input `play_track` (for example `internal`). Without the secret that run
-   fails; a release run only warns and skips.
+4. A manual upload of a released version: run the **Android** workflow with
+   `commit` set to the release tag (for example `v0.6.2`) and `play_track` set
+   to `internal`. This rebuilds the same tagged commit and uploads its bundle
+   without touching the GitHub release. Without the secret that run fails, and
+   a release run with `PLAY_PUBLISH=true` fails too instead of silently
+   skipping the store.
 
 The release notes ("What's new") come from the `CHANGELOG.md` section of the
 version, keeping the entries that mention Android; with none, Play shows a short
