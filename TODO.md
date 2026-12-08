@@ -3,62 +3,58 @@
 State of the tree: **0.6.2 published** (2026-12-08,
 [release](https://github.com/Liwyd/termru/releases/tag/v0.6.2),
 [run 48027084687](https://github.com/Liwyd/termru/actions/runs/48027084687)).
-It adds the first-host fix to 0.6.1, the first published release of the
-Android redesign and the Google Play edition. `v0.6.0` was tagged but never
+It adds the first-host fix to 0.6.1 and the first published release of the
+Android redesign. The Google Play upload is deferred; see below. `v0.6.0` was tagged but never
 published: its release build stopped on a Maven Central rate limit (HTTP 429)
 before the GitHub release existed; the tag stays in place, and 0.6.1 is its
 replacement.
 
-The Android app has still not run on a real device or emulator, and the first
-Google Play Console upload is manual. Both remain open; browser and jsdom
-checks do not prove native installer, keyboard, inset or window-manager
-behavior.
+The Android app has still not run on a real device or emulator; browser and
+jsdom checks do not prove native installer, keyboard, inset or
+window-manager behavior. The Google Play upload is deferred (see below).
 
 ---
 
-## Google Play publishing
+## Google Play publishing — deferred
 
-The service-account secret and the release settings are in GitHub now:
+Publishing to Google Play is paused at the project owner's request (2026-12-09)
+because it requires the one-time US$25 Play developer registration. GitHub
+releases remain the distribution channel, including the signed APK.
 
-* `PLAY_SERVICE_ACCOUNT_JSON` is an Actions secret (set 2026-12-08); the key
-  is not in the tree, the history or a workflow.
-* `PLAY_PUBLISH=true`, `PLAY_TRACK=internal`, `PLAY_RELEASE_STATUS=draft`.
-  `release.yml` calls `play-upload.yml` after the GitHub release is published,
-  with `require_secret: true`: a stable `v*` tag cannot silently skip Play
-  when the key is missing.
+Current state of the code, kept ready for when Play is revisited:
+
+* `PLAY_PUBLISH=false`, `PLAY_TRACK=internal`, `PLAY_RELEASE_STATUS=draft`.
+  Releases skip the Play upload, so a missing secret or an unregistered
+  account cannot fail a tag build.
+* The `PLAY_SERVICE_ACCOUNT_JSON` Actions secret was **deleted** on
+  2026-12-09. The pasted key was never in the tree, the history or a
+  workflow log; delete that key in Google Cloud as well and mint a fresh one
+  if Play is picked up again.
+* The Play Developer API is disabled in Cloud project `termru` (project
+  number 45239745154), and no Play developer account exists yet. Both are
+  Console/Cloud actions that cannot be scripted.
 * The v0.6.2 bundle from run 48027084687 was checked independently:
   `com.liwyd.termru`, versionCode 6002, targetSdk 37, only `INTERNET` (plus
   AndroidX's own not-exported receiver permission), 16 KB-aligned native
   libraries, signed by the release certificate, and zero updater commands.
-  Its SHA-256 matches the artifact's `.sha256`.
-* A manual **Android** run takes a `commit`/tag input now, so the existing
-  v0.6.2 bundle can be rebuilt and uploaded with
-  `gh workflow run android.yml -f commit=v0.6.2 -f play_track=internal`
-  without re-running or mutating the published release.
+  Its SHA-256 matches the artifact's `.sha256`. The verified bundle is kept
+  outside the repository until a Play account exists.
 
-Blocked on Google Cloud/Play Console (one-time, needs the account owner):
+To resume later, in order:
 
-* The Play developer account is not registered yet (2026-12-09): Play Console
-  asks for the one-time US$25 signup. Until that is paid and the app is
-  created, there is no app for the API to update. The account, app, App
-  content declarations and first bundle upload are Console actions; the API
-  cannot create an app or its first release.
-* The Play Developer API is disabled in Cloud project `termru` (project
-  number 45239745154). The key authenticates, but the first Play call returns
-  `PERMISSION_DENIED ... Google Play Android Developer API has not been used
-  in project 45239745154`. Enable it at
-  <https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com?project=45239745154>.
-  If that project is not accessible, create or link a Cloud project from
-  Play Console → Setup → API access and use a service account from there.
-* The service account `termru@termru.iam.gserviceaccount.com` must be invited
-  in Play Console → Users and permissions with release permissions for
-  Termru. The API cannot create the app; if `com.liwyd.termru` does not exist
-  in the Console yet, create it and finish the App content declarations
-  first. The first bundle upload may then be a Console action; after that,
-  `PLAY_RELEASE_STATUS=completed` makes every tagged release automatic.
-* The key was pasted into the chat, so create a fresh JSON key after the
-  first successful upload, replace the secret, and delete the old key. Do
-  not put either key in the repository or a workflow log.
+1. Register the Play developer account (one-time US$25), create the app for
+   `com.liwyd.termru`, and finish the App content declarations.
+2. Enable the Play Developer API in the Cloud project, invite the service
+   account in Play Console → Users and permissions with release permissions.
+3. Upload the first bundle in the Console, then re-add the service-account
+   secret and set `PLAY_PUBLISH=true`; after the first successful API upload,
+   `PLAY_RELEASE_STATUS=completed` makes tagged releases automatic.
+4. Rotate the service-account key before storing it as a secret.
+
+A manual **Android** run takes a `commit`/tag input, so the existing v0.6.2
+bundle can be rebuilt with
+`gh workflow run android.yml -f commit=v0.6.2 -f play_track=internal`
+without re-running or mutating the published release.
 
 Residual dependency alert: Dependabot reports `glib` 0.18.5
 (RUSTSEC-2024-0429 / GHSA-wrw7-89jp-8q8g, medium, unsound `VariantStrIter`).
