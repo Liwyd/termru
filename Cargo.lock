@@ -6166,7 +6166,7 @@ dependencies = [
 
 [[package]]
 name = "termru-cloud-server"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "anyhow",
  "argon2",
@@ -6193,7 +6193,7 @@ dependencies = [
 
 [[package]]
 name = "termru-core"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "chrono",
  "serde",
@@ -6205,7 +6205,7 @@ dependencies = [
 
 [[package]]
 name = "termru-desktop"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "android-native-keyring-store",
  "arboard",
@@ -6242,7 +6242,7 @@ dependencies = [
 
 [[package]]
 name = "termru-pty"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "nix 0.28.0",
  "portable-pty",
@@ -6254,7 +6254,7 @@ dependencies = [
 
 [[package]]
 name = "termru-ssh"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6277,7 +6277,7 @@ dependencies = [
 
 [[package]]
 name = "termru-store"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "chrono",
  "rusqlite",

@@ -24,7 +24,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
   <uses-permission android:name="android.permission.INTERNET"/>
   <permission android:name="com.liwyd.termru.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" android:protectionLevel="signature"/>
   <uses-permission android:name="com.liwyd.termru.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>
-  <application android:allowBackup="false" android:usesCleartextTraffic="false">
+  <application android:allowBackup="false" android:usesCleartextTraffic="true">
     <activity android:name="com.liwyd.termru.MainActivity" android:exported="true"/>
   </application>
 </manifest>
@@ -67,6 +67,9 @@ class ManifestTests(unittest.TestCase):
             play.manifest_problems(MANIFEST.replace("<application ", '<application android:debuggable="true" '), WANT)
         )
         self.assertTrue(play.manifest_problems(MANIFEST.replace('allowBackup="false"', 'allowBackup="true"'), WANT))
+        self.assertTrue(
+            play.manifest_problems(MANIFEST.replace('usesCleartextTraffic="true"', 'usesCleartextTraffic="false"'), WANT)
+        )
 
     def test_an_unknown_permission_is_reported(self):
         extra = MANIFEST.replace("</manifest>", '<uses-permission android:name="android.permission.CAMERA"/></manifest>')

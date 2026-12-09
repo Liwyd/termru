@@ -5,9 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.3] - 2026-12-09
+## [0.6.4] - 2026-12-10
+
+0.6.3 was tagged but never published: its Android release job rejected the
+Google Play bundle because the app now permits cleartext traffic. 0.6.4 is the
+first published release of this set.
 
 ### Fixed
+
+* Release: the Google Play bundle check now expects cleartext traffic to be
+  enabled, matching the plain-http sync support. 0.6.3 stopped at that check
+  before the release was published.
 
 * Sync: a self-hosted server on plain `http://` is no longer refused with
   “Use https. Plain http is only allowed for localhost.” The app accepts

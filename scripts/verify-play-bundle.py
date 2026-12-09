@@ -11,6 +11,8 @@ stderr, when something differs from what Termru promises Google Play:
 
 * the package id and the version (the same formula as the APK of the release);
 * a target API level Google Play accepts, and not a debuggable build;
+* cleartext traffic is allowed, because a self-hosted sync server may only
+  offer plain `http://` (the app warns that such a connection is unencrypted);
 * only the INTERNET permission (plus the app's own, not-exported-receiver
   permission that AndroidX adds), no installer permission or query and no
   update file provider: Google Play delivers the updates;
@@ -70,8 +72,8 @@ def manifest_problems(manifest: str, want: dict) -> list[str]:
         problems.append("the bundle is debuggable")
     if attribute("android:allowBackup") != "false":
         problems.append("allowBackup must be false")
-    if attribute("android:usesCleartextTraffic") != "false":
-        problems.append("cleartext traffic must be off in the release")
+    if attribute("android:usesCleartextTraffic") != "true":
+        problems.append("cleartext traffic must be on for plain http sync servers")
 
     permissions = set(re.findall(r'<uses-permission[^>]*?android:name="([^"]+)"', manifest))
     allowed = {"android.permission.INTERNET", f"{want['package']}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
