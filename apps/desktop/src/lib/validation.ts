@@ -247,8 +247,10 @@ export function describeAddress(value: string): string | null {
 
 /**
  * The sync server address, mirrored from `validate_server_url` of the
- * desktop backend: https, or plain http for this machine only (the access
- * token travels with every request). The backend stays the authority.
+ * desktop backend: https or plain http. Plain http is not encrypted, so the
+ * form shows a warning from `serverUrlWarning`; it is not refused, because a
+ * self-hosted server may only offer http on a trusted network. The backend
+ * stays the authority.
  */
 export function serverUrlError(value: string): string | null {
   const text = value.trim().replace(/\/+$/, '');
@@ -259,21 +261,36 @@ export function serverUrlError(value: string): string | null {
   } catch {
     return 'Enter a full address, such as https://sync.example.com.';
   }
-  if (url.protocol === 'https:') return url.hostname ? null : 'The address has no host.';
-  if (url.protocol === 'http:') {
-    return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      ? null
-      : 'Use https. Plain http is only allowed for localhost.';
+  if (url.protocol === 'https:' || url.protocol === 'http:') {
+    return url.hostname ? null : 'The address has no host.';
   }
-  return `Unsupported scheme “${url.protocol.replace(':', '')}”. Use https.`;
+  return `Unsupported scheme “${url.protocol.replace(':', '')}”. Use http:// or https://.`;
 }
 
-/** A plausible email address; the server decides whether the account exists. */
-export function emailError(value: string): string | null {
+/** A non-blocking warning for a sync address that is not encrypted. */
+export function serverUrlWarning(value: string): string | null {
   const text = value.trim();
-  if (text.length === 0) return 'Email is required.';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text))
-    return 'Enter an email address like ops@example.com.';
+  if (text.length === 0) return null;
+  try {
+    return new URL(text).protocol === 'http:'
+      ? 'Plain http is not encrypted. Use it only on a trusted network or behind a TLS proxy.'
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The account identifier: an email address or a username. Mirrors the cloud
+ * server's validation: 1–254 characters, no whitespace or control characters.
+ * The server decides whether the account exists.
+ */
+export function accountNameError(value: string): string | null {
+  const text = value.trim();
+  if (text.length === 0) return 'Email or username is required.';
+  if ([...text].length > 254) return 'Email or username must have at most 254 characters.';
+  if (/[\s\p{Cc}]/u.test(text))
+    return 'Email or username must not contain spaces or control characters.';
   return null;
 }
 

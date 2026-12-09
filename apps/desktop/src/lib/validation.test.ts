@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accountNameError,
   addressError,
   describeAddress,
   descriptionError,
@@ -10,6 +11,8 @@ import {
   parseKeepalive,
   parsePort,
   portError,
+  serverUrlError,
+  serverUrlWarning,
   termError,
   usernameError,
   validateHost,
@@ -142,6 +145,29 @@ describe('backend refusals', () => {
   it('leaves a message about something else unmapped', () => {
     expect(fieldOfBackendError('database is locked')).toBeNull();
     expect(fieldOfBackendError('could not read the host store')).toBeNull();
+  });
+});
+
+describe('the sync server and account fields', () => {
+  it('accepts http and https addresses, and warns only about http', () => {
+    expect(serverUrlError('https://sync.example.com')).toBeNull();
+    expect(serverUrlError('http://192.168.1.10:8787')).toBeNull();
+    expect(serverUrlError('http://sync.example.com/')).toBeNull();
+    expect(serverUrlError('sync.example.com')).toContain('Enter a full address');
+    expect(serverUrlError('ftp://sync.example.com')).toContain('http:// or https://');
+    expect(serverUrlWarning('http://192.168.1.10:8787')).toContain('not encrypted');
+    expect(serverUrlWarning('https://sync.example.com')).toBeNull();
+  });
+
+  it('accepts email addresses and usernames alike', () => {
+    expect(accountNameError('ops@example.com')).toBeNull();
+    expect(accountNameError('ops')).toBeNull();
+    expect(accountNameError('z')).toBeNull();
+    expect(accountNameError('')).toBe('Email or username is required.');
+    expect(accountNameError('   ')).toBe('Email or username is required.');
+    expect(accountNameError('bad name')).toContain('spaces');
+    expect(accountNameError('bad\u0000name')).toContain('spaces');
+    expect(accountNameError('x'.repeat(255))).toContain('254');
   });
 });
 

@@ -173,8 +173,33 @@ describe('signed out', () => {
     expect(target.textContent).toContain('Enter a full address, such as https://sync.example.com.');
     submit(target.querySelector<HTMLButtonElement>('.foot button[type="submit"]')!);
     expect(callsOf('sync_sign_in')).toHaveLength(0);
-    expect(target.textContent).toContain('Email is required.');
+    expect(target.textContent).toContain('Email or username is required.');
     expect(target.textContent).toContain('Password is required.');
+  });
+
+  it('accepts plain http and warns that it is not encrypted', async () => {
+    await start(signedOut());
+    type(field('ms-server'), 'http://192.168.1.10:8787');
+    field('ms-server').dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    expect(field('ms-server').getAttribute('aria-invalid')).toBeNull();
+    expect(target.textContent).toContain('Plain http is not encrypted');
+  });
+
+  it('signs in with a username that has no @', async () => {
+    await start(signedOut());
+    answers.set('sync_sign_in', status());
+    type(field('ms-server'), 'http://192.168.1.10:8787');
+    type(field('ms-email'), 'mira');
+    type(field('ms-password'), 'four');
+    submit(target.querySelector<HTMLButtonElement>('.foot button[type="submit"]')!);
+    await vi.waitFor(() => expect(callsOf('sync_sign_in')).toHaveLength(1));
+    expect(callsOf('sync_sign_in')[0].args).toEqual({
+      serverUrl: 'http://192.168.1.10:8787',
+      email: 'mira',
+      password: 'four',
+      deviceName: 'Pixel 9',
+    });
   });
 
   it('signs in with the typed values and forgets the password', async () => {

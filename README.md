@@ -30,7 +30,7 @@ The desktop app is built with **Tauri 2**, **Rust** and **Svelte 5**; the same
 core runs on **Android**. Everything works offline. There is no Termru account,
 no analytics and no crash reporting.
 
-> **Project status: 0.6.2, pre-1.0.** Linux is the primary and tested target.
+> **Project status: 0.6.3, pre-1.0.** Linux is the primary and tested target.
 > Windows and Android packages are built by CI but still need hands-on platform
 > verification; macOS is not packaged yet. See
 > [Platform support](#platform-support) and [known limitations](docs/limitations.md).
@@ -124,10 +124,10 @@ has and has not been verified.
 
 Download the package for your platform from the
 [latest release](https://github.com/Liwyd/termru/releases/latest), or use the
-commands below. Replace `0.6.2` with the version you want.
+commands below. Replace `0.6.3` with the version you want.
 
 ```bash
-VERSION=0.6.2
+VERSION=0.6.3
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 
 # Debian / Ubuntu
@@ -169,10 +169,12 @@ Linux server (Docker is installed when it is missing):
 curl -fsSL https://github.com/Liwyd/termru/releases/latest/download/termru-cloud-manager.sh -o /tmp/termru-cloud-manager.sh && sudo bash /tmp/termru-cloud-manager.sh
 ```
 
-The installer asks for the host port, whether to use HTTPS, and the email and
-password of the first account. HTTPS is optional and uses a Let's Encrypt
-certificate with certbot and automatic renewal; plain HTTP on a trusted
-network or VPN is the default. Everything lives in `/opt/termru-cloud`.
+The installer asks for the host port, whether to use HTTPS, and the email or
+username and password of the first account. HTTPS is optional and uses a
+Let's Encrypt certificate with certbot and automatic renewal; plain HTTP on a
+trusted network or VPN is the default. The app accepts both `http://` and
+`https://` sync addresses and warns when the connection is not encrypted.
+Everything lives in `/opt/termru-cloud`.
 
 After the first run, manage the deployment with:
 

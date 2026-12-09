@@ -32,7 +32,7 @@ const PULL_LIMIT: i64 = 200;
 pub struct SyncSettings {
     /// The URL of the sync server (empty = the feature is off).
     pub server_url: String,
-    /// The account email.
+    /// The account email or username.
     pub email: String,
     /// The display name of this installation.
     pub device_name: String,
@@ -181,7 +181,7 @@ impl SyncEngine {
         let server_url = crate::sync::client::validate_server_url(server_url)?;
         if email.trim().is_empty() {
             return Err(SyncError::InvalidUrl(
-                "the email address is empty".to_string(),
+                "the email or username is empty".to_string(),
             ));
         }
 
@@ -1144,17 +1144,20 @@ mod tests {
     }
 
     #[test]
-    fn signing_in_refuses_an_insecure_server_url() {
+    fn signing_in_accepts_a_plain_http_server() {
         let transport = Arc::new(FakeTransport::new());
         let (_dir, _store, engine, _tokens) = engine_with(transport);
-        let error = block_on(engine.sign_in(
-            "http://sync.example.com",
-            "user@example.com",
-            "pw",
+        block_on(engine.sign_in(
+            "http://192.168.1.10:8787",
+            "user",
+            "a long passphrase",
             "laptop",
         ))
-        .expect_err("must be refused");
-        assert!(error.to_string().contains("https"));
+        .expect("sign in");
+
+        let settings = engine.settings().expect("settings");
+        assert_eq!(settings.server_url, "http://192.168.1.10:8787");
+        assert_eq!(settings.email, "user");
     }
 
     #[test]

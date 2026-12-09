@@ -12,7 +12,7 @@
   import { sync } from '../stores/sync.svelte';
   import { copyText } from '../terminal/links';
   import type { DeviceView } from '../types';
-  import { emailError, serverUrlError } from '../validation';
+  import { accountNameError, serverUrlError, serverUrlWarning } from '../validation';
   import { SYNC_SERVER_GUIDE_URL } from './links';
   import MField from './MField.svelte';
   import MobileIcon from './MobileIcon.svelte';
@@ -89,7 +89,7 @@
 
   const errors = $derived({
     server: serverUrlError(serverUrl),
-    email: emailError(email),
+    email: accountNameError(email),
     password: password.length === 0 ? 'Password is required.' : null,
   });
 
@@ -397,7 +397,7 @@
         <h2>Sync your library</h2>
         <p>
           Termru has no sync service of its own: you point it at a server you run yourself. The
-          first sign-in with a new email creates the account on that server.
+          first sign-in with a new email or username creates the account on that server.
         </p>
       </div>
     </section>
@@ -449,12 +449,13 @@
         inputmode="url"
         bind:value={serverUrl}
         error={shown('server')}
+        hint={serverUrlWarning(serverUrl)}
         onblur={() => touch('server')}
       />
       <MField
-        label="Email"
+        label="Email or username"
         id="ms-email"
-        type="email"
+        type="text"
         autocomplete="username"
         autocapitalize="off"
         spellcheck={false}
@@ -469,7 +470,7 @@
         autocomplete="current-password"
         bind:value={password}
         error={shown('password')}
-        hint="Used once to sign in. This device keeps a token, not the password."
+        hint="At least 4 characters. Used once to sign in; this device keeps a token, not the password."
         onblur={() => touch('password')}
       />
       <MField

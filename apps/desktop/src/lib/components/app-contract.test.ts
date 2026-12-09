@@ -402,7 +402,7 @@ describe('desktop UI ↔ Tauri contract', () => {
 
     const inputs = target.querySelectorAll('input');
     const url = target.querySelector('input[type="url"]') as HTMLInputElement;
-    const email = target.querySelector('input[type="email"]') as HTMLInputElement;
+    const email = target.querySelector('#sync-email') as HTMLInputElement;
     const password = target.querySelector('input[type="password"]') as HTMLInputElement;
     expect(url).not.toBeNull();
     type(url, 'https://sync.example.com');

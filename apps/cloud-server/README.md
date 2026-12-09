@@ -97,6 +97,10 @@ Authenticated calls use `Authorization: Bearer <access token>`. Tokens are
 opaque random values that are stored hashed; a stolen database does not hand
 out usable credentials.
 
+The `email` field of register and login accepts an email address or a
+username (1–254 characters, no whitespace or control characters). Account
+passwords must be at least 4 characters; the server stores only the hash.
+
 `DELETE /v1/account` takes `{ "password": "…" }` and answers `204`. It
 removes the account, its devices, sessions, tokens and synced records in one
 transaction; see [Deleting an account](../../docs/cloud/deployment.md#deleting-an-account).

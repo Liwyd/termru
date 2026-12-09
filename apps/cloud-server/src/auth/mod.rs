@@ -476,32 +476,32 @@ pub async fn clear_login_failures(client: &Client, key: &str) -> ApiResult<()> {
     Ok(())
 }
 
-/// Normalises an email address for storage and lookup.
-pub fn normalize_email(email: &str) -> String {
-    email.trim().to_lowercase()
+/// Normalises an account identifier (an email address or a username) for
+/// storage and lookup.
+pub fn normalize_account_name(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
-/// Rejects obviously invalid email addresses.
-pub fn validate_email(email: &str) -> ApiResult<()> {
-    let trimmed = email.trim();
-    if trimmed.len() < 3 || trimmed.len() > 254 {
+/// Rejects an account identifier that cannot be stored or looked up.
+///
+/// Any non-empty string of at most 254 characters is accepted, except
+/// whitespace and control characters: accounts may use an email address or a
+/// username, and usernames need not contain `@`.
+pub fn validate_account_name(name: &str) -> ApiResult<()> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
         return Err(ApiError::BadRequest(
-            "the email address has an invalid length".to_string(),
+            "the email or username is required".to_string(),
         ));
     }
-    let Some((local, domain)) = trimmed.split_once('@') else {
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(ApiError::BadRequest(
-            "the email address is not valid".to_string(),
-        ));
-    };
-    if local.is_empty() || domain.is_empty() || !domain.contains('.') {
-        return Err(ApiError::BadRequest(
-            "the email address is not valid".to_string(),
+            "the email or username must not contain whitespace or control characters".to_string(),
         ));
     }
-    if trimmed.chars().any(char::is_whitespace) {
+    if normalize_account_name(trimmed).chars().count() > 254 {
         return Err(ApiError::BadRequest(
-            "the email address must not contain whitespace".to_string(),
+            "the email or username must have at most 254 characters".to_string(),
         ));
     }
     Ok(())

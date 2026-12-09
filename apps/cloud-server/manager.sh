@@ -14,7 +14,7 @@
 set -euo pipefail
 umask 077
 
-readonly MANAGER_VERSION="1.0.0"
+readonly MANAGER_VERSION="1.1.0"
 readonly INSTALL_DIR="/opt/termru-cloud"
 readonly CONFIG_FILE="${INSTALL_DIR}/manager.conf"
 readonly ENV_FILE="${INSTALL_DIR}/.env"
@@ -23,8 +23,9 @@ readonly BACKUP_DIR="${INSTALL_DIR}/backups"
 readonly REPO="Liwyd/termru"
 readonly RELEASE_BASE="https://github.com/${REPO}/releases"
 readonly DEFAULT_HTTP_PORT=8787
-readonly MIN_PASSWORD_LEN=12
+readonly MIN_PASSWORD_LEN=4
 readonly MAX_PASSWORD_LEN=256
+readonly MAX_ACCOUNT_NAME_LEN=254
 
 # Values loaded from manager.conf.
 SSL_MODE="none"
@@ -182,10 +183,16 @@ validate_domain() {
   [[ ${value##*.} =~ [A-Za-z] ]]
 }
 
-validate_email() {
+validate_certbot_email() {
   local value=$1
   [ "${#value}" -le 254 ] || return 1
   [[ $value =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]
+}
+
+validate_account_name() {
+  local value=$1
+  [ "${#value}" -ge 1 ] && [ "${#value}" -le "$MAX_ACCOUNT_NAME_LEN" ] || return 1
+  [[ $value != *[[:space:]]* && $value != *[[:cntrl:]]* ]]
 }
 
 json_escape() {
@@ -950,9 +957,9 @@ create_account() {
   step "Create an account"
   info "The password is sent to the local server and is not stored on disk."
   while true; do
-    prompt_required email "Email address"
-    validate_email "$email" && break
-    warn "that is not a valid email address"
+    prompt_required email "Email or username"
+    validate_account_name "$email" && break
+    warn "use 1-${MAX_ACCOUNT_NAME_LEN} characters without spaces or control characters"
   done
 
   while true; do
@@ -1368,7 +1375,7 @@ choose_ssl_mode() {
         done
         while true; do
           prompt_required EMAIL "Email for Let's Encrypt notices"
-          if validate_email "$EMAIL"; then
+          if validate_certbot_email "$EMAIL"; then
             break
           fi
           warn "that is not a valid email address"

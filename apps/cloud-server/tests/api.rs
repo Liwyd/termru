@@ -172,7 +172,7 @@ async fn an_account_can_be_created_only_once() {
 }
 
 #[tokio::test]
-async fn the_email_address_is_normalised() {
+async fn the_account_name_is_normalised() {
     let server = server!();
     let device = device_id();
     let first = send(
@@ -217,7 +217,61 @@ async fn a_weak_password_is_rejected() {
         None,
         Some(json!({
             "email": "weak@example.com",
-            "password": "short",
+            "password": "abc",
+            "device_id": device_id(),
+            "device_name": "test device",
+        })),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_short_username_and_a_four_character_password_are_accepted() {
+    let server = server!();
+    let registered = send(
+        &server.router,
+        "POST",
+        "/v1/auth/register",
+        None,
+        Some(json!({
+            "email": "Z",
+            "password": "abcd",
+            "device_id": device_id(),
+            "device_name": "test device",
+        })),
+    )
+    .await;
+    assert_eq!(registered.status, StatusCode::OK);
+
+    // The username is looked up case-insensitively, without an `@`.
+    let login = send(
+        &server.router,
+        "POST",
+        "/v1/auth/login",
+        None,
+        Some(json!({
+            "email": "z",
+            "password": "abcd",
+            "device_id": device_id(),
+            "device_name": "other device",
+        })),
+    )
+    .await;
+    assert_eq!(login.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_account_name_with_whitespace_is_rejected() {
+    let server = server!();
+    let response = send(
+        &server.router,
+        "POST",
+        "/v1/auth/register",
+        None,
+        Some(json!({
+            "email": "bad name",
+            "password": PASSWORD,
             "device_id": device_id(),
             "device_name": "test device",
         })),

@@ -180,9 +180,9 @@ pub trait SyncTransport: Send + Sync {
 
 /// Checks that a server URL is usable.
 ///
-/// Plain HTTP is only allowed for the loopback interface: a self-hosted
-/// server on the internet must be reached over TLS, because the access token
-/// travels with every request.
+/// Both https and plain http are accepted. Plain http sends the access token
+/// unencrypted, so the app warns about it; a self-hosted server on a trusted
+/// network may not have TLS.
 pub fn validate_server_url(url: &str) -> Result<String, SyncError> {
     let trimmed = url.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -191,15 +191,7 @@ pub fn validate_server_url(url: &str) -> Result<String, SyncError> {
     let parsed = reqwest::Url::parse(trimmed)
         .map_err(|error| SyncError::InvalidUrl(format!("not a valid URL ({error})")))?;
     match parsed.scheme() {
-        "https" => {}
-        "http" => {
-            let host = parsed.host_str().unwrap_or_default();
-            if !matches!(host, "localhost" | "127.0.0.1" | "::1") {
-                return Err(SyncError::InvalidUrl(
-                    "https is required (plain http is only allowed for localhost)".to_string(),
-                ));
-            }
-        }
+        "https" | "http" => {}
         other => {
             return Err(SyncError::InvalidUrl(format!(
                 "unsupported URL scheme '{other}'"
@@ -481,11 +473,19 @@ mod tests {
     }
 
     #[test]
-    fn plain_http_is_only_allowed_for_the_loopback_interface() {
-        assert!(validate_server_url("http://localhost:8787").is_ok());
-        assert!(validate_server_url("http://127.0.0.1:8787").is_ok());
-        let error = validate_server_url("http://sync.example.com").expect_err("must be refused");
-        assert!(error.to_string().contains("https"));
+    fn plain_http_is_accepted_for_any_host() {
+        assert_eq!(
+            validate_server_url("http://localhost:8787").expect("valid"),
+            "http://localhost:8787"
+        );
+        assert_eq!(
+            validate_server_url("http://192.168.1.10:8787/").expect("valid"),
+            "http://192.168.1.10:8787"
+        );
+        assert_eq!(
+            validate_server_url("http://sync.example.com").expect("valid"),
+            "http://sync.example.com"
+        );
     }
 
     #[test]

@@ -28,15 +28,16 @@ Play manifest (INTERNET is the only permission).
 | Question | Answer | Why |
 |---|---|---|
 | Does your app collect or share any of the required user data types? | **Yes** | Only because of the optional sync (below). Without sync nothing leaves the device except traffic to the SSH servers the user connects to. |
-| Is all of the user data collected by your app encrypted in transit? | **Yes** | The app accepts only `https://` sync servers (plain `http://` only to localhost, see `validate_server_url`), and SSH is encrypted. |
+| Is all of the user data collected by your app encrypted in transit? | **No** | SSH is encrypted, but the optional sync may use a plain `http://` server: the app accepts `http://` and `https://`, warns when the address is not encrypted, and Android release builds permit cleartext (see `validate_server_url` and `usesCleartextTraffic`). |
 | Do you provide a way for users to request that their data is deleted? | **Yes** | In the app: **Settings → Account & Sync → Delete account** (needs the account password). Web page: `https://github.com/Liwyd/termru/blob/main/docs/account-deletion.md`. |
 
 ### Data types
 
 Declare exactly these, and nothing else. For each one: **Collected: yes,
 Shared: no**; processing is **optional** ("users can choose whether this data is
-collected": the sync account is opt-in); data is **encrypted in transit**; it can
-be **deleted on request**.
+collected": the sync account is opt-in); data is encrypted in transit when the
+sync server uses `https://` (plain `http://` is allowed and warned about); it
+can be **deleted on request**.
 
 | Category | Data type | What it is in Termru | Purposes |
 |---|---|---|---|
@@ -78,7 +79,7 @@ developers receive none of it.
 
 | Question | Answer |
 |---|---|
-| Data is encrypted in transit | Yes |
+| Data is encrypted in transit | No (SSH is encrypted; sync is encrypted only when the user enters an `https://` server) |
 | You can request that data is deleted | Yes (the URL above) |
 | Committed to follow the Play Families Policy | No (the audience is 18+) |
 | Independent security review | No (the repository has an internal review, `docs/security/2026-12-review.md`, which is not independent) |

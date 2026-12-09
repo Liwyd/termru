@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.3] - 2026-12-09
+
+### Fixed
+
+* Sync: a self-hosted server on plain `http://` is no longer refused with
+  “Use https. Plain http is only allowed for localhost.” The app accepts
+  `http://` and `https://` addresses for any host and shows a non-blocking
+  warning that a plain HTTP connection is not encrypted. Android release
+  builds now permit cleartext traffic for the same reason.
+* Cloud accounts: the identifier may be an email address or any username
+  without an `@` (1–254 characters, no whitespace or control characters), and
+  passwords may be as short as 4 characters. The manager, the server and the
+  apps all accept the relaxed rules. Existing databases are migrated.
+* The manager no longer applies the strict email rule to account names; that
+  rule remains only for the Let's Encrypt registration address.
+
+### Changed
+
+* The privacy policy and the Play data-safety notes now state that sync is
+  encrypted only when the server uses `https://`, because plain `http://` is
+  allowed.
+
 ## [0.6.2] - 2026-12-08
 
 ### Fixed

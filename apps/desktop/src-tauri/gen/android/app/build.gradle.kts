@@ -33,7 +33,10 @@ android {
     ndkVersion = "29.0.14206865"
     namespace = "com.liwyd.termru"
     defaultConfig {
-        manifestPlaceholders["usesCleartextTraffic"] = "false"
+        // Self-hosted sync servers may only offer plain http on a trusted
+        // network or behind a VPN. The app warns about it in the sync form;
+        // Android must also permit the request in release builds.
+        manifestPlaceholders["usesCleartextTraffic"] = "true"
         applicationId = "com.liwyd.termru"
         minSdk = 24
         targetSdk = 37

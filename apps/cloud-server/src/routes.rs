@@ -249,11 +249,11 @@ async fn register(
     ClientIp(ip): ClientIp,
     JsonBody(request): JsonBody<RegisterRequest>,
 ) -> ApiResult<Json<AuthResponse>> {
-    auth::validate_email(&request.email)?;
+    auth::validate_account_name(&request.email)?;
     auth::password::validate_password(&request.password)?;
     validate_device_name(&request.device_name)?;
 
-    let email = auth::normalize_email(&request.email);
+    let email = auth::normalize_account_name(&request.email);
     let now = state.clock.now();
     let user_id = Uuid::new_v4();
     let client = state.pool.get().await?;
@@ -272,7 +272,7 @@ async fn register(
     if let Err(error) = inserted {
         if error.code() == Some(&SqlState::UNIQUE_VIOLATION) {
             return Err(ApiError::Conflict(
-                "an account with this email address already exists".to_string(),
+                "an account with this email or username already exists".to_string(),
             ));
         }
         return Err(ApiError::Internal(anyhow::Error::new(error)));
@@ -303,10 +303,10 @@ async fn login(
     ClientIp(ip): ClientIp,
     JsonBody(request): JsonBody<Credentials>,
 ) -> ApiResult<Json<AuthResponse>> {
-    auth::validate_email(&request.email)?;
+    auth::validate_account_name(&request.email)?;
     validate_device_name(&request.device_name)?;
 
-    let email = auth::normalize_email(&request.email);
+    let email = auth::normalize_account_name(&request.email);
     let now = state.clock.now();
     let lock_key = format!("login:{email}");
 
@@ -331,7 +331,7 @@ async fn login(
         )
         .await;
         return Err(ApiError::Unauthorized(
-            "invalid email address or password".to_string(),
+            "invalid email or username, or password".to_string(),
         ));
     };
 
@@ -349,7 +349,7 @@ async fn login(
         )
         .await;
         return Err(ApiError::Unauthorized(
-            "invalid email address or password".to_string(),
+            "invalid email or username, or password".to_string(),
         ));
     }
 

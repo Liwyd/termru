@@ -144,22 +144,23 @@ describe('signed out', () => {
 
   it('explains a bad server address on blur, next to the field', async () => {
     await mountPage();
-    type(field('sync-server'), 'http://sync.example.com');
+    type(field('sync-server'), 'sync.example.com');
     field('sync-server').dispatchEvent(new FocusEvent('blur'));
     flushSync();
     expect(field('sync-server').getAttribute('aria-invalid')).toBe('true');
     const message = document.getElementById(
       field('sync-server').getAttribute('aria-describedby') ?? '',
     );
-    expect(message?.textContent).toContain('Use https');
+    expect(message?.textContent).toContain('Enter a full address');
   });
 
-  it('accepts plain http for localhost only', async () => {
+  it('accepts plain http for a self-hosted server and warns that it is not encrypted', async () => {
     await mountPage();
-    type(field('sync-server'), 'http://localhost:8080');
+    type(field('sync-server'), 'http://192.168.1.10:8787');
     field('sync-server').dispatchEvent(new FocusEvent('blur'));
     flushSync();
     expect(field('sync-server').getAttribute('aria-invalid')).toBeNull();
+    expect(text()).toContain('Plain http is not encrypted');
   });
 
   it('sends nothing while the form is invalid, and focuses the first bad field', async () => {
@@ -196,6 +197,24 @@ describe('signed out', () => {
     // The password never lands in a notice.
     expect(JSON.stringify(notices.visible)).not.toContain('correct horse');
     expect(field('sync-password')?.value ?? '').toBe('');
+  });
+
+  it('signs in with a username that has no @', async () => {
+    answers.set('sync_sign_in', status());
+    await mountPage();
+    type(field('sync-server'), 'http://192.168.1.10:8787');
+    type(field('sync-email'), 'ops');
+    type(field('sync-password'), 'four');
+    target
+      .querySelector('form')
+      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(callsOf('sync_sign_in')).toHaveLength(1));
+    expect(callsOf('sync_sign_in')[0].args).toEqual({
+      serverUrl: 'http://192.168.1.10:8787',
+      email: 'ops',
+      password: 'four',
+      deviceName: 'workstation',
+    });
   });
 
   it('shows the server’s refusal under the form and in a notice', async () => {

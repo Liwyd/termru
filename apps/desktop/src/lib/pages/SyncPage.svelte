@@ -14,7 +14,7 @@
   import { notify } from '../notify.svelte';
   import { copyText } from '../terminal/links';
   import { KINDS, MAX_DIFFERENCES, differences, recordName } from '../conflict-diff';
-  import { emailError, serverUrlError } from '../validation';
+  import { accountNameError, serverUrlError, serverUrlWarning } from '../validation';
 
   /**
    * The Sync page. Sync is optional: signed out, the page is the sign-in
@@ -99,7 +99,7 @@
 
   const errors = $derived({
     server: serverUrlError(serverUrl),
-    email: emailError(email),
+    email: accountNameError(email),
     password: password.length === 0 ? 'Password is required.' : null,
   });
 
@@ -417,7 +417,12 @@
             </p>
           {/if}
           <form class="form" onsubmit={signIn} oninput={() => (dirty = true)} novalidate>
-            <Field label="Server address" id="sync-server" error={shown('server')}>
+            <Field
+              label="Server address"
+              id="sync-server"
+              error={shown('server')}
+              hint={serverUrlWarning(serverUrl)}
+            >
               {#snippet control(attrs)}
                 <input
                   {...attrs}
@@ -431,12 +436,13 @@
               {/snippet}
             </Field>
             <div class="pair">
-              <Field label="Email" id="sync-email" error={shown('email')}>
+              <Field label="Email or username" id="sync-email" error={shown('email')}>
                 {#snippet control(attrs)}
                   <input
                     {...attrs}
-                    type="email"
+                    type="text"
                     autocomplete="username"
+                    autocapitalize="off"
                     spellcheck="false"
                     bind:value={email}
                     onblur={() => touch('email')}
@@ -447,7 +453,7 @@
                 label="Password"
                 id="sync-password"
                 error={shown('password')}
-                hint="Used to sign in once. Termru keeps a token in this device’s credential store, not the password."
+                hint="At least 4 characters. Used to sign in once; Termru keeps a token in this device’s credential store, not the password."
               >
                 {#snippet control(attrs)}
                   <input

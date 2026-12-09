@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use crate::error::{ApiError, ApiResult};
 
 /// Minimum accepted password length.
-pub const MIN_PASSWORD_LEN: usize = 12;
+pub const MIN_PASSWORD_LEN: usize = 4;
 
 /// Maximum accepted password length (argon2 is not meant for very long
 /// inputs; the limit also bounds the cost of hashing).
@@ -102,7 +102,8 @@ mod tests {
 
     #[test]
     fn the_password_policy_is_enforced() {
-        assert!(validate_password("short").is_err());
+        assert!(validate_password("abc").is_err());
+        assert!(validate_password("abcd").is_ok());
         assert!(validate_password(&"x".repeat(MAX_PASSWORD_LEN + 1)).is_err());
         assert!(validate_password("               ").is_err());
         assert!(validate_password("longenoughpassword").is_ok());

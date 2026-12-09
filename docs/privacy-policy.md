@@ -92,15 +92,17 @@ private directory. Nothing in it is sent anywhere.
 Sync is **off by default**. It starts only when you enter the address of a
 Termru sync server and sign in or register on it. We do not operate a sync
 service: the server is run by you or by an administrator you trust, with the
-open-source [Termru cloud server](cloud/deployment.md). Termru accepts only
-`https://` server addresses (plain `http://` only for `localhost`), so the
-connection is encrypted in transit.
+open-source [Termru cloud server](cloud/deployment.md). Termru accepts both
+`http://` and `https://` server addresses. A plain `http://` connection is not
+encrypted: anyone who can observe it can read the synced data and the access
+token. Use it only on a trusted network or behind a TLS proxy; the app warns
+when the address is not encrypted.
 
 The server receives:
 
-* your sign-in details: the e-mail address and password of the sync account.
-  The password is sent over the encrypted connection at sign-in or registration
-  and the server stores a password hash, not the password;
+* your sign-in details: the email address or username and password of the sync
+  account. The password is sent to the server at sign-in or registration and the
+  server stores a password hash, not the password;
 * the name you gave this device and a random identifier of this installation;
 * the **synced library**: hosts (name, address, port, user name, sign-in
   method and the identity it refers to, folder, tags, notes, terminal type,
