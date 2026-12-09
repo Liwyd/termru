@@ -1,13 +1,15 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.6.2 published** (2026-12-08,
-[release](https://github.com/Liwyd/termru/releases/tag/v0.6.2),
-[run 48027084687](https://github.com/Liwyd/termru/actions/runs/48027084687)).
-It adds the first-host fix to 0.6.1 and the first published release of the
-Android redesign. The Google Play upload is deferred; see below. `v0.6.0` was tagged but never
-published: its release build stopped on a Maven Central rate limit (HTTP 429)
-before the GitHub release existed; the tag stays in place, and 0.6.1 is its
-replacement.
+State of the tree: **0.6.4 published** (2026-12-10,
+[release](https://github.com/Liwyd/termru/releases/tag/v0.6.4),
+[run 48405891567](https://github.com/Liwyd/termru/actions/runs/48405891567)).
+It makes sync work with a self-hosted server on plain `http://`, accepts
+usernames as account identifiers and 4-character account passwords, and fixes
+the Play bundle check that stopped 0.6.3. `v0.6.3` was tagged but never
+published: its Android job rejected the bundle because cleartext traffic is now
+enabled; the tag stays in place, and 0.6.4 replaced it. `v0.6.0` was tagged but
+never published: its release build stopped on a Maven Central rate limit
+(HTTP 429); 0.6.1 replaced it. The Google Play upload is deferred; see below.
 
 The Android app has still not run on a real device or emulator; browser and
 jsdom checks do not prove native installer, keyboard, inset or
@@ -33,12 +35,14 @@ Current state of the code, kept ready for when Play is revisited:
 * The Play Developer API is disabled in Cloud project `termru` (project
   number 45239745154), and no Play developer account exists yet. Both are
   Console/Cloud actions that cannot be scripted.
-* The v0.6.2 bundle from run 48027084687 was checked independently:
-  `com.liwyd.termru`, versionCode 6002, targetSdk 37, only `INTERNET` (plus
-  AndroidX's own not-exported receiver permission), 16 KB-aligned native
-  libraries, signed by the release certificate, and zero updater commands.
-  Its SHA-256 matches the artifact's `.sha256`. The verified bundle is kept
-  outside the repository until a Play account exists.
+* CI verified the v0.6.4 bundle from run 48405891567: `com.liwyd.termru`,
+  versionCode 6004, targetSdk 37, only `INTERNET` (plus AndroidX's own
+  not-exported receiver permission), 16 KB-aligned native libraries, signed by
+  the release certificate, and zero updater commands. It declares
+  `usesCleartextTraffic="true"` for plain-http sync, so the Data safety answer
+  is now **No** for encryption in transit. The v0.6.2 bundle (versionCode
+  6002) remains the copy kept outside the repository until a Play account
+  exists.
 
 To resume later, in order:
 
@@ -51,9 +55,9 @@ To resume later, in order:
    `PLAY_RELEASE_STATUS=completed` makes tagged releases automatic.
 4. Rotate the service-account key before storing it as a secret.
 
-A manual **Android** run takes a `commit`/tag input, so the existing v0.6.2
+A manual **Android** run takes a `commit`/tag input, so the current v0.6.4
 bundle can be rebuilt with
-`gh workflow run android.yml -f commit=v0.6.2 -f play_track=internal`
+`gh workflow run android.yml -f commit=v0.6.4 -f play_track=internal`
 without re-running or mutating the published release.
 
 Residual dependency alert: Dependabot reports `glib` 0.18.5
@@ -62,6 +66,54 @@ It is fixed only in glib 0.20.0, while Tauri 2.12.7 → wry 0.57 →
 webkit2gtk 2.0.2 → gtk 0.18 requires glib `^0.18`; there is no compatible
 upgrade in this stack. Track the Tauri/wry GTK 0.20 migration. The pageant
 alert (GHSA-662x-8wvj-2276) is fixed on main with pageant 0.2.5.
+
+---
+
+## Release checkpoint — 0.6.4
+
+### What it contains
+
+* Sync accepts a self-hosted server on plain `http://` for any host and shows
+  a non-blocking warning that the connection is unencrypted. Android release
+  builds set `usesCleartextTraffic="true"`, and the Play bundle check now
+  expects it; the Data safety answer is **No** for encryption in transit.
+* Accounts may use an email address or a username (1–254 characters, no
+  whitespace or control characters), and passwords may be 4 characters;
+  migration 0002 relaxes the database constraint. The manager is 1.1.0 and
+  keeps the strict email validator only for the Let's Encrypt address.
+* The changelog, privacy policy, deployment guide and Play notes describe the
+  relaxed rules and the unencrypted option.
+
+### Verification after publication
+
+* Release run 48405891567 passed every job. `Upload to Google Play` is skipped,
+  as expected: `PLAY_PUBLISH` is false. The earlier v0.6.3 run 48358794179
+  stopped at `Verify and collect the signed bundle`, because the Play gate
+  still required cleartext off; 0.6.3 was never published.
+* `v0.6.4` is published, not a draft or prerelease, and is marked Latest. Tag
+  object `af6e160` points at `ad4c4ba86955dc4df47b6082b30189983b31739e`, which
+  was `main` at publication. It has 21 assets, including
+  `termru-cloud-manager.sh` with its checksum and `termru-cloud.env.example`.
+* Spot checks: `latest.json` is 0.6.4, lists all six platforms and points at
+  the v0.6.4 tag. The downloaded ARM64 APK matches `ANDROID-SHA256SUMS`
+  (`dfcb8b33e24b1c6d2e2d6752aa204ad011a6bbbba35ddd6120fddb198ebc67f1`), and
+  the manager script matches `termru-cloud-manager.sh.sha256`
+  (`e458af4ec34da2b4344738054dda7fe7536b7434d0a99bec444154db451b4060`).
+* `ghcr.io/liwyd/termru-cloud:0.6.4` and `:latest` both resolve to the same
+  linux/amd64 digest
+  (`sha256:629ea284ae31fb773909ce7eb28485afd82c3a14aed89883c3f9cffece58ef11`).
+* The Play AAB passed CI and is the `android-play-bundle` artifact of the run,
+  not attached to the release, as intended.
+
+### Still manual
+
+* Install the APK and run the Android checklist in `docs/android.md` on a real
+  device or emulator; Android still has not run on a device.
+* Google Play Console remains deferred (see above). The current Data safety
+  answers say sync is not always encrypted.
+* Try plain `http://` sync from a device on a trusted network and confirm the
+  warning appears; the automated tests cover the client and server rules, not
+  the Android network stack.
 
 ---
 
