@@ -13,14 +13,14 @@ integrity checks (see [Verifying the download](#verifying-the-download)).
 Set the version you want once:
 
 ```bash
-VERSION=0.5.0
+VERSION=0.6.2
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 ```
 
 ## Debian / Ubuntu (`.deb`)
 
 ```bash
-VERSION=0.5.0
+VERSION=0.6.2
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru_${VERSION}_amd64.deb"
 sudo apt install ./Termru_${VERSION}_amd64.deb
 ```
@@ -38,7 +38,7 @@ sudo apt install --root=$HOME/.local ./Termru_${VERSION}_amd64.deb
 ## Fedora / RHEL / openSUSE (`.rpm`)
 
 ```bash
-VERSION=0.5.0
+VERSION=0.6.2
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru-${VERSION}-1.x86_64.rpm"
 sudo dnf install ./Termru-${VERSION}-1.x86_64.rpm
 ```
@@ -48,7 +48,7 @@ sudo dnf install ./Termru-${VERSION}-1.x86_64.rpm
 No installation, no root rights:
 
 ```bash
-VERSION=0.5.0
+VERSION=0.6.2
 curl -fLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/Termru_${VERSION}_amd64.AppImage"
 chmod +x Termru_${VERSION}_amd64.AppImage
 ./Termru_${VERSION}_amd64.AppImage
@@ -155,10 +155,24 @@ more than one device, run the self-hosted server — see
 [the deployment guide](cloud/deployment.md):
 
 ```bash
-curl -fsSLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/compose.yaml"
-curl -fsSLO "https://github.com/Liwyd/termru/releases/download/v${VERSION}/compose.yaml.sha256"
+VERSION=0.6.2
+BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
+
+mkdir -p termru-cloud && cd termru-cloud
+curl -fsSLO "${BASE}/compose.yaml"
+curl -fsSLO "${BASE}/compose.yaml.sha256"
+curl -fsSLO "${BASE}/termru-cloud.env.example"
 sha256sum --check compose.yaml.sha256
-docker compose up -d
+mv termru-cloud.env.example .env
+
+# Use a URL-safe password: base64 may contain "/" and break the database URL.
+PASSWORD="$(openssl rand -hex 32)"
+sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${PASSWORD}|" .env
+sed -i "s|^TERMRU_CLOUD_VERSION=.*|TERMRU_CLOUD_VERSION=${VERSION}|" .env
+chmod 600 .env
+
+docker compose up -d --wait
+curl -fsS http://127.0.0.1:8787/readyz
 ```
 
 ## Android

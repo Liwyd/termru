@@ -509,11 +509,26 @@ jobs:
       # guide downloads the compose file and verifies its checksum before it
       # starts anything.
       - name: Add the deployment files
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
           cp apps/cloud-server/compose.yaml artifacts/compose.yaml
           # Not '.env.example': the upload action skips hidden files.
           cp apps/cloud-server/.env.example artifacts/termru-cloud.env.example
+
+          # The compose file and its env example are copied from the tree, where
+          # their defaults can be older than this release. Render this release's
+          # version into both so a fresh deployment never starts an old server.
+          sed -i "s|^TERMRU_CLOUD_VERSION=.*|TERMRU_CLOUD_VERSION=${VERSION}|" \
+            artifacts/termru-cloud.env.example
+          sed -i -E "s|(TERMRU_CLOUD_VERSION:-)[^}]+|\1${VERSION}|" \
+            artifacts/compose.yaml
+
+          grep -Fq "TERMRU_CLOUD_VERSION=${VERSION}" \
+            artifacts/termru-cloud.env.example
+          grep -Fq "TERMRU_CLOUD_VERSION:-${VERSION}" artifacts/compose.yaml
+
           cd artifacts
           sha256sum compose.yaml > compose.yaml.sha256
           cat compose.yaml.sha256

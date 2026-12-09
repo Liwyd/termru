@@ -8,7 +8,23 @@ hands it to the user's other devices.
 the credential store of the device they belong to. Only the sync payload
 described in `docs/architecture/0005-sync-protocol.md` crosses the wire.
 
-## Running it
+## Deployment
+
+The supported server deployment is the Docker Compose stack in
+[`docs/cloud/deployment.md`](../../docs/cloud/deployment.md). It downloads a
+checksummed `compose.yaml` and a matching env example from the release, creates
+`.env`, and starts the published `ghcr.io/liwyd/termru-cloud` image.
+
+The important details, if you are already familiar with Compose:
+
+* `.env` must sit next to `compose.yaml`; `docker compose up` fails without it.
+* Set `POSTGRES_PASSWORD` with `openssl rand -hex 32`, not base64: the value is
+  inserted into the PostgreSQL URL and `/` would break it.
+* Set `TERMRU_CLOUD_VERSION` to the release you downloaded; an old `0.1.0`
+  value silently starts an old server.
+* The app listens on `127.0.0.1:8787`; put a TLS reverse proxy in front of it.
+
+## Running it from source
 
 ```bash
 export TERMRU_DATABASE_URL=postgres://termru:termru@127.0.0.1:5432/termru

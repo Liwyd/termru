@@ -165,10 +165,24 @@ If you want the same host configuration on several devices, run the included
 server next to PostgreSQL and point Termru at it:
 
 ```bash
-curl -fsSLO "https://github.com/Liwyd/termru/releases/download/v0.6.2/compose.yaml"
-curl -fsSLO "https://github.com/Liwyd/termru/releases/download/v0.6.2/compose.yaml.sha256"
+VERSION=0.6.2
+BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
+
+mkdir -p termru-cloud && cd termru-cloud
+curl -fsSLO "${BASE}/compose.yaml"
+curl -fsSLO "${BASE}/compose.yaml.sha256"
+curl -fsSLO "${BASE}/termru-cloud.env.example"
 sha256sum --check compose.yaml.sha256
-docker compose up -d
+mv termru-cloud.env.example .env
+
+# A hex password is URL-safe; base64 can contain "/" and break the DB URL.
+PASSWORD="$(openssl rand -hex 32)"
+sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${PASSWORD}|" .env
+sed -i "s|^TERMRU_CLOUD_VERSION=.*|TERMRU_CLOUD_VERSION=${VERSION}|" .env
+chmod 600 .env
+
+docker compose up -d --wait
+curl -fsS http://127.0.0.1:8787/readyz
 ```
 
 The [deployment guide](docs/cloud/deployment.md) covers TLS, first-run setup,

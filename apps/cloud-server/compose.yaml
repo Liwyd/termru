@@ -35,7 +35,9 @@ services:
           cpus: "1.0"
 
   app:
-    image: ${TERMRU_CLOUD_IMAGE:-ghcr.io/liwyd/termru-cloud}:${TERMRU_CLOUD_VERSION:-0.1.0}
+    # Pin the version in .env. The release pipeline renders this default to the
+    # version of the release so a fresh deployment never starts an old server.
+    image: ${TERMRU_CLOUD_IMAGE:-ghcr.io/liwyd/termru-cloud}:${TERMRU_CLOUD_VERSION:-0.6.2}
     restart: unless-stopped
     depends_on:
       db:
