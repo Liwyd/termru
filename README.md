@@ -162,32 +162,29 @@ Sync is optional. Termru is fully usable without a server, and the local
 database never waits for the network.
 
 If you want the same host configuration on several devices, run the included
-server next to PostgreSQL and point Termru at it:
+server next to PostgreSQL and point Termru at it. One command installs it on a
+Linux server (Docker is installed when it is missing):
 
 ```bash
-VERSION=0.6.2
-BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
-
-mkdir -p termru-cloud && cd termru-cloud
-curl -fsSLO "${BASE}/compose.yaml"
-curl -fsSLO "${BASE}/compose.yaml.sha256"
-curl -fsSLO "${BASE}/termru-cloud.env.example"
-sha256sum --check compose.yaml.sha256
-mv termru-cloud.env.example .env
-
-# A hex password is URL-safe; base64 can contain "/" and break the DB URL.
-PASSWORD="$(openssl rand -hex 32)"
-sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${PASSWORD}|" .env
-sed -i "s|^TERMRU_CLOUD_VERSION=.*|TERMRU_CLOUD_VERSION=${VERSION}|" .env
-chmod 600 .env
-
-docker compose up -d --wait
-curl -fsS http://127.0.0.1:8787/readyz
+curl -fsSL https://github.com/Liwyd/termru/releases/latest/download/termru-cloud-manager.sh -o /tmp/termru-cloud-manager.sh && sudo bash /tmp/termru-cloud-manager.sh
 ```
 
-The [deployment guide](docs/cloud/deployment.md) covers TLS, first-run setup,
-backups, upgrades and operations. The server is a single-tenant deployment for
-accounts you create — not a hosted service.
+The installer asks for the host port, whether to use HTTPS, and the email and
+password of the first account. HTTPS is optional and uses a Let's Encrypt
+certificate with certbot and automatic renewal; plain HTTP on a trusted
+network or VPN is the default. Everything lives in `/opt/termru-cloud`.
+
+After the first run, manage the deployment with:
+
+```bash
+sudo termru-cloud
+```
+
+The menu covers status, account creation, HTTPS/domain changes, backups,
+restores, updates, logs, database password rotation and uninstall. The
+[deployment guide](docs/cloud/deployment.md) documents the manager and the
+manual Compose installation for advanced setups. The server is a single-tenant
+deployment for accounts you create — not a hosted service.
 
 ## Architecture
 

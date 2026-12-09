@@ -1,12 +1,17 @@
 # Termru cloud server — self-hosted deployment.
 #
-# Copy this file next to a `.env` file (see `.env.example`), then:
+# The supported installation is the interactive manager:
 #
-#   docker compose up -d
+#   curl -fsSL https://github.com/Liwyd/termru/releases/latest/download/termru-cloud-manager.sh -o /tmp/termru-cloud-manager.sh
+#   sudo bash /tmp/termru-cloud-manager.sh
 #
-# The database is not published to the host: only the app is reachable, and
-# only on the loopback interface. Put a reverse proxy with TLS in front of
-# it before you expose it to the internet.
+# This file can also be used by hand next to a `.env` file (see
+# `.env.example`), with `docker compose up -d`.
+#
+# The database is not published to the host. By default the app listens on
+# the loopback interface, so put a reverse proxy with TLS in front of it
+# before you expose it to the internet. TERMRU_BIND_IP and TERMRU_HTTP_PORT
+# select the host interface and port.
 
 services:
   db:
@@ -58,9 +63,10 @@ services:
       TERMRU_MAX_BODY_BYTES: ${TERMRU_MAX_BODY_BYTES:-4194304}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
-      # Bound to the loopback interface: a reverse proxy or a tunnel reaches
-      # the server, the internet does not.
-      - "127.0.0.1:8787:8787"
+      # Defaults to loopback: a reverse proxy or a tunnel reaches the server,
+      # the internet does not. Set TERMRU_BIND_IP=0.0.0.0 only for plain-HTTP
+      # deployments on a trusted network or behind a VPN.
+      - "${TERMRU_BIND_IP:-127.0.0.1}:${TERMRU_HTTP_PORT:-8787}:8787"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/readyz"]
       interval: 30s

@@ -151,29 +151,18 @@ rm -rf ~/.local/share/com.liwyd.termru
 ## The cloud server (optional)
 
 Termru works without a server. If you want your host configuration on
-more than one device, run the self-hosted server — see
-[the deployment guide](cloud/deployment.md):
+more than one device, install the self-hosted server on a Linux machine:
 
 ```bash
-VERSION=0.6.2
-BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
-
-mkdir -p termru-cloud && cd termru-cloud
-curl -fsSLO "${BASE}/compose.yaml"
-curl -fsSLO "${BASE}/compose.yaml.sha256"
-curl -fsSLO "${BASE}/termru-cloud.env.example"
-sha256sum --check compose.yaml.sha256
-mv termru-cloud.env.example .env
-
-# Use a URL-safe password: base64 may contain "/" and break the database URL.
-PASSWORD="$(openssl rand -hex 32)"
-sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${PASSWORD}|" .env
-sed -i "s|^TERMRU_CLOUD_VERSION=.*|TERMRU_CLOUD_VERSION=${VERSION}|" .env
-chmod 600 .env
-
-docker compose up -d --wait
-curl -fsS http://127.0.0.1:8787/readyz
+curl -fsSL https://github.com/Liwyd/termru/releases/latest/download/termru-cloud-manager.sh -o /tmp/termru-cloud-manager.sh && sudo bash /tmp/termru-cloud-manager.sh
 ```
+
+The manager installs Docker when it is missing, asks whether to enable HTTPS
+(certbot with automatic renewal) and creates the first account. It installs
+to `/opt/termru-cloud`; run `sudo termru-cloud` afterwards for accounts,
+backups, updates, logs and uninstall. See
+[the deployment guide](cloud/deployment.md) for the manual Compose method and
+the details.
 
 ## Android
 

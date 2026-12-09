@@ -516,6 +516,9 @@ jobs:
           cp apps/cloud-server/compose.yaml artifacts/compose.yaml
           # Not '.env.example': the upload action skips hidden files.
           cp apps/cloud-server/.env.example artifacts/termru-cloud.env.example
+          cp apps/cloud-server/manager.sh artifacts/termru-cloud-manager.sh
+          chmod +x artifacts/termru-cloud-manager.sh
+          bash -n artifacts/termru-cloud-manager.sh
 
           # The compose file and its env example are copied from the tree, where
           # their defaults can be older than this release. Render this release's
@@ -531,7 +534,8 @@ jobs:
 
           cd artifacts
           sha256sum compose.yaml > compose.yaml.sha256
-          cat compose.yaml.sha256
+          sha256sum termru-cloud-manager.sh > termru-cloud-manager.sh.sha256
+          cat compose.yaml.sha256 termru-cloud-manager.sh.sha256
 
       - name: Require every desktop format
         env:

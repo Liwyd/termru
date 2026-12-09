@@ -10,19 +10,32 @@ described in `docs/architecture/0005-sync-protocol.md` crosses the wire.
 
 ## Deployment
 
-The supported server deployment is the Docker Compose stack in
-[`docs/cloud/deployment.md`](../../docs/cloud/deployment.md). It downloads a
-checksummed `compose.yaml` and a matching env example from the release, creates
-`.env`, and starts the published `ghcr.io/liwyd/termru-cloud` image.
+The supported deployment is the interactive manager in
+[`manager.sh`](manager.sh), documented in
+[`docs/cloud/deployment.md`](../../docs/cloud/deployment.md). One command on a
+Linux server installs Docker if needed, starts the published
+`ghcr.io/liwyd/termru-cloud` image, configures HTTPS optionally and creates
+the first account:
 
-The important details, if you are already familiar with Compose:
+```bash
+curl -fsSL https://github.com/Liwyd/termru/releases/latest/download/termru-cloud-manager.sh -o /tmp/termru-cloud-manager.sh && sudo bash /tmp/termru-cloud-manager.sh
+```
+
+It installs to `/opt/termru-cloud`; run `sudo termru-cloud` afterwards for
+status, accounts, backups, updates, logs and uninstall. The manager verifies
+the downloaded `compose.yaml` against the release checksum before using it.
+
+The same stack can be deployed by hand from the release files. The important
+details, if you are already familiar with Compose:
 
 * `.env` must sit next to `compose.yaml`; `docker compose up` fails without it.
 * Set `POSTGRES_PASSWORD` with `openssl rand -hex 32`, not base64: the value is
   inserted into the PostgreSQL URL and `/` would break it.
 * Set `TERMRU_CLOUD_VERSION` to the release you downloaded; an old `0.1.0`
   value silently starts an old server.
-* The app listens on `127.0.0.1:8787`; put a TLS reverse proxy in front of it.
+* The app listens on `127.0.0.1:8787` by default; `TERMRU_BIND_IP` and
+  `TERMRU_HTTP_PORT` change the host interface and port. Put a TLS reverse
+  proxy in front of the loopback default before exposing it.
 
 ## Running it from source
 
