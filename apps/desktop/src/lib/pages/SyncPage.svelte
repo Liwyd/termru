@@ -600,7 +600,7 @@
     flex-direction: column;
     gap: var(--termru-space-20);
     padding: var(--termru-space-20) var(--termru-space-24);
-    border-radius: var(--termru-radius-lg);
+    border-radius: var(--termru-radius);
     background: var(--termru-side);
   }
 
@@ -704,7 +704,7 @@
     flex-direction: column;
     gap: var(--termru-space-12);
     padding: var(--termru-space-16) var(--termru-space-20);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius);
     background: var(--termru-side);
   }
 
@@ -727,7 +727,7 @@
     flex: none;
     height: 20px;
     padding: 0 var(--termru-space-8);
-    border-radius: 6px;
+    border-radius: var(--termru-radius-xs);
     background: var(--termru-raised);
     color: var(--termru-text-2);
     font-size: var(--termru-text-secondary-size);
@@ -794,7 +794,7 @@
   .this {
     height: 20px;
     padding: 0 var(--termru-space-8);
-    border-radius: 6px;
+    border-radius: var(--termru-radius-xs);
     background: var(--termru-accent-soft);
     color: var(--termru-accent-text);
     font-size: var(--termru-text-secondary-size);

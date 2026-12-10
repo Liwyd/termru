@@ -3,7 +3,7 @@
 
   /**
    * The inspector panel of the management pages (Folders, Identities): the
-   * same 340 px raised panel the Hosts page shows its selected host in. What
+   * same 320 px side panel the Hosts page shows its selected host in. What
    * it holds belongs to one thing (the selected folder, the selected
    * identity, a form for a new one); `contentKey` says which, and when it
    * changes the content is replaced and, for a click, cross-fades in (120 ms).
@@ -40,14 +40,15 @@
 </aside>
 
 <style>
+  /* The inspector is a side panel, not a card: it fills its 320 px column and
+     meets the window edge, separated from the content by one hairline. */
   .insp {
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    margin: 0 var(--termru-space-10) var(--termru-space-10) 0;
-    padding: var(--termru-space-20) var(--termru-space-20) var(--termru-space-16);
-    border-radius: var(--termru-radius-lg);
+    padding: var(--termru-space-16);
+    border-left: var(--termru-border-w) solid var(--termru-line);
     background: var(--termru-side);
     overflow: auto;
   }

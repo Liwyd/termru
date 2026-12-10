@@ -1,6 +1,6 @@
 <script lang="ts">
   import { prefs } from '../stores/prefs.svelte';
-  import { terminalTheme } from '../terminal/theme';
+  import { appearanceFromPrefs } from '../terminal/appearance';
 
   /**
    * A static specimen of the terminal with the preferences applied: the font,
@@ -13,7 +13,7 @@
   const GLYPH_ROW = 1.3;
 
   const terminal = $derived(prefs.prefs.terminal);
-  const colors = $derived(terminalTheme(prefs.isDark));
+  const colors = $derived(appearanceFromPrefs().theme.colors);
   const row = $derived(Math.round(terminal.font_size * GLYPH_ROW * terminal.line_height * 10) / 10);
 </script>
 
@@ -55,11 +55,12 @@
 </figure>
 
 <style>
-  /* A pane, as in a session: the terminal colour, 12 px corners, no edge. */
+  /* A pane, as in a session: the terminal colour, 12 px corners on Android and
+     a trimmed 6 px panel on the desktop, no edge. */
   .preview {
     margin: 0;
-    border-radius: var(--termru-radius-pane);
-    background: var(--termru-terminal);
+    border-radius: var(--termru-radius-preview);
+    background: var(--termru-terminal, var(--termru-raised));
     overflow: hidden;
   }
 
@@ -69,7 +70,7 @@
     font-size: var(--termru-text-meta-size);
     line-height: var(--termru-text-meta-lh);
     color: var(--termru-text-3);
-    background: var(--termru-terminal);
+    background: var(--termru-terminal, var(--termru-raised));
   }
 
   .screen {

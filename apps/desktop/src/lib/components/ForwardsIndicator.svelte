@@ -10,7 +10,7 @@
 
   /**
    * What became of the port forwards of the session in this pane, in the
-   * toolbar: a champagne-soft chip, `2 forwards`, or `1 of 2 forwards failed` /
+   * toolbar: a soft-iris chip, `2 forwards`, or `1 of 2 forwards failed` /
    * `1 forward needs approval` (in the colour of the trouble) when something is
    * wrong. This chip is the one place the forwards of a session are summarised
    * for the session; the Hosts inspector reads the same rows.
@@ -129,7 +129,7 @@
 {/if}
 
 <style>
-  /* The chip: mono 11 on the soft champagne; trouble takes the warn or error
+  /* The chip: mono 11 on the soft iris; trouble takes the warn or error
      tint. It is the one coloured thing in the toolbar, so it is the first
      thing the eye finds when a forward needs attention. */
   .chip {

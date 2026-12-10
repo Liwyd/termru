@@ -90,10 +90,11 @@
   .status {
     display: flex;
     align-items: center;
-    gap: 18px;
+    gap: var(--termru-space-16);
     flex: none;
     height: var(--termru-status-h);
-    padding: 0 var(--termru-space-16);
+    padding: 0 var(--termru-space-12);
+    border-top: 1px solid var(--termru-line);
     background: var(--termru-side);
     font-family: var(--termru-font-mono);
     font-size: var(--termru-text-meta-size);

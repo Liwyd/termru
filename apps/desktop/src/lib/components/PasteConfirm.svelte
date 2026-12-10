@@ -67,7 +67,7 @@
     padding: var(--termru-space-12);
     border: var(--termru-border-w) solid var(--termru-border);
     border-radius: var(--termru-radius-button);
-    background: var(--termru-terminal);
+    background: var(--termru-terminal, var(--termru-base));
     font-family: var(--termru-font-mono);
     font-size: var(--termru-text-secondary-size);
     line-height: var(--termru-text-secondary-lh);

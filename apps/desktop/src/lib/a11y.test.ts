@@ -169,6 +169,7 @@ function storedPrefs(): Preferences {
       cursor_style: 'block',
       copy_on_select: false,
       confirm_multiline_paste: true,
+      theme: 'dracula',
       line_height: 1.3,
     },
     keybindings: {},

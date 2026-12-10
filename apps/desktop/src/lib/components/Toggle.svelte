@@ -37,7 +37,7 @@
 <style>
   .toggle {
     min-width: 56px;
-    min-height: 36px;
+    min-height: var(--termru-control-h);
     padding: 0 var(--termru-space-12);
     font-family: var(--termru-font-mono);
     font-size: var(--termru-text-secondary-size);

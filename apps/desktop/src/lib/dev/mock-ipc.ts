@@ -476,6 +476,7 @@ function defaultPreferences(): Preferences {
       copy_on_select: false,
       line_height: 1.3,
       confirm_multiline_paste: true,
+      theme: 'dracula',
     },
     keybindings: {},
     reduced_motion: 'system',

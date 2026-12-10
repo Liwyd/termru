@@ -135,9 +135,9 @@
     gap: var(--termru-space-4);
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 280px;
+    max-width: 260px;
     height: var(--termru-tab-h);
-    padding: 0 var(--termru-space-6) 0 var(--termru-space-12);
+    padding: 0 var(--termru-space-4) 0 var(--termru-space-10);
     border-radius: var(--termru-radius-input);
     color: var(--termru-text-2);
     /* Pressing and moving grabs the tab; a horizontal swipe still scrolls the strip. */
@@ -267,7 +267,7 @@
     box-shadow: none;
   }
 
-  /* The field of the app is 36 px tall; the name field fits the 32 px tab. */
+  /* The name field fits the 32 px tab (the app's inputs are 32 px tall). */
   .tab input.rename:not([type='checkbox']):not([type='radio']) {
     width: 10rem;
     min-height: 26px;

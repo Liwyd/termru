@@ -162,6 +162,8 @@ export interface TerminalPreferences {
   line_height: number;
   /** Ask before a paste of several lines reaches the shell. */
   confirm_multiline_paste: boolean;
+  /** The terminal palette id (desktop only; Android keeps its shipped pair). */
+  theme: string;
 }
 
 export interface Preferences {

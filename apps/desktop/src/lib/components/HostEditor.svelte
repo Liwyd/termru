@@ -1068,7 +1068,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--termru-space-8);
-    min-height: 30px;
+    min-height: var(--termru-control-h);
     padding: 0 var(--termru-space-12);
     border-radius: var(--termru-radius-sm);
     font-size: var(--termru-text-control-size);
@@ -1241,7 +1241,7 @@
     gap: var(--termru-space-4);
     min-height: 26px;
     padding: 0 var(--termru-space-10);
-    border-radius: 7px;
+    border-radius: var(--termru-radius-xs);
     font-size: var(--termru-text-secondary-size);
     font-weight: 400;
     color: var(--termru-text-2);
@@ -1273,7 +1273,7 @@
     align-items: flex-start;
     gap: var(--termru-space-6);
     padding: var(--termru-space-12) var(--termru-space-16);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius);
     background: var(--termru-warn-soft);
   }
 
@@ -1309,7 +1309,7 @@
     gap: var(--termru-space-16);
     min-width: 0;
     padding: var(--termru-space-16) var(--termru-space-20);
-    border-radius: var(--termru-radius-lg);
+    border-radius: var(--termru-radius);
     background: var(--termru-side);
   }
 

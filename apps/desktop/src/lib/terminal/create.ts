@@ -15,7 +15,7 @@ import { isMac } from '../keybindings';
 import { readClipboardText, writeClipboardText } from '../ipc-backend';
 import { notify } from '../notify.svelte';
 import { registerTerminal, webglCount, type TerminalHandle } from './registry';
-import { terminalTheme } from './theme';
+import type { TerminalThemeDefinition } from './theme';
 
 /** The look of a terminal (from the preferences). */
 export interface TerminalAppearance {
@@ -26,7 +26,7 @@ export interface TerminalAppearance {
   cursorBlink: boolean;
   cursorStyle: 'block' | 'bar' | 'underline';
   copyOnSelect: boolean;
-  dark: boolean;
+  theme: TerminalThemeDefinition;
 }
 
 /** What the terminal needs from the rest of the app. */
@@ -75,7 +75,7 @@ export function createTerminal(
     scrollback: appearance.scrollback,
     cursorBlink: appearance.cursorBlink,
     cursorStyle: appearance.cursorStyle,
-    theme: terminalTheme(appearance.dark),
+    theme: appearance.theme.colors,
     allowProposedApi: true,
   });
   const fit = new FitAddon();
@@ -244,7 +244,7 @@ export function applyAppearance(handle: TerminalHandle, appearance: TerminalAppe
   options.scrollback = appearance.scrollback;
   options.cursorBlink = appearance.cursorBlink;
   options.cursorStyle = appearance.cursorStyle;
-  options.theme = terminalTheme(appearance.dark);
+  options.theme = appearance.theme.colors;
   handle.copyOnSelect = appearance.copyOnSelect;
   return metricsChanged;
 }

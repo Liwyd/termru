@@ -3,9 +3,9 @@
   import Icon from './Icon.svelte';
 
   /**
-   * The head every page has: ONE line, 56 px. The title and its count, the
+   * The head every page has: ONE line, 44 px. The title and its count, the
    * view chips or filters, a spacer, the secondary actions and the page's one
-   * primary action (champagne). No breadcrumb, no description: the title says
+   * primary action (iris). No breadcrumb, no description: the title says
    * where you are, the sidebar says how you got there.
    */
   let {
@@ -50,10 +50,10 @@
   .head {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: var(--termru-space-12);
     flex: none;
     height: var(--termru-header-h);
-    padding: 0 var(--termru-space-24) 0 var(--termru-page-inset-x);
+    padding: 0 var(--termru-page-inset-x);
     min-width: 0;
     /* Pages size their chips and actions against the width of the header. */
     container: head / inline-size;
@@ -61,8 +61,8 @@
 
   .back {
     flex: none;
-    width: 30px;
-    height: 30px;
+    width: var(--termru-control-h);
+    height: var(--termru-control-h);
     min-height: 0;
     padding: 0;
     margin-left: -8px;
@@ -115,8 +115,8 @@
     flex: none;
   }
 
-  /* The header buttons are 30 px, as in the design. */
+  /* The header buttons are 28 px, as in the design. */
   .actions :global(button) {
-    min-height: 30px;
+    min-height: var(--termru-control-h);
   }
 </style>

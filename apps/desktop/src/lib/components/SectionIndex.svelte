@@ -144,7 +144,7 @@
     display: flex;
     align-items: center;
     width: 100%;
-    height: 30px;
+    height: var(--termru-control-h);
     min-height: 0;
     padding: 0 var(--termru-space-10);
     border-radius: var(--termru-radius-sm);

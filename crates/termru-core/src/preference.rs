@@ -55,6 +55,12 @@ pub struct TerminalPreferences {
     /// field loads with the default.
     #[serde(default = "default_confirm_multiline_paste")]
     pub confirm_multiline_paste: bool,
+    /// The terminal palette id (`dracula`, `nord`, …). The frontend owns the
+    /// registry and normalizes an unknown id back to Dracula, so this is a
+    /// plain bounded string. Additive: an older record loads with the
+    /// default, and Android stores it without using it.
+    #[serde(default = "default_terminal_theme")]
+    pub theme: String,
 }
 
 /// Geist Mono ships with the app (IBM Plex Mono too, as a choice).
@@ -78,6 +84,10 @@ fn default_confirm_multiline_paste() -> bool {
     true
 }
 
+fn default_terminal_theme() -> String {
+    "dracula".to_string()
+}
+
 fn default_cursor_style() -> CursorStyle {
     CursorStyle::Block
 }
@@ -93,6 +103,7 @@ impl Default for TerminalPreferences {
             copy_on_select: false,
             line_height: default_line_height(),
             confirm_multiline_paste: default_confirm_multiline_paste(),
+            theme: default_terminal_theme(),
         }
     }
 }
@@ -165,6 +176,14 @@ impl Preferences {
         if self.terminal.font_family.chars().any(char::is_control) {
             return Err(CoreError::validation(
                 "font family must not contain control characters",
+            ));
+        }
+        if self.terminal.theme.is_empty() || self.terminal.theme.chars().count() > 64 {
+            return Err(CoreError::validation("terminal theme id is invalid"));
+        }
+        if self.terminal.theme.chars().any(char::is_control) {
+            return Err(CoreError::validation(
+                "terminal theme id must not contain control characters",
             ));
         }
         if !(1.0..=3.0).contains(&self.terminal.line_height) {
@@ -270,6 +289,7 @@ mod tests {
         assert!(parsed.routine_notices);
         // The paste question is on for a record that never heard of it.
         assert!(parsed.terminal.confirm_multiline_paste);
+        assert_eq!(parsed.terminal.theme, "dracula");
         assert_eq!(parsed.keybindings.len(), 1);
         parsed.validate().unwrap();
     }
@@ -345,6 +365,7 @@ mod tests {
             routine_notices: false,
             terminal: TerminalPreferences {
                 line_height: 1.5,
+                theme: "nord".to_string(),
                 ..TerminalPreferences::default()
             },
             ..Preferences::default()
@@ -355,5 +376,24 @@ mod tests {
         assert!(back.focus_visibility);
         assert!(!back.routine_notices);
         assert_eq!(back.terminal.line_height, 1.5);
+        assert_eq!(back.terminal.theme, "nord");
+    }
+
+    #[test]
+    fn default_terminal_theme_is_dracula_and_invalid_ids_are_rejected() {
+        assert_eq!(default_terminal_theme(), "dracula");
+        assert_eq!(Preferences::default().terminal.theme, "dracula");
+        let theme: TerminalPreferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(theme.theme, "dracula");
+
+        let mut p = Preferences::default();
+        p.terminal.theme.clear();
+        assert!(p.validate().is_err());
+
+        p.terminal.theme = "x".repeat(65);
+        assert!(p.validate().is_err());
+
+        p.terminal.theme = "nord\n".to_string();
+        assert!(p.validate().is_err());
     }
 }

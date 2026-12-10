@@ -479,11 +479,8 @@ macOS has no package: building and running there is its own task (see below).
 - [ ] The jump-host picker is a native select (a library of thousands of
   hosts needs a searchable list); the sidebar is a list of buttons, not a
   roving tree.
-- [ ] Design questions for the maintainer: the light theme's `text-2`
-  (`#52504b` vs the brief's `#5f5d57`) and its darker text colours
-  (`text-3`, `accent-text`, `live-text`, `warn-text`, `err-text`); whether an
-  arriving block should move depending on what caused it (today: the last
-  input).
+- [ ] Whether an arriving block should move depending on what caused it
+  (today: the last input).
 
 ### Accessibility and performance
 - [ ] See `docs/accessibility.md` (Known gaps): no screen reader run, terminal

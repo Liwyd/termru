@@ -469,7 +469,7 @@
 
   .head {
     flex: none;
-    height: 30px;
+    height: var(--termru-control-h);
     padding-right: calc(var(--termru-space-12) + var(--sbw, 0px));
     font-size: var(--termru-text-meta-size);
     line-height: var(--termru-text-meta-lh);

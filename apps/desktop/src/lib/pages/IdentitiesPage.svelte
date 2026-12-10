@@ -707,7 +707,7 @@
   }
 
   .head {
-    height: 30px;
+    height: var(--termru-control-h);
     font-size: var(--termru-text-meta-size);
     line-height: var(--termru-text-meta-lh);
     font-weight: var(--termru-text-meta-weight);
@@ -965,7 +965,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--termru-space-8);
-    min-height: 30px;
+    min-height: var(--termru-control-h);
     padding: 0 var(--termru-space-12);
     border-radius: var(--termru-radius-sm);
     color: var(--termru-text-2);

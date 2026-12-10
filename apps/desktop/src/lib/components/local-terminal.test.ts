@@ -20,7 +20,7 @@ import { route } from '../stores/route.svelte';
 import { sessions, type Pane } from '../stores/sessions.svelte';
 import { terminalUi } from '../stores/terminal-ui.svelte';
 import { notices } from '../notify.svelte';
-import { pruneTerminals } from '../terminal/registry';
+import { pruneTerminals, getTerminal } from '../terminal/registry';
 import {
   inputLine,
   isLocalTab,
@@ -215,9 +215,14 @@ describe('a local tab', () => {
     });
     flushSync();
     expect(tab.title).toBe('Local');
-    expect(document.querySelector('.path')?.textContent).toBe('Local · zsh');
-    expect(document.querySelector('.foot .state')?.textContent).toBe('Running · UTF-8');
-    expect(document.querySelector('.foot .again')).toBeNull();
+    // A single pane has no header or footer: the tab carries the name and the
+    // state, and the grid is a floating diagnostic over the terminal.
+    expect(document.querySelector('.pane header')).toBeNull();
+    expect(document.querySelector('.pane footer')).toBeNull();
+    expect(document.querySelector('.pane .banner')).toBeNull();
+    getTerminal(pane.id)?.term.resize(100, 30);
+    flushSync();
+    expect(document.querySelector('.pane .diagnostic')?.textContent).toContain('Running');
     // The tab strip is quiet while it runs, like a connected tab.
     expect(document.querySelector('.tab .state.quiet')?.textContent).toBe('Running');
   });
@@ -233,12 +238,14 @@ describe('a local tab', () => {
     send({ kind: 'exit', code: 3 });
     send({ kind: 'status', status: { state: 'closed', reason: 'code 3' } });
     flushSync();
-    expect(document.querySelector('.foot .state')?.textContent).toBe('Exited (code 3) · input off');
+    expect(document.querySelector('.pane .banner .state')?.textContent).toBe(
+      'Exited (code 3) · input off',
+    );
     expect(statusLabel(pane)).toBe('Exited');
     expect(document.querySelector('.tab .state')?.textContent).toBe('Exited');
 
-    // The one button of the footer is Restart, not Reconnect.
-    const again = document.querySelector<HTMLButtonElement>('.foot .again');
+    // The one button of the banner is Restart, not Reconnect.
+    const again = document.querySelector<HTMLButtonElement>('.pane .banner .again');
     expect(again?.textContent?.trim()).toBe('Restart');
     expect(again?.title).toBe('Start a new shell in this pane');
     answers.set('session_open_local', { id: 'l2', shell: 'zsh' });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { prefs } from '../stores/prefs.svelte';
   import { terminalUi } from '../stores/terminal-ui.svelte';
+  import { appearanceFromPrefs } from '../terminal/appearance';
   import { getTerminal } from '../terminal/registry';
   import { searchDecorations } from '../terminal/theme';
   import SessionIcon from './SessionIcon.svelte';
@@ -25,7 +25,7 @@
     return {
       caseSensitive,
       incremental: false,
-      decorations: searchDecorations(prefs.isDark),
+      decorations: searchDecorations(appearanceFromPrefs().theme.dark),
     };
   }
 
@@ -140,7 +140,7 @@
 </div>
 
 <style>
-  /* The bar is a raised floating panel like a menu: 12 px, the one soft
+  /* The bar is a raised floating panel like a menu: 8 px, the one soft
      shadow, a 1 px edge. */
   .find {
     position: absolute;
@@ -153,7 +153,7 @@
     max-width: calc(100% - 2 * var(--termru-space-12));
     padding: var(--termru-space-4);
     border: var(--termru-border-w) solid var(--termru-border);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius-lg);
     background: var(--termru-raised);
     box-shadow: var(--termru-shadow-float);
   }

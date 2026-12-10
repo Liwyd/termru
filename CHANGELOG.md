@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-10
+
+### Added
+
+* Desktop: **Terminal theme**, a palette picker in Preferences with eleven
+  themes: Dracula (the default), One Dark, Nord, Gruvbox Dark, Tokyo Night,
+  Catppuccin Mocha, Rosé Pine, Kanagawa, Solarized Dark, Alucard and Solarized
+  Light. The choice is stored as `terminal.theme` and applies to every
+  terminal. Each palette passes one deterministic legibility pass: ANSI text
+  holds at least 4.5:1 on its background, the cursor at least 3:1, and the
+  selection stands off the background, so no palette can make output
+  unreadable. Android keeps the terminal colours it shipped with and still
+  follows the interface theme. See
+  [ADR 0022](docs/architecture/0022-nocturne-and-iris.md).
+
+### Changed
+
+* Desktop: the interface is redesigned as **Nocturne & Iris**. An iris-violet
+  accent replaces champagne, surfaces are layered neutral greys (and a warm
+  paper light set), controls are 28 px, rows 44 px, the inspector 320 px, and
+  the radius ladder runs from 2 px tags through 4 px controls and 6 px panels
+  to 8 px overlays. Primary buttons are one flat fill, chrome is
+  lower-contrast, and docked panes carry no shadow. Every page, inspector,
+  dialog, menu and editor uses the same tokens. Android is unchanged and keeps
+  the Obsidian tokens, geometry and dialogs.
+
+* Desktop sessions: a pane alone in its tab no longer draws its own header and
+  footer. The active tab carries the session title, the terminal is edge to
+  edge, and the state and grid are a floating diagnostic that appears on
+  hover, focus or a resize. Split panes keep a 28 px header and 1 px dividers.
+  A session that is not ready shows one 28 px banner above the output with the
+  reason and **Reconnect**; it never covers or dims the last output.
+
 ## [0.6.4] - 2026-12-10
 
 0.6.3 was tagged but never published: its Android release job rejected the

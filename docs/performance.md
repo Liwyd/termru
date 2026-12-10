@@ -70,7 +70,7 @@ holds a constant number of rows.
 
 ### Scrolling 10,000 rows (a real browser)
 
-The rows are 52 px (the Obsidian redesign; 70 px when the measurements below were taken), windowed with 6 rows of overscan. The rendered
+The rows are 44 px (the Nocturne & Iris redesign; 70 px when the measurements below were taken), windowed with 6 rows of overscan. The rendered
 rows sit in one window that is moved with a `transform`, inside a sizer as tall
 as the whole list, so a scroll does not lay the other rows out again; a row is
 `contain: layout style`. Password lookups (a keyring call per row) wait until
@@ -172,6 +172,6 @@ into xterm needs a visible window; it is on the walkthrough list in
   both sides is still open.
 * **SFTP throughput** (a large file, a slow link, many small files) and the
   **local terminal's** output rate. Both stream, and neither has a benchmark.
-* **The Obsidian hosts list** (52 px rows). The scrolling numbers above were
-  taken with 70 px rows and not repeated.
+* **The Nocturne & Iris hosts list** (44 px rows). The scrolling numbers above
+  were taken with 70 px rows and not repeated.
 * **Windows and macOS.** Everything above was measured on Linux only.

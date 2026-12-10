@@ -388,10 +388,10 @@
   .side {
     display: flex;
     flex-direction: column;
-    gap: var(--termru-space-16);
+    gap: var(--termru-space-12);
     min-width: 0;
     min-height: 0;
-    padding: 14px var(--termru-space-10) var(--termru-space-10);
+    padding: var(--termru-space-12) var(--termru-space-8) var(--termru-space-8);
     background: var(--termru-side);
     color: var(--termru-text-2);
   }
@@ -399,9 +399,9 @@
   .brand {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: var(--termru-space-8);
     min-height: 28px;
-    padding: 2px 2px 0 var(--termru-space-8);
+    padding: 0 2px 0 var(--termru-space-6);
     color: var(--termru-text);
     font-size: 14px;
     font-weight: 600;
@@ -409,8 +409,8 @@
   }
 
   .mark {
-    width: 36px;
-    height: 36px;
+    width: 30px;
+    height: 30px;
     flex: none;
     object-fit: contain;
   }
@@ -453,12 +453,14 @@
     display: flex;
     align-items: center;
     gap: var(--termru-space-8);
-    height: 32px;
+    height: var(--termru-control-h);
     min-height: 0;
-    padding: 0 var(--termru-space-10);
+    padding: 0 var(--termru-space-8);
+    border: 1px solid var(--termru-line);
     border-radius: var(--termru-radius-button);
     background: var(--termru-raised);
     color: var(--termru-text-3);
+    font-size: var(--termru-text-secondary-size);
     font-weight: 400;
     text-align: left;
   }
@@ -484,11 +486,11 @@
   .scroll {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 14px;
     flex: 1;
     min-height: 0;
-    margin: 0 calc(var(--termru-space-10) * -1);
-    padding: 0 var(--termru-space-10);
+    margin: 0 calc(var(--termru-space-8) * -1);
+    padding: 0 var(--termru-space-8);
     overflow-y: auto;
   }
 
@@ -512,7 +514,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--termru-space-8);
-    padding: 0 var(--termru-space-8) var(--termru-space-6);
+    padding: 0 var(--termru-space-8) var(--termru-space-4);
     font-size: var(--termru-text-meta-size);
     line-height: var(--termru-text-meta-lh);
     font-weight: var(--termru-text-meta-weight);
@@ -522,7 +524,7 @@
   .label-link {
     min-height: 0;
     padding: 0;
-    border-radius: 4px;
+    border-radius: var(--termru-radius-sm);
     background: none;
     color: inherit;
     font: inherit;
@@ -551,14 +553,15 @@
   .item {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: var(--termru-space-8);
     width: 100%;
-    height: 30px;
+    height: 28px;
     min-height: 0;
     padding: 0 var(--termru-space-8);
-    border-radius: var(--termru-radius-sm);
+    border-radius: var(--termru-radius-row);
     background: transparent;
     color: var(--termru-text-2);
+    font-size: var(--termru-text-secondary-size);
     font-weight: 400;
     text-align: left;
     /* Only the press moves. The page changes at once: a route is often

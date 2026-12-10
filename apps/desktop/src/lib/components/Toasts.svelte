@@ -139,9 +139,9 @@
 </section>
 
 <style>
-  /* A notice is compact: raised, a 12 px card, one line of title and at most a
+  /* A notice is compact: raised, an 8 px card, one line of title and at most a
      short description. top: the window chrome (a title bar on Windows and
-     macOS) + the page header (56) + 8, so a notice never covers the primary
+     macOS) + the page header + 8, so a notice never covers the primary
      action; right: 24. */
   .viewport {
     position: fixed;
@@ -178,7 +178,7 @@
     row-gap: var(--termru-space-8);
     padding: var(--termru-space-12);
     border: var(--termru-border-w) solid var(--termru-border);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius-lg);
     background: var(--termru-raised);
     color: var(--termru-text);
     box-shadow: var(--termru-shadow-float);
@@ -264,7 +264,7 @@
     gap: var(--termru-space-10);
     padding: var(--termru-space-12);
     border: var(--termru-border-w) solid var(--termru-border);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius-lg);
     background: var(--termru-raised);
     color: var(--termru-text);
     box-shadow: var(--termru-shadow-float);

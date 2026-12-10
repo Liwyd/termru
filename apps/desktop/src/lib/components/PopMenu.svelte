@@ -236,7 +236,7 @@
     flex-direction: column;
     padding: var(--termru-space-4);
     border: var(--termru-border-w) solid var(--termru-border);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius-lg);
     background: var(--termru-raised);
     box-shadow: var(--termru-shadow-float);
     opacity: 0;

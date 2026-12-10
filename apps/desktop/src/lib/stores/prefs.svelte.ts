@@ -1,4 +1,5 @@
 import { api } from '../ipc';
+import { DEFAULT_TERMINAL_THEME_ID, terminalThemeById } from '../terminal/theme';
 import type { Preferences } from '../types';
 
 /**
@@ -26,6 +27,7 @@ const DEFAULT_PREFS: Preferences = {
     copy_on_select: false,
     line_height: DEFAULT_LINE_HEIGHT,
     confirm_multiline_paste: true,
+    theme: DEFAULT_TERMINAL_THEME_ID,
   },
   keybindings: {},
   reduced_motion: 'system',
@@ -50,6 +52,9 @@ export function migratePrefs(loaded: Preferences): Preferences {
   if (typeof lineHeight === 'number' && Math.abs(lineHeight - LEGACY_LINE_HEIGHT) < 1e-6) {
     terminal.line_height = DEFAULT_LINE_HEIGHT;
   }
+  // A record from another build may name a theme this one does not ship: the
+  // picker must still show a real choice, and the terminal must still paint.
+  terminal.theme = terminalThemeById(terminal.theme).id;
   return { ...DEFAULT_PREFS, ...loaded, terminal };
 }
 

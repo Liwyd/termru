@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The surfaces of the shell ("Obsidian"): the page is the base, the sidebar,
- * the inspector, the window chrome and the status bar are the side surface, and
- * what is raised (a selected row, a field, a menu) is one step above.
+ * The surfaces of the shell ("Nocturne & Iris"): the page is the base, the
+ * sidebar, the inspector, the window chrome and the status bar are the side
+ * surface, and what is raised (a selected row, a field, a menu) is one step
+ * above.
  */
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -39,13 +40,20 @@ describe('the shell surfaces', () => {
     );
   });
 
-  it('raises the selected row, and sets the inspector on the side surface', () => {
+  it('raises the selected row, and makes the inspector a flush side panel', () => {
     expect(rule(read('components/HostTable.svelte'), '.row.selected')).toMatch(
       /background:\s*var\(--termru-raised\)/,
     );
-    expect(rule(read('components/HostInspector.svelte'), '.insp')).toMatch(
-      /background:\s*var\(--termru-side\)/,
-    );
+    for (const path of ['components/HostInspector.svelte', 'components/InspectorPanel.svelte']) {
+      const insp = rule(read(path), '.insp');
+      expect(insp, path).toMatch(/background:\s*var\(--termru-side\)/);
+      // A side panel, not a floating card: it meets the window edge and is
+      // separated from the content by one hairline.
+      expect(insp, path).toMatch(
+        /border-left:\s*var\(--termru-border-w\) solid var\(--termru-line\)/,
+      );
+      expect(insp, path).not.toMatch(/border-radius/);
+    }
   });
 
   it('gives every field of a page and of a dialog its own fill', () => {
@@ -58,14 +66,17 @@ describe('the shell surfaces', () => {
 });
 
 describe('the Sessions page surfaces', () => {
-  it('draws a pane as a 12 px card on the terminal colour, clipped to its corners', () => {
+  it('draws a live pane edge to edge on the UI surface, with no card and no radius', () => {
     const pane = rule(read('components/PaneView.svelte'), '.pane');
-    expect(pane).toMatch(/background:\s*var\(--termru-terminal\)/);
+    // The terminal inside paints its own palette; the pane chrome is UI.
+    expect(pane).toMatch(/background:\s*var\(--termru-base\)/);
     expect(pane).toMatch(/border-radius:\s*var\(--termru-radius-pane\)/);
     expect(pane).toMatch(/overflow:\s*hidden/);
+    const css = read('../app.css');
+    expect(css).toMatch(/--termru-radius-pane:\s*0px/);
   });
 
-  it('marks the focused pane with a 1 px champagne line inside its edge, not a rule on top', () => {
+  it('marks the focused pane of a split with a 1 px iris line inside its edge, not a rule on top', () => {
     const source = read('components/PaneView.svelte');
     const ring = rule(source, '.pane.focused::before');
     expect(ring).toMatch(
@@ -76,30 +87,33 @@ describe('the Sessions page surfaces', () => {
     expect(source).not.toMatch(/border-top/);
   });
 
-  it('sizes the pane header and footer from the tokens (34 px and 28 px)', () => {
+  it('sizes the split header and the status banner from the tokens, and has no footer', () => {
     const source = read('components/PaneView.svelte');
     expect(rule(source, '.head')).toMatch(/height:\s*var\(--termru-pane-head-h\)/);
-    expect(rule(source, '.foot')).toMatch(/height:\s*var\(--termru-pane-foot-h\)/);
+    // A session that is not ready gets a banner where the footer used to be.
+    expect(rule(source, '.banner')).toMatch(/min-height:\s*var\(--termru-pane-foot-h\)/);
+    expect(source).not.toMatch(/class="foot/);
+    expect(source).not.toMatch(/<footer/);
   });
 
-  it('makes the split divider the 6 px gap between panes, with a bar that shows on demand', () => {
+  it('makes the split divider the 1 px seam between panes, with a bar that shows on demand', () => {
     const source = read('components/SplitView.svelte');
     const divider = rule(source, '.divider');
     expect(divider).toMatch(/flex:\s*0 0 var\(--termru-divider-w\)/);
-    expect(divider).toMatch(/background:\s*transparent/);
+    expect(divider).toMatch(/background:\s*var\(--termru-line\)/);
     expect(rule(source, '.divider::after')).toMatch(/opacity:\s*0/);
     // Focus and the held divider show it in full (a key moves the divider too).
     expect(source).toMatch(
       /\.divider:focus-visible::after,\s*\.divider\.dragging::after \{\s*opacity:\s*1/,
     );
+    expect(read('../app.css')).toMatch(/--termru-pane-gap:\s*1px/);
   });
 
-  it('sets the panes on the page colour, 10 px from the window edge', () => {
+  it('sets the panes edge to edge under a 40 px tab strip', () => {
     const page = read('pages/SessionsPage.svelte');
-    expect(rule(page, '.stage')).toMatch(
-      /padding:\s*0 var\(--termru-space-10\) var\(--termru-space-10\)/,
-    );
+    expect(rule(page, '.stage')).toMatch(/padding:\s*0/);
     expect(rule(page, '.topbar')).toMatch(/height:\s*var\(--termru-tabstrip-h\)/);
+    expect(rule(page, '.topbar')).toMatch(/border-bottom:\s*1px solid var\(--termru-line\)/);
   });
 
   it('raises the open tab one step, with no rule', () => {
@@ -108,7 +122,7 @@ describe('the Sessions page surfaces', () => {
     expect(tab).not.toMatch(/border-top/);
   });
 
-  it('tints the forwards chip with the soft champagne, and trouble with warn and error', () => {
+  it('tints the forwards chip with the soft accent, and trouble with warn and error', () => {
     const chip = read('components/ForwardsIndicator.svelte');
     expect(rule(chip, '.chip')).toMatch(/background:\s*var\(--termru-accent-soft\)/);
     expect(rule(chip, '.chip.bad')).toMatch(/background:\s*var\(--termru-err-soft\)/);
@@ -130,22 +144,21 @@ describe('the surfaces of the overlays', () => {
     }
   });
 
-  it('rounds menus, notices and the find bar to 12 px and dialogs to 14 px', () => {
+  it('rounds menus, notices, the find bar and dialogs to the 8 px overlay radius', () => {
     for (const [path, selector] of [
       ['components/PopMenu.svelte', '.menu'],
       ['components/Toasts.svelte', '.notice'],
       ['components/TerminalSearch.svelte', '.find'],
+      ['components/SessionDialog.svelte', '.dialog'],
     ] as const) {
       expect(rule(read(path), selector), path).toMatch(
-        /border-radius:\s*var\(--termru-radius-pane\)/,
+        /border-radius:\s*var\(--termru-radius-lg\)/,
       );
     }
-    expect(rule(read('components/SessionDialog.svelte'), '.dialog')).toMatch(
-      /border-radius:\s*var\(--termru-radius-lg\)/,
-    );
+    expect(read('../app.css')).toMatch(/--termru-radius-lg:\s*8px/);
   });
 
-  it('keeps champagne for the one primary action: a risky answer is the error colour, outlined', () => {
+  it('keeps iris for the one primary action: a risky answer is the error colour, outlined', () => {
     const css = read('../app.css');
     expect(css).toMatch(
       /button\.danger-outline \{\s*background:\s*transparent;\s*color:\s*var\(--termru-err-text\)/,

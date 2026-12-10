@@ -63,7 +63,7 @@
   h2:focus-visible {
     outline: var(--termru-focus-w) solid var(--termru-accent-text);
     outline-offset: var(--termru-focus-offset);
-    border-radius: 4px;
+    border-radius: var(--termru-radius-sm);
   }
 
   .blurb {

@@ -30,7 +30,7 @@ The desktop app is built with **Tauri 2**, **Rust** and **Svelte 5**; the same
 core runs on **Android**. Everything works offline. There is no Termru account,
 no analytics and no crash reporting.
 
-> **Project status: 0.6.4, pre-1.0.** Linux is the primary and tested target.
+> **Project status: 0.7.0, pre-1.0.** Linux is the primary and tested target.
 > Windows and Android packages are built by CI but still need hands-on platform
 > verification; macOS is not packaged yet. See
 > [Platform support](#platform-support) and [known limitations](docs/limitations.md).
@@ -124,10 +124,10 @@ has and has not been verified.
 
 Download the package for your platform from the
 [latest release](https://github.com/Liwyd/termru/releases/latest), or use the
-commands below. Replace `0.6.4` with the version you want.
+commands below. Replace `0.7.0` with the version you want.
 
 ```bash
-VERSION=0.6.4
+VERSION=0.7.0
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 
 # Debian / Ubuntu

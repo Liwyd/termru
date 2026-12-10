@@ -1,83 +1,93 @@
 /* Design tokens: the single place where UI colour, geometry, type and motion
-   live ("Obsidian", docs/design: the redesign brief). Dark is the default
-   theme; Preferences > Theme "System" follows the operating system and
-   "Light" forces the light set. Every text pair is contrast-checked in
-   `lib/design-tokens.test.ts`.
+   live ("Nocturne & Iris"). Dark is the default theme; Preferences > Theme
+   "System" follows the operating system and "Light" forces the warm-paper set.
+   Every text pair is contrast-checked in `lib/design-tokens.test.ts`.
 
    Semantic roles, not colours:
-   - surfaces   base (the page) < side (sidebar, inspector, status bar)
-                < raised (selected row, field, menu) < raised-2 (key caps)
-                and terminal (the terminal pane);
+   - surfaces   base (the page) < side (sidebar, inspector, status bar, pane
+                chrome) < raised (selected row, field, menu) < raised-2 (key
+                caps); overlay floats above them all;
    - ink        text, text-2 (secondary), text-3 (labels, hints);
-   - lines      line is the hairline between groups, border is the edge of
-                a control (an input, a floating panel);
-   - accent     champagne: the primary action and the focused/selected thing.
+   - lines      line is the hairline between groups, border is the edge of a
+                panel, control-border is the edge of a focusable control;
+   - accent     iris: the primary action and the focused/selected thing.
                 `accent` is a fill, `accent-text` the same hue as text;
    - state      live, warn, err: a fill (a dot) and `-text` (a label).
-   In the dark set a `-text` colour is its fill; in the light set it is the
-   same hue darkened until it reads at 4.5:1 on every surface. */
+   In the dark set a `-text` colour is usually its fill; the error text is
+   lifted one step so it reads on the soft error fill. In the light set every
+   `-text` colour is the same hue darkened until it reads on every surface.
+
+   Android keeps the pre-redesign "Obsidian" values in
+   `:root[data-shell='android']` below. It is a complete snapshot, not a
+   partial override: the mobile shell must not drift when the desktop tokens
+   change. */
 
 :root {
   color-scheme: dark;
 
   /* Surfaces. */
-  --termru-base: #0e0f11;
-  --termru-side: #121316;
-  --termru-raised: #1a1b1f;
-  --termru-raised-2: #212227;
-  --termru-terminal: #0b0c0d;
+  --termru-base: #1d1d24;
+  --termru-side: #222229;
+  --termru-raised: #27272d;
+  --termru-raised-2: #2b2b32;
+  --termru-overlay: #2d2d34;
 
   /* Ink. */
-  --termru-text: #ecebe7;
-  --termru-text-2: #a3a199;
-  --termru-text-3: #93928b;
+  --termru-text: #d0d0d6;
+  --termru-text-2: #a2a3a9;
+  --termru-text-3: #96969e;
 
   /* Lines. */
-  --termru-line: rgba(255, 255, 255, 0.055);
-  --termru-border: rgba(255, 255, 255, 0.14);
+  --termru-line: #303035;
+  --termru-border: #44444a;
+  --termru-control-border: #6e6e79;
 
-  /* Accent: champagne. */
-  --termru-accent: #cbb68c;
-  --termru-accent-text: #cbb68c;
-  --termru-accent-ink: #17140e;
-  --termru-accent-soft: rgba(203, 182, 140, 0.11);
-  /* The primary button: flat champagne on dark, a little depth on light. */
+  /* Accent: iris. */
+  --termru-accent: #9f87ca;
+  --termru-accent-strong: #ae96da;
+  --termru-accent-text: #b7a3dc;
+  --termru-accent-ink: #1a1820;
+  --termru-accent-soft: rgba(159, 135, 202, 0.12);
+  /* The primary button: one flat fill in both themes. */
   --termru-primary-fill: var(--termru-accent);
-  --termru-primary-fill-hover: color-mix(in srgb, var(--termru-accent) 88%, var(--termru-text));
+  --termru-primary-fill-hover: var(--termru-accent-strong);
   --termru-primary-edge: none;
 
   /* State. */
-  --termru-live: #74cfa2;
-  --termru-live-text: #74cfa2;
-  --termru-live-soft: rgba(116, 207, 162, 0.12);
-  --termru-warn: #e2a85c;
-  --termru-warn-text: #e2a85c;
-  --termru-warn-soft: rgba(226, 168, 92, 0.12);
-  --termru-err: #e7796f;
-  --termru-err-text: #e7796f;
-  --termru-err-soft: rgba(231, 121, 111, 0.12);
+  --termru-live: #69ba7c;
+  --termru-live-text: #69ba7c;
+  --termru-live-soft: rgba(105, 186, 124, 0.12);
+  --termru-warn: #e3b667;
+  --termru-warn-text: #e3b667;
+  --termru-warn-soft: rgba(227, 182, 103, 0.12);
+  --termru-err: #e2726b;
+  --termru-err-text: #ec8a83;
+  --termru-err-soft: rgba(226, 114, 107, 0.12);
   /* Text on a filled danger control. */
-  --termru-on-err: #17140e;
+  --termru-on-err: #1a1820;
 
   /* A floating layer: a menu, a dialog, a notice, the find bar, the palette.
-     Raised, a 1 px edge (`--termru-border`), this one soft shadow. */
-  --termru-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.32);
-  --termru-scrim: rgba(0, 0, 0, 0.55);
+     One soft shadow; docked panes never carry one. */
+  --termru-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --termru-scrim: rgba(12, 12, 16, 0.6);
   /* The Android bottom sheet: it rises from the edge, so its shadow points up. */
-  --termru-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --termru-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 
   /* The fill of an input: a well one step above the page. A dialog (which is
      itself raised) puts its fields one step down (see `.sx-dialog`). */
   --termru-field: var(--termru-raised);
 
-  /* Geometry: radii (controls 7-8, rows 10, panes and cards 12, panels 14). */
-  --termru-radius-sm: 7px;
-  --termru-radius-input: 8px;
-  --termru-radius-button: 8px;
-  --termru-radius: 8px;
-  --termru-radius-row: 10px;
-  --termru-radius-pane: 12px;
-  --termru-radius-lg: 14px;
+  /* Geometry: a radius ladder, not decoration. Tags 2, controls 4, panels 6,
+     overlays 8, live terminal panes 0. */
+  --termru-radius-xs: 2px;
+  --termru-radius-sm: 4px;
+  --termru-radius-input: 4px;
+  --termru-radius-button: 4px;
+  --termru-radius: 6px;
+  --termru-radius-row: 4px;
+  --termru-radius-pane: 0px;
+  --termru-radius-preview: 6px;
+  --termru-radius-lg: 8px;
   --termru-border-w: 1px;
   --termru-focus-w: 2px;
   --termru-focus-offset: 2px;
@@ -99,27 +109,28 @@
   --termru-space-56: 56px;
 
   /* Geometry: the frame of the app. */
-  --termru-control-h: 32px;
-  --termru-input-h: 36px;
-  --termru-row-h: 52px;
-  --termru-header-h: 56px;
-  --termru-sidebar-w: 236px;
-  --termru-rail-w: 56px;
-  --termru-inspector-w: 340px;
-  --termru-status-h: 28px;
+  --termru-control-h: 28px;
+  --termru-input-h: 32px;
+  --termru-row-h: 44px;
+  --termru-header-h: 44px;
+  --termru-sidebar-w: 232px;
+  --termru-rail-w: 52px;
+  --termru-inspector-w: 320px;
+  --termru-status-h: 24px;
   --termru-titlebar-h: 36px;
-  --termru-page-inset-x: 28px;
-  --termru-page-inset-top: 4px;
+  --termru-page-inset-x: 20px;
+  --termru-page-inset-top: 0px;
 
-  /* Geometry: the Sessions page. One 46 px row holds the tabs and the tools;
-     the panes are 12 px cards with a 6 px gap, and the gap is the split divider
-     (it can be dragged and moved with the arrow keys). */
-  --termru-tabstrip-h: 46px;
+  /* Geometry: the Sessions page. One 40 px row holds the tabs and the tools;
+     panes sit edge to edge, a 1 px divider is the split handle. A single pane
+     has no header or footer; a split pane has a 28 px header, and a status
+     banner appears only when the session is not ready. */
+  --termru-tabstrip-h: 40px;
   --termru-tab-h: 32px;
-  --termru-tool-size: 30px;
-  --termru-pane-gap: 6px;
+  --termru-tool-size: 28px;
+  --termru-pane-gap: 1px;
   --termru-divider-w: var(--termru-pane-gap);
-  --termru-pane-head-h: 34px;
+  --termru-pane-head-h: 28px;
   --termru-pane-foot-h: 28px;
 
   /* Type. Geist for the interface (13/20, 12 secondary, 11 labels), Geist
@@ -172,14 +183,183 @@
   line-height: var(--termru-text-body-lh);
 }
 
-/* The light set: the same slots. */
+/* The light set: warm paper, the same slots. */
 :root[data-theme='light'] {
+  color-scheme: light;
+
+  --termru-base: #f8f5f1;
+  --termru-side: #f3f0ea;
+  --termru-raised: #ede9e2;
+  --termru-raised-2: #e6e2da;
+  --termru-overlay: #fdfbf7;
+
+  --termru-text: #39352f;
+  --termru-text-2: #5a5651;
+  --termru-text-3: #625e59;
+
+  --termru-line: #e3ded7;
+  --termru-border: #cecac3;
+  --termru-control-border: #8a857d;
+
+  --termru-accent: #714ca6;
+  --termru-accent-strong: #603b93;
+  --termru-accent-text: #603b93;
+  --termru-accent-ink: #ffffff;
+  --termru-accent-soft: rgba(113, 76, 166, 0.1);
+  --termru-primary-fill: var(--termru-accent);
+  --termru-primary-fill-hover: var(--termru-accent-strong);
+  --termru-primary-edge: none;
+
+  --termru-live: #007834;
+  --termru-live-text: #005e28;
+  --termru-live-soft: rgba(0, 120, 52, 0.12);
+  --termru-warn: #a06200;
+  --termru-warn-text: #7a4a00;
+  --termru-warn-soft: rgba(160, 98, 0, 0.12);
+  --termru-err: #ba2b2e;
+  --termru-err-text: #a02427;
+  --termru-err-soft: rgba(186, 43, 46, 0.12);
+  --termru-on-err: #ffffff;
+
+  --termru-shadow-float: 0 12px 32px rgba(46, 38, 28, 0.14), 0 2px 6px rgba(46, 38, 28, 0.08);
+  --termru-scrim: rgba(40, 34, 26, 0.3);
+  --termru-shadow-sheet:
+    0 -16px 48px rgba(46, 38, 28, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* "System" with a light operating system: the same set as above. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+
+    --termru-base: #f8f5f1;
+    --termru-side: #f3f0ea;
+    --termru-raised: #ede9e2;
+    --termru-raised-2: #e6e2da;
+    --termru-overlay: #fdfbf7;
+
+    --termru-text: #39352f;
+    --termru-text-2: #5a5651;
+    --termru-text-3: #625e59;
+
+    --termru-line: #e3ded7;
+    --termru-border: #cecac3;
+    --termru-control-border: #8a857d;
+
+    --termru-accent: #714ca6;
+    --termru-accent-strong: #603b93;
+    --termru-accent-text: #603b93;
+    --termru-accent-ink: #ffffff;
+    --termru-accent-soft: rgba(113, 76, 166, 0.1);
+    --termru-primary-fill: var(--termru-accent);
+    --termru-primary-fill-hover: var(--termru-accent-strong);
+    --termru-primary-edge: none;
+
+    --termru-live: #007834;
+    --termru-live-text: #005e28;
+    --termru-live-soft: rgba(0, 120, 52, 0.12);
+    --termru-warn: #a06200;
+    --termru-warn-text: #7a4a00;
+    --termru-warn-soft: rgba(160, 98, 0, 0.12);
+    --termru-err: #ba2b2e;
+    --termru-err-text: #a02427;
+    --termru-err-soft: rgba(186, 43, 46, 0.12);
+    --termru-on-err: #ffffff;
+
+    --termru-shadow-float: 0 12px 32px rgba(46, 38, 28, 0.14), 0 2px 6px rgba(46, 38, 28, 0.08);
+    --termru-scrim: rgba(40, 34, 26, 0.3);
+    --termru-shadow-sheet:
+      0 -16px 48px rgba(46, 38, 28, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  }
+}
+
+/* Android: the shipped "Obsidian Mobile" shell, frozen. A complete snapshot:
+   colours, terminals, radii, the frame, the tab strip and the pane chrome.
+   The desktop redesign must never leak into this block. */
+:root[data-shell='android'] {
+  color-scheme: dark;
+
+  --termru-base: #0e0f11;
+  --termru-side: #121316;
+  --termru-raised: #1a1b1f;
+  --termru-raised-2: #212227;
+  --termru-overlay: var(--termru-raised);
+  --termru-terminal: #0b0c0d;
+
+  --termru-text: #ecebe7;
+  --termru-text-2: #a3a199;
+  --termru-text-3: #93928b;
+
+  --termru-line: rgba(255, 255, 255, 0.055);
+  --termru-border: rgba(255, 255, 255, 0.14);
+  --termru-control-border: rgba(255, 255, 255, 0.14);
+
+  --termru-accent: #cbb68c;
+  --termru-accent-strong: #cbb68c;
+  --termru-accent-text: #cbb68c;
+  --termru-accent-ink: #17140e;
+  --termru-accent-soft: rgba(203, 182, 140, 0.11);
+  --termru-primary-fill: var(--termru-accent);
+  --termru-primary-fill-hover: color-mix(in srgb, var(--termru-accent) 88%, var(--termru-text));
+  --termru-primary-edge: none;
+
+  --termru-live: #74cfa2;
+  --termru-live-text: #74cfa2;
+  --termru-live-soft: rgba(116, 207, 162, 0.12);
+  --termru-warn: #e2a85c;
+  --termru-warn-text: #e2a85c;
+  --termru-warn-soft: rgba(226, 168, 92, 0.12);
+  --termru-err: #e7796f;
+  --termru-err-text: #e7796f;
+  --termru-err-soft: rgba(231, 121, 111, 0.12);
+  --termru-on-err: #17140e;
+
+  --termru-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.32);
+  --termru-scrim: rgba(0, 0, 0, 0.55);
+  --termru-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --termru-radius-xs: 7px;
+  --termru-radius-sm: 7px;
+  --termru-radius-input: 8px;
+  --termru-radius-button: 8px;
+  --termru-radius: 8px;
+  --termru-radius-row: 10px;
+  --termru-radius-pane: 12px;
+  --termru-radius-preview: 12px;
+  --termru-radius-lg: 14px;
+  --termru-border-w: 1px;
+  --termru-focus-w: 2px;
+  --termru-focus-offset: 2px;
+
+  --termru-control-h: 32px;
+  --termru-input-h: 36px;
+  --termru-row-h: 52px;
+  --termru-header-h: 56px;
+  --termru-sidebar-w: 236px;
+  --termru-rail-w: 56px;
+  --termru-inspector-w: 340px;
+  --termru-status-h: 28px;
+  --termru-titlebar-h: 36px;
+  --termru-page-inset-x: 28px;
+  --termru-page-inset-top: 4px;
+
+  --termru-tabstrip-h: 46px;
+  --termru-tab-h: 32px;
+  --termru-tool-size: 30px;
+  --termru-pane-gap: 6px;
+  --termru-divider-w: var(--termru-pane-gap);
+  --termru-pane-head-h: 34px;
+  --termru-pane-foot-h: 28px;
+}
+
+:root[data-shell='android'][data-theme='light'] {
   color-scheme: light;
 
   --termru-base: #f8f7f4;
   --termru-side: #f0eee9;
   --termru-raised: #e8e5de;
   --termru-raised-2: #dfdbd2;
+  --termru-overlay: var(--termru-raised);
   --termru-terminal: #fcfbf8;
 
   --termru-text: #17161a;
@@ -188,13 +368,13 @@
 
   --termru-line: rgba(20, 18, 12, 0.07);
   --termru-border: rgba(20, 18, 12, 0.2);
+  --termru-control-border: rgba(20, 18, 12, 0.2);
 
   --termru-accent: #8a7142;
+  --termru-accent-strong: #8a7142;
   --termru-accent-text: #72592c;
   --termru-accent-ink: #ffffff;
   --termru-accent-soft: rgba(138, 113, 66, 0.1);
-  /* Same hue, richer: a lit edge, a deeper foot and a soft shadow. The ink stays
-     above 4.5:1 across the height of the label. */
   --termru-primary-fill: linear-gradient(180deg, #8c7344 0%, #82693c 55%, #7a6238 100%);
   --termru-primary-fill-hover: linear-gradient(180deg, #86703f 0%, #7c6439 55%, #745d33 100%);
   --termru-primary-edge:
@@ -218,15 +398,15 @@
     0 -16px 48px rgba(20, 18, 12, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
-/* "System" with a light operating system: the same set as above. */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme='dark']) {
+  :root[data-shell='android']:not([data-theme='dark']) {
     color-scheme: light;
 
     --termru-base: #f8f7f4;
     --termru-side: #f0eee9;
     --termru-raised: #e8e5de;
     --termru-raised-2: #dfdbd2;
+    --termru-overlay: var(--termru-raised);
     --termru-terminal: #fcfbf8;
 
     --termru-text: #17161a;
@@ -235,13 +415,13 @@
 
     --termru-line: rgba(20, 18, 12, 0.07);
     --termru-border: rgba(20, 18, 12, 0.2);
+    --termru-control-border: rgba(20, 18, 12, 0.2);
 
     --termru-accent: #8a7142;
+    --termru-accent-strong: #8a7142;
     --termru-accent-text: #72592c;
     --termru-accent-ink: #ffffff;
     --termru-accent-soft: rgba(138, 113, 66, 0.1);
-    /* Same hue, richer: a lit edge, a deeper foot and a soft shadow. The ink stays
-       above 4.5:1 across the height of the label. */
     --termru-primary-fill: linear-gradient(180deg, #8c7344 0%, #82693c 55%, #7a6238 100%);
     --termru-primary-fill-hover: linear-gradient(180deg, #86703f 0%, #7c6439 55%, #745d33 100%);
     --termru-primary-edge:
@@ -402,7 +582,7 @@ button.danger {
 /* The risky answer of a question: the error colour, outlined, never filled.
    The safe answer (Cancel, Keep editing, Not now) is the dialog's primary and
    has the focus, so the weight of the surface sits on what cannot hurt; the
-   outlined one says what it does and stays one Tab away. Champagne is the one
+   outlined one says what it does and stays one Tab away. The accent is the one
    primary action of a surface, never a danger. */
 button.danger-outline {
   background: transparent;
@@ -439,7 +619,7 @@ select {
 kbd {
   display: inline-block;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--termru-radius-xs);
   background: var(--termru-raised-2);
   color: var(--termru-text-2);
   font-family: var(--termru-font-mono);
@@ -498,7 +678,7 @@ kbd {
   width: 100%;
   min-height: var(--termru-input-h);
   padding: 0 var(--termru-space-12);
-  border: 1px solid var(--termru-border);
+  border: 1px solid var(--termru-control-border);
   border-radius: var(--termru-radius-input);
   background-color: var(--termru-field);
   color: var(--termru-text);
@@ -552,7 +732,7 @@ kbd {
   }
 
   /* A dialog is raised itself: a quiet button lights one step up, and keeps
-     its ink (champagne is the primary action's alone). */
+     its ink (the accent is the primary action's alone). */
   .sx-dialog button.quiet:hover:not(:disabled) {
     background: var(--termru-raised-2);
     color: var(--termru-text);

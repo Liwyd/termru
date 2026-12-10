@@ -1031,7 +1031,7 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    background: var(--termru-terminal);
+    background: var(--termru-terminal, var(--termru-base));
     color: var(--termru-text);
     font-size: var(--termru-text-body-size);
     line-height: var(--termru-text-body-lh);
@@ -1055,7 +1055,7 @@
     gap: var(--termru-space-6);
     flex: none;
     min-height: 0;
-    height: 30px;
+    height: var(--termru-control-h);
     padding: 0 var(--termru-space-10);
     border-radius: var(--termru-radius-input);
     background: transparent;
@@ -1064,7 +1064,7 @@
   }
 
   .tool.icon {
-    width: 30px;
+    width: var(--termru-control-h);
     padding: 0;
   }
 
@@ -1106,7 +1106,7 @@
     align-items: center;
     flex: 1 1 auto;
     min-width: 0;
-    height: 30px;
+    height: var(--termru-control-h);
     margin-right: var(--termru-space-6);
     padding: 0 var(--termru-space-4) 0 var(--termru-space-8);
     border-radius: var(--termru-radius-input);
@@ -1163,7 +1163,7 @@
     min-height: 0;
     height: 22px;
     padding: 0 var(--termru-space-4);
-    border-radius: 5px;
+    border-radius: var(--termru-radius-sm);
     background: none;
     color: var(--termru-text-2);
     font: inherit;
@@ -1205,8 +1205,8 @@
 
   .path-field {
     width: 100%;
-    min-height: 30px;
-    height: 30px;
+    min-height: var(--termru-control-h);
+    height: var(--termru-control-h);
     padding: 0 var(--termru-space-8);
     border: var(--termru-border-w) solid var(--termru-accent);
     background: var(--termru-base);
@@ -1231,7 +1231,7 @@
     z-index: 2;
     flex: none;
     height: 28px;
-    background: var(--termru-terminal);
+    background: var(--termru-terminal, var(--termru-base));
     color: var(--termru-text-3);
     font-size: var(--termru-text-meta-size);
     line-height: var(--termru-text-meta-lh);
@@ -1381,7 +1381,7 @@
     height: 26px;
     padding: 0 var(--termru-space-8);
     border: var(--termru-border-w) solid var(--termru-accent);
-    border-radius: 6px;
+    border-radius: var(--termru-radius-input);
     background: var(--termru-base);
     color: var(--termru-text);
     font: inherit;
@@ -1398,7 +1398,7 @@
     z-index: 3;
     margin-top: 2px;
     padding: 3px var(--termru-space-8);
-    border-radius: 6px;
+    border-radius: var(--termru-radius);
     background: var(--termru-raised-2);
     box-shadow: var(--termru-shadow-float);
     color: var(--termru-err-text);
@@ -1495,7 +1495,7 @@
 
   .skel-glyph,
   .skel-name {
-    border-radius: 5px;
+    border-radius: var(--termru-radius-sm);
     background: var(--termru-raised);
   }
 
@@ -1525,9 +1525,13 @@
     align-items: center;
     justify-content: center;
     gap: var(--termru-space-8);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius);
     border: 1.5px dashed var(--termru-accent);
-    background: color-mix(in srgb, var(--termru-terminal) 82%, var(--termru-accent) 10%);
+    background: color-mix(
+      in srgb,
+      var(--termru-terminal, var(--termru-base)) 82%,
+      var(--termru-accent) 10%
+    );
     color: var(--termru-accent-text);
     pointer-events: none;
   }
@@ -1558,7 +1562,7 @@
     }
 
     .tool {
-      width: 30px;
+      width: var(--termru-control-h);
       padding: 0;
     }
 

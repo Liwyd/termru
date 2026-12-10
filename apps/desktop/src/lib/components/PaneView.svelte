@@ -17,6 +17,7 @@
     shellLabel,
     sizeLabel,
     sshTarget,
+    statusLabel,
   } from '../terminal/session-view';
   import SessionIcon from './SessionIcon.svelte';
   import FilesPane from './FilesPane.svelte';
@@ -25,16 +26,15 @@
   import type { Pane } from '../stores/sessions.svelte';
 
   /**
-   * One pane of a tab: a 12 px card on the terminal colour.
+   * One pane of a tab.
    *
-   * Header (34 px, mono 11): `host · title`, the grid (on hover, focus or
-   * resize only), and in a split Expand and Close. Footer (28 px): the state of
-   * the session and why, with the one Reconnect when it is over; the terminal
-   * above it is never covered or dimmed, so the last output stays readable. The focused pane
-   * of a split has a 1 px champagne line inside its edge and an accent
-   * header; a pane alone in its tab has neither (there is nothing to tell it
-   * from). A change of focus does not animate: a key moves it as often as a
-   * click does.
+   * A pane alone in its tab has no chrome of its own: the active tab carries
+   * its name, the terminal is edge to edge, and its state and grid are a
+   * floating diagnostic that appears on hover, focus or a resize. A pane of a
+   * split keeps a 28 px header with its name, grid and tools; the focused pane
+   * has a 1 px iris line inside its edge. A session that is not ready adds one
+   * 28 px UI banner above the output with the reason and the one Reconnect:
+   * the terminal is never covered or dimmed, so the last output stays readable.
    *
    * The header is the handle of a drag (`SessionDock`), except the buttons in
    * it and except while the pane is expanded; a right click on it opens the
@@ -48,7 +48,7 @@
   }: {
     pane: Pane;
     focused: boolean;
-    /** The only pane of its tab: no split controls, no footer. */
+    /** The only pane of its tab: no header, no split controls. */
     single?: boolean;
     /** This pane is expanded over its siblings. */
     zoomed?: boolean;
@@ -106,9 +106,11 @@
     return index < 0 ? pane.title : `${pane.title} ${index + 1}`;
   });
   const size = $derived(sizeLabel(pane.cols ?? 0, pane.rows ?? 0));
-  const footer = $derived(inputLine(pane));
+  const statusLine = $derived(inputLine(pane));
   /** An empty pane is waiting for a host, not in trouble: no tone. */
   const tone = $derived(hasSession(pane) ? paneTone(pane) : 'empty');
+  /** A session that is not ready says why in a 28 px banner above the output. */
+  const banner = $derived(hasSession(pane) && tone !== 'ready');
   const reconnect = $derived(reconnectState(pane));
   /** This pane is the one being dragged: it dims until it lands. */
   const lifted = $derived(dockUi.dragging?.paneId === pane.id);
@@ -152,16 +154,19 @@
     if (!focused) sessions.focusPane(pane);
   }}
 >
-  <!-- svelte-ignore a11y_no_static_element_interactions (the header is the pointer's handle; the keyboard moves a pane from the More menu) -->
-  <header
-    class="head"
-    class:grab={!zoomed}
-    data-pane-drag={zoomed ? undefined : pane.id}
-    oncontextmenu={(event) => openMoveMenu(paneSource(pane.id), event, event.currentTarget)}
-  >
-    <span class="path" title={where}>{path}</span>
-    {#if size && !filesOpen}<span class="size" class:recent={sizeShown}>{size}</span>{/if}
-    {#if !single}
+  <!-- A pane alone in its tab has no header: the active tab carries its name.
+       A pane of a split keeps a 28 px header with its grid and its tools; it is
+       also the handle of a drag (`SessionDock`). -->
+  {#if !single}
+    <!-- svelte-ignore a11y_no_static_element_interactions (the header is the pointer's handle; the keyboard moves a pane from the More menu) -->
+    <header
+      class="head"
+      class:grab={!zoomed}
+      data-pane-drag={zoomed ? undefined : pane.id}
+      oncontextmenu={(event) => openMoveMenu(paneSource(pane.id), event, event.currentTarget)}
+    >
+      <span class="path" title={where}>{path}</span>
+      {#if size && !filesOpen}<span class="size">{size}</span>{/if}
       {#if hasSession(pane)}
         <button
           type="button"
@@ -184,8 +189,31 @@
       >
         <SessionIcon name="close" size={14} />
       </button>
-    {/if}
-  </header>
+    </header>
+  {/if}
+
+  <!-- Only a session that is not ready takes a line: the reason and, when it
+       applies, the one Reconnect. It is UI chrome above the output, never a
+       layer over it. -->
+  {#if banner}
+    <div
+      class="banner {tone}"
+      role="status"
+      aria-live={tone === 'failed' || tone === 'closed' ? 'assertive' : 'polite'}
+    >
+      <span class="state" title={statusLine}>{statusLine}</span>
+      {#if reconnect.can}
+        <button
+          type="button"
+          class="again sx-press"
+          title={reconnect.reason}
+          onclick={() => void connectFlow.reconnect(pane)}
+        >
+          {reconnectLabel(pane)}
+        </button>
+      {/if}
+    </div>
+  {/if}
 
   <div class="body">
     {#if hasSession(pane)}
@@ -254,31 +282,18 @@
     {/if}
   </div>
 
-  <footer class="foot {tone}">
-    <span
-      class="state"
-      title={footer}
-      role="status"
-      aria-live={tone === 'failed' || tone === 'closed' ? 'assertive' : 'polite'}
-    >
-      {footer}
-    </span>
-    {#if reconnect.can}
-      <button
-        type="button"
-        class="again sx-press"
-        title={reconnect.reason}
-        onclick={() => void connectFlow.reconnect(pane)}
-      >
-        {reconnectLabel(pane)}
-      </button>
-    {/if}
-  </footer>
+  <!-- Alone, a pane has no footer and no header: its state and grid are a
+       floating diagnostic that stays out of the way until the pane is hovered,
+       focused or just resized. The tab's dot and word say the state in words. -->
+  {#if single && hasSession(pane) && size && !filesOpen}
+    <div class="diagnostic" class:recent={sizeShown}>
+      {statusLabel(pane)} · {size}
+    </div>
+  {/if}
 </section>
 
 <style>
   .pane {
-    --pane-pad-x: 18px;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -287,10 +302,12 @@
     min-height: 0;
     overflow: hidden;
     border-radius: var(--termru-radius-pane);
-    background: var(--termru-terminal);
+    /* Pane chrome is an interface surface; the terminal body paints its own
+       palette below it. A single pane is edge to edge: no card, no radius. */
+    background: var(--termru-base);
   }
 
-  /* The focused pane of a split: a 1 px champagne line inside its edge. It is
+  /* The focused pane of a split: a 1 px iris line inside its edge. It is
      drawn over the pane and takes no clicks. */
   .pane.focused::before {
     content: '';
@@ -308,16 +325,13 @@
     gap: var(--termru-space-8);
     height: var(--termru-pane-head-h);
     flex: none;
-    padding: 0 var(--termru-space-6) 0 var(--termru-space-16);
+    padding: 0 var(--termru-space-6) 0 var(--termru-space-12);
+    border-bottom: 1px solid var(--termru-line);
     font-family: var(--termru-font-mono);
     font-size: var(--termru-text-meta-size);
     line-height: var(--termru-text-meta-lh);
     font-weight: var(--termru-text-meta-weight);
     color: var(--termru-text-3);
-  }
-
-  .pane.single .head {
-    padding-right: var(--termru-space-16);
   }
 
   /* The header is the handle of the pane: a press that moves 5 px drags it. */
@@ -346,9 +360,8 @@
     color: var(--termru-accent-text);
   }
 
-  /* The grid size is a diagnostic, not a label: it shows while the pointer is
-     over the pane, while the pane has the focus and for a moment after a resize,
-     and stays in the page (and the accessibility tree) the rest of the time. */
+  /* In a split, the grid is a quiet number in the header. It is a diagnostic,
+     not a label: it stays out of the way until the pane is hovered or focused. */
   .size {
     flex: none;
     font-variant-numeric: tabular-nums;
@@ -357,8 +370,7 @@
   }
 
   .pane:hover .size,
-  .pane:focus-within .size,
-  .size.recent {
+  .pane:focus-within .size {
     opacity: 1;
   }
 
@@ -396,47 +408,44 @@
   }
 
   /* The files cover the terminal completely, up to the pane's own header and
-     footer. */
+     banner. */
   .files-layer {
     position: absolute;
     inset: 0;
     z-index: 5;
-    background: var(--termru-terminal);
+    background: var(--termru-base);
   }
 
-  .foot {
+  /* The state line of a session that is not ready: one 28 px UI row above the
+     output, in the colour of the state, with the one Reconnect. */
+  .banner {
     display: flex;
     align-items: center;
-    gap: var(--termru-space-12);
+    gap: var(--termru-space-10);
     flex: none;
-    height: var(--termru-pane-foot-h);
-    padding: 0 var(--termru-space-16);
+    min-height: var(--termru-pane-foot-h);
+    padding: 0 var(--termru-space-12);
+    border-bottom: 1px solid var(--termru-line);
+    background: var(--termru-raised);
     font-family: var(--termru-font-mono);
     font-size: var(--termru-text-meta-size);
     line-height: var(--termru-text-meta-lh);
     font-weight: var(--termru-text-meta-weight);
-    color: var(--termru-text-3);
+    color: var(--termru-text-2);
   }
 
-  .foot.busy .state {
+  .banner.busy {
+    background: var(--termru-accent-soft);
     color: var(--termru-accent-text);
   }
 
-  /* A session that is over says so in colour and in words, across the foot of
-     the pane, and carries the one Reconnect. */
-  .foot.failed {
+  .banner.failed {
     background: var(--termru-err-soft);
-  }
-
-  .foot.failed .state {
     color: var(--termru-err-text);
   }
 
-  .foot.closed {
+  .banner.closed {
     background: var(--termru-warn-soft);
-  }
-
-  .foot.closed .state {
     color: var(--termru-warn-text);
   }
 
@@ -465,6 +474,32 @@
     button.again:hover:not(:disabled) {
       background-color: color-mix(in srgb, var(--termru-accent) 88%, var(--termru-text));
     }
+  }
+
+  /* A single pane: the grid and the state float at the foot of the output,
+     translucent over the palette, and never take a click. */
+  .diagnostic {
+    position: absolute;
+    right: var(--termru-space-10);
+    bottom: var(--termru-space-6);
+    z-index: 7;
+    padding: 1px var(--termru-space-6);
+    border-radius: var(--termru-radius-xs);
+    background: color-mix(in srgb, var(--termru-base) 78%, transparent);
+    color: var(--termru-text-3);
+    font-family: var(--termru-font-mono);
+    font-size: var(--termru-text-meta-size);
+    line-height: var(--termru-text-meta-lh);
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-fast) ease;
+  }
+
+  .pane:hover .diagnostic,
+  .pane:focus-within .diagnostic,
+  .diagnostic.recent {
+    opacity: 1;
   }
 
   .empty {
@@ -530,7 +565,7 @@
     align-items: baseline;
     gap: var(--termru-space-8);
     width: 100%;
-    min-height: 36px;
+    min-height: var(--termru-input-h);
     padding: 0 var(--termru-space-12);
     border-radius: var(--termru-radius-row);
     background: transparent;
@@ -550,7 +585,7 @@
   /* The local terminal heads the list: same row, a rule under it. */
   .pick.local {
     width: min(24rem, 90%);
-    min-height: 36px;
+    min-height: var(--termru-input-h);
     background: var(--termru-raised);
   }
 

@@ -27,12 +27,13 @@
   import { getTerminal } from '../terminal/registry';
 
   /**
-   * The Sessions page: one 46 px row with the tabs and, at the right, the
-   * tools of the session on screen; under it the panes, 12 px cards with a
-   * 6 px gap. Reconnect, Close session and the rest of the session's actions
-   * are in the pane footer and the More menu. Every tab's panes stay mounted
-   * (the inactive ones hidden) so a switch of tab is instant; the terminals
-   * themselves live in the registry.
+   * The Sessions page: one 40 px row with the tabs and, at the right, the
+   * tools of the session on screen; under it the panes, edge to edge, with a
+   * 1 px divider. A pane alone in its tab has no header or footer: its title
+   * is the tab and its state is the dot. Reconnect, Close session and the rest
+   * of the session's actions are in the status banner and the More menu.
+   * Every tab's panes stay mounted (the inactive ones hidden) so a switch of
+   * tab is instant; the terminals themselves live in the registry.
    */
   const active = $derived(sessions.active);
 
@@ -200,7 +201,8 @@
     gap: var(--termru-space-12);
     flex: none;
     height: var(--termru-tabstrip-h);
-    padding: 0 var(--termru-space-12) 0 var(--termru-space-16);
+    padding: 0 var(--termru-space-8) 0 var(--termru-space-10);
+    border-bottom: 1px solid var(--termru-line);
   }
 
   .strip-nav {
@@ -256,11 +258,12 @@
     position: relative;
   }
 
-  /* The panes sit on the page colour, 10 px from the window's edge. */
+  /* The panes meet the window's edge and each other; a 1 px divider is the
+     split handle. */
   .stage {
     position: absolute;
     inset: 0;
-    padding: 0 var(--termru-space-10) var(--termru-space-10);
+    padding: 0;
   }
 
   .stage.hidden {

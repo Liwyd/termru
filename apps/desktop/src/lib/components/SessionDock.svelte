@@ -957,7 +957,7 @@
   .dock-preview,
   .dock-landing {
     border: 1px solid var(--termru-accent);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius-lg);
   }
 
   /*

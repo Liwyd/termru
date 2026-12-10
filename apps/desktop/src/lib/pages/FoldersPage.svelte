@@ -690,7 +690,7 @@
     align-items: center;
     gap: 9px;
     width: 100%;
-    height: 30px;
+    height: var(--termru-control-h);
     min-height: 0;
     padding: 0 var(--termru-space-8);
     border-radius: var(--termru-radius-sm);
@@ -904,7 +904,7 @@
     gap: var(--termru-space-8);
     margin: 0 var(--termru-space-4);
     padding: var(--termru-space-12) var(--termru-space-8) var(--termru-space-8);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius);
     background: var(--termru-side);
   }
 

@@ -194,7 +194,7 @@ distributable under Apache-2.0 without copyleft obligations.
 
 | Font | Source | Licence | Why |
 |---|---|---|---|
-| Geist (variable) | `Geist-Variable.woff2`, copied from the `geist` package 1.9.2 (Vercel, in collaboration with basement.studio) into `apps/desktop/src/assets/fonts/`; the package itself is not a dependency | SIL OFL 1.1 (`OFL-Geist.txt` sits next to the files) | The interface typeface ("Obsidian" redesign), self-hosted |
+| Geist (variable) | `Geist-Variable.woff2`, copied from the `geist` package 1.9.2 (Vercel, in collaboration with basement.studio) into `apps/desktop/src/assets/fonts/`; the package itself is not a dependency | SIL OFL 1.1 (`OFL-Geist.txt` sits next to the files) | The desktop interface typeface, self-hosted |
 | Geist Mono (variable) | `GeistMono-Variable.woff2`, same package and folder | SIL OFL 1.1 | Addresses, data, and the terminal default, self-hosted |
 | `@fontsource/ibm-plex-mono` | npm 5.3.0 | SIL OFL 1.1 | A terminal font the user can still choose in Preferences (it was the default before Geist Mono), self-hosted |
 

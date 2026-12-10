@@ -72,7 +72,7 @@ Use this method when you want to control every file yourself. Every command
 below runs in the same directory, next to `compose.yaml` and `.env`.
 
 ```bash
-VERSION=0.6.4
+VERSION=0.7.0
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 
 mkdir -p termru-cloud && cd termru-cloud
@@ -110,7 +110,7 @@ time without racing each other.
 docker compose images
 ```
 
-The app must show `ghcr.io/liwyd/termru-cloud:0.6.4`, matching `VERSION` and
+The app must show `ghcr.io/liwyd/termru-cloud:0.7.0`, matching `VERSION` and
 the client you intend to use. If it shows an old version, the
 `TERMRU_CLOUD_VERSION` line in `.env` was not updated (or the commands ran in a
 different directory).
@@ -236,7 +236,7 @@ schema.
 
 ```bash
 # Replace with the version you are upgrading to.
-VERSION=0.6.4
+VERSION=0.7.0
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 
 cp -p compose.yaml "compose.yaml.$(date -u +%Y%m%dT%H%M%SZ).bak"
@@ -363,7 +363,7 @@ If the image is `0.1.0`, update the version and pull the current server. Back
 up first, then:
 
 ```bash
-VERSION=0.6.4
+VERSION=0.7.0
 sed -i "s|^TERMRU_CLOUD_VERSION=.*|TERMRU_CLOUD_VERSION=${VERSION}|" .env
 docker compose pull
 docker compose up -d --wait
@@ -386,7 +386,7 @@ locally from the tagged source; the build is native and needs about 2 GB of
 RAM:
 
 ```bash
-git clone --branch v0.6.4 --depth 1 https://github.com/Liwyd/termru.git
+git clone --branch v0.7.0 --depth 1 https://github.com/Liwyd/termru.git
 cd termru
 docker build -f apps/cloud-server/Dockerfile -t termru-cloud:local .
 ```

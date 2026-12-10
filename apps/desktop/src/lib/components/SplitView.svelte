@@ -157,14 +157,13 @@
     min-height: 0;
   }
 
-  /* The divider is the gap between two panes (6 px, on the page colour). A few
-     pixels either side take the pointer too; the line that shows under the
-     pointer, on focus and while it is held is a 2 px champagne bar inside the
-     gap. */
+  /* The divider is the 1 px seam between two panes. A few pixels either side
+     take the pointer too; the iris bar that shows under the pointer, on focus
+     and while it is held is drawn inside the seam. */
   .divider {
     position: relative;
     flex: 0 0 var(--termru-divider-w);
-    background: transparent;
+    background: var(--termru-line);
     cursor: col-resize;
     touch-action: none;
   }

@@ -386,13 +386,13 @@
     flex: none;
     padding: 0 var(--termru-space-8);
     border: 1px solid var(--termru-border);
-    border-radius: 999px;
+    border-radius: var(--termru-radius-xs);
     font-size: var(--termru-text-meta-size);
     line-height: 18px;
     color: var(--termru-text-2);
   }
 
-  /* A host that can be imported: a neutral chip. Champagne is the dialog's one
+  /* A host that can be imported: a neutral chip. Iris is the dialog's one
      primary button and the ticks. */
   .chip.new {
     border-color: transparent;

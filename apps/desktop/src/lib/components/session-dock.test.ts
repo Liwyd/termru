@@ -298,15 +298,16 @@ async function reconnectAll(): Promise<void> {
 }
 
 describe('the handles of a drag', () => {
-  it('are the tab and the pane header: there is no dock button', () => {
+  it('are the tab and the header of a pane in a split: there is no dock button', () => {
     openTab('one');
     openTab('two');
     sessions.splitActive('columns');
     mountPage();
     expect(target.querySelector('[data-tab-dock], [data-pane-dock]')).toBeNull();
     expect(target.querySelectorAll('[data-tab-drag]')).toHaveLength(2);
-    // Every pane of every tab has its header.
-    expect(target.querySelectorAll('[data-pane-drag]')).toHaveLength(3);
+    // The split's two panes have headers; a pane alone in its tab is dragged
+    // by its tab.
+    expect(target.querySelectorAll('[data-pane-drag]')).toHaveLength(2);
     expect(target.textContent).not.toContain('Dock');
   });
 
@@ -425,10 +426,8 @@ describe('the handles of a drag', () => {
     pointer(window, 'pointerup', 150, 150);
     expect(order()).toEqual([tab.id]);
     expect(tab.root).toBe(root);
-    // The header of that pane is the same handle for the same tab.
-    await pickUp(paneHeader(tab.panes[0].id));
-    expect(dockUi.dragging).toEqual({ tabId: tab.id });
-    pointer(window, 'pointerup', 50, 20);
+    // A single pane has no header of its own: the tab is its one handle.
+    expect(paneElement(tab.panes[0].id).querySelector('header')).toBeNull();
   });
 
   it('cannot pick up the header of an expanded pane', () => {

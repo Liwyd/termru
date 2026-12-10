@@ -87,8 +87,10 @@ security-relevant part of this list is also tracked in the
   cover one and the palette can not insert one.
 * **No drag and drop of a host onto a tab.** The tabs can be reordered by
   dragging, and a host is opened with a click, Enter or the palette.
-* **The terminal follows the theme of the app.** A host can not have a
-  terminal theme of its own; Preferences offer System, Light and Dark.
+* **One terminal theme applies to every host.** The desktop choice in
+  Preferences (Dracula by default) covers every terminal; a host cannot have a
+  theme of its own. Android ignores `terminal.theme` and keeps its shipped
+  dark and light terminal colours, which follow the interface theme.
 * **The sync covers the configuration, not the sessions.** The open
   terminals, the window geometry and the layout are device-local.
 * **The pane header shows the title the remote shell sets** (OSC 0/2); the

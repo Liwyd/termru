@@ -260,7 +260,7 @@ describe('the status of a host in the list', () => {
     for (const tab of [...sessions.tabs]) sessions.tabs = sessions.tabs.filter((t) => t !== tab);
   });
 
-  it('is a green dot and the word Live, as on the Hosts page, not a champagne pill', () => {
+  it('is a green dot and the word Live, as on the Hosts page, not a tinted pill', () => {
     openSession('atlas');
     mountPage();
     click(treeItem('Europe'));

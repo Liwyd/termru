@@ -23,6 +23,7 @@
   import { intents } from '../stores/intents.svelte';
   import { defaultPrefs, prefs } from '../stores/prefs.svelte';
   import { shortcuts } from '../stores/shortcuts.svelte';
+  import { TERMINAL_THEMES, terminalThemeById } from '../terminal/theme';
   import type {
     AppInfo,
     CursorStyle,
@@ -208,6 +209,16 @@
     { value: 'off', label: 'Keep full motion' },
   ];
 
+  /** The palette behind the picker and its five-dot specimen. */
+  const chosenTheme = $derived(terminalThemeById(prefs.prefs.terminal.theme));
+  const swatches = $derived([
+    String(chosenTheme.colors.background),
+    String(chosenTheme.colors.red),
+    String(chosenTheme.colors.green),
+    String(chosenTheme.colors.blue),
+    String(chosenTheme.colors.foreground),
+  ]);
+
   // ---- notices -------------------------------------------------------------
 
   function previewNotice(): void {
@@ -365,6 +376,36 @@
                     <option value={theme.value}>{theme.label}</option>
                   {/each}
                 </select>
+              </div>
+
+              <div class="row">
+                <div class="text">
+                  <label class="name" for="pref-terminal-theme">Terminal theme</label>
+                  <p class="desc" id="pref-terminal-theme-desc">
+                    The colours inside the terminal. Dracula is the default.
+                  </p>
+                </div>
+                <div class="theme-pick">
+                  <span class="swatches" aria-hidden="true">
+                    {#each swatches as colour (colour)}
+                      <span style:background={colour}></span>
+                    {/each}
+                  </span>
+                  <select
+                    id="pref-terminal-theme"
+                    class="compact wide"
+                    aria-describedby="pref-terminal-theme-desc"
+                    value={chosenTheme.id}
+                    onchange={(event) => {
+                      const value = event.currentTarget.value;
+                      void patch((draft) => (draft.terminal.theme = value));
+                    }}
+                  >
+                    {#each TERMINAL_THEMES as theme (theme.id)}
+                      <option value={theme.id}>{theme.label}</option>
+                    {/each}
+                  </select>
+                </div>
               </div>
 
               <div class="row">
@@ -881,7 +922,7 @@
   .sec-title:focus-visible {
     outline: var(--termru-focus-w) solid var(--termru-accent-text);
     outline-offset: var(--termru-focus-offset);
-    border-radius: 4px;
+    border-radius: var(--termru-radius-sm);
   }
 
   /* ---- setting rows: the name and what it does, the control at the right ---- */
@@ -978,6 +1019,34 @@
     font-size: var(--termru-text-secondary-size);
     color: var(--termru-text-3);
     pointer-events: none;
+  }
+
+  /* The terminal theme: five dots of the palette beside its name. */
+  .theme-pick {
+    display: flex;
+    align-items: center;
+    gap: var(--termru-space-10);
+    flex: none;
+  }
+
+  .theme-pick select {
+    width: 168px;
+  }
+
+  .swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--termru-line);
+    border-radius: var(--termru-radius-sm);
+    background: var(--termru-raised-2);
+  }
+
+  .swatches span {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
   }
 
   /* A compact select, as the frame's small mono "Block ▾". */
@@ -1089,7 +1158,7 @@
     max-width: 330px;
     margin-top: var(--termru-space-4);
     padding: var(--termru-space-12) var(--termru-space-16);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius);
     background: var(--termru-side);
   }
 

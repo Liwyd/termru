@@ -396,7 +396,7 @@
     gap: var(--termru-space-8);
     width: 220px;
     min-width: 0;
-    height: 30px;
+    height: var(--termru-control-h);
     padding: 0 var(--termru-space-10);
     border-radius: var(--termru-radius-button);
     background: var(--termru-raised);
@@ -441,7 +441,7 @@
   }
 
   .inspector-toggle {
-    width: 30px;
+    width: var(--termru-control-h);
     padding: 0;
     justify-content: center;
   }
@@ -459,7 +459,7 @@
     }
 
     .import {
-      width: 30px;
+      width: var(--termru-control-h);
       padding: 0;
       justify-content: center;
     }

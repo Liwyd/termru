@@ -3,7 +3,7 @@
 
   /**
    * The body of a list and inspector page: the content on the left and the
-   * inspector (340 px) on the right, the way the Hosts page lays them out.
+   * inspector (320 px) on the right, the way the Hosts page lays them out.
    * Both scroll on their own. When the room is short of what the two need (by
    * the width of this box, not of the window: the sidebar takes its share
    * first) the inspector goes under the content and the whole body scrolls, so
@@ -89,7 +89,8 @@
 
     .insp-slot > :global(.insp) {
       flex: none;
-      margin: 0 var(--termru-space-10) var(--termru-space-10);
+      border-left: 0;
+      border-top: var(--termru-border-w) solid var(--termru-line);
       overflow: visible;
     }
   }

@@ -14,3 +14,16 @@ export function uiPlatform(): UiPlatform {
   if (/Win/.test(hint)) return 'windows';
   return 'linux';
 }
+
+/**
+ * The Android touch shell, which the same bundle builds for `target_os =
+ * android` (`main.ts` mounts `MobileApp` instead of the desktop shell).
+ *
+ * The redesign of the desktop is deliberately desktop-only: Android keeps the
+ * shipped "Obsidian Mobile" tokens, geometry and terminal palettes. The shell
+ * is marked on `<html data-shell>` before mount so CSS and the terminal can
+ * resolve the right set.
+ */
+export function isAndroidShell(): boolean {
+  return import.meta.env.TAURI_ENV_PLATFORM === 'android';
+}

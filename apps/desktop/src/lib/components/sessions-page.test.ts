@@ -2,8 +2,8 @@
 /**
  * The Sessions page (frames 2 and 3): the terminal context menu, find in the
  * terminal, the multi-line paste question, the question before a live
- * session closes, and what the pane header, footer and toolbar say in each
- * state.
+ * session closes, and what the pane chrome, the banner and the toolbar say in
+ * each state.
  */
 
 import { flushSync, mount, unmount } from 'svelte';
@@ -702,39 +702,47 @@ describe('closing a tab', () => {
   });
 });
 
-describe('pane header and footer', () => {
+describe('pane chrome', () => {
   const pathOf = (pane: Pane) =>
     document.querySelector(`[data-pane-id="${pane.id}"] .path`)?.textContent?.trim();
-  const footerOf = (pane: Pane) =>
+  const bannerOf = (pane: Pane) =>
     document
-      .querySelector(`[data-pane-id="${pane.id}"] footer`)
+      .querySelector(`[data-pane-id="${pane.id}"] .banner`)
+      ?.textContent?.replace(/\s+/g, ' ')
+      .trim() ?? null;
+  const diagnosticOf = (pane: Pane) =>
+    document
+      .querySelector(`[data-pane-id="${pane.id}"] .diagnostic`)
       ?.textContent?.replace(/\s+/g, ' ')
       .trim();
   const headerOf = (pane: Pane) =>
     document.querySelector(`[data-pane-id="${pane.id}"] header`) as HTMLElement;
   const paneEl = (pane: Pane) =>
     document.querySelector(`[data-pane-id="${pane.id}"]`) as HTMLElement;
+  const activeTabName = () => document.querySelector('li.tab.active .name')?.textContent?.trim();
 
-  it('alone in its tab: `host · title` and the grid in the header, no split controls', () => {
+  it('alone in its tab: no header or footer, the active tab carries the name, and state and grid are a floating diagnostic', () => {
     const { pane } = openTab('atlas-prod');
     mountPage();
     terminalOf(pane).term.resize(132, 32);
     flushSync();
-    expect(pathOf(pane)).toBe('atlas-prod · shell');
-    expect(headerOf(pane).textContent).toContain('132 × 32');
-    expect(headerOf(pane).querySelector('button')).toBeNull();
+    expect(activeTabName()).toBe('atlas-prod');
+    expect(headerOf(pane)).toBeNull();
+    expect(paneEl(pane).querySelector('footer')).toBeNull();
+    expect(diagnosticOf(pane)).toBe('Connected · 132 × 32');
     // Nothing to tell it from: no focus mark.
     expect(paneEl(pane).classList.contains('focused')).toBe(false);
     expect(paneEl(pane).hasAttribute('aria-current')).toBe(false);
   });
 
-  it('has a footer with the state, in the one-pane tab as well', () => {
+  it('a ready session takes no banner: the tab dot and word are the state', () => {
     const { pane } = openTab('atlas-prod');
     mountPage();
-    expect(footerOf(pane)).toBe('Ready · UTF-8');
+    expect(bannerOf(pane)).toBeNull();
+    expect(document.querySelector('li.tab .state.quiet')?.textContent).toBe('Connected');
   });
 
-  it('says where the session is in the tooltip of the header: user@host:port and the folder', () => {
+  it('says where the session is in the tooltip of a split header: user@host:port and the folder', () => {
     hosts.groups = [
       {
         id: 'g1',
@@ -761,13 +769,15 @@ describe('pane header and footer', () => {
     );
     const pane = sessions.activePaneOf(sessions.tabs.find((entry) => entry.id === tab.id) as Tab);
     mountPage();
+    sessions.splitActive('columns');
+    flushSync();
     expect(
       document.querySelector(`[data-pane-id="${pane?.id}"] .path`)?.getAttribute('title'),
     ).toBe('ops@192.0.2.10:22 · Production / Europe');
     hosts.groups = [];
   });
 
-  it('in a split: the focused pane is marked, and the footer carries the state', () => {
+  it('in a split: the headers carry the names, the focused pane is marked, and the grid shows on it', () => {
     const { tab, pane } = openTab('atlas-prod');
     mountPage();
     const second = sessions.splitActive('columns') as Pane;
@@ -783,7 +793,7 @@ describe('pane header and footer', () => {
     expect(tab.panes).toHaveLength(2);
     expect(pathOf(pane)).toBe('atlas-prod · shell');
     expect(pathOf(second)).toBe('atlas-prod · shell');
-    expect(footerOf(pane)).toBe('Ready · UTF-8');
+    expect(document.querySelector(`[data-pane-id="${pane.id}"] footer`)).toBeNull();
     expect(headerOf(pane).textContent).toContain('66 × 24');
     expect(paneEl(pane).classList.contains('focused')).toBe(true);
     expect(paneEl(pane).getAttribute('aria-current')).toBe('true');
@@ -797,6 +807,8 @@ describe('pane header and footer', () => {
   it('uses the title the remote shell set', () => {
     const { pane } = openTab('atlas-prod');
     mountPage();
+    sessions.splitActive('columns');
+    flushSync();
     sessions.setPaneTitle(pane.id, 'ops@atlas: /srv/atlas\u0007');
     flushSync();
     expect(pathOf(pane)).toBe('atlas-prod · ops@atlas: /srv/atlas');
@@ -805,7 +817,7 @@ describe('pane header and footer', () => {
     expect(pathOf(pane)).toBe('atlas-prod · shell');
   });
 
-  it('says why a pane takes no input, in sentence case', () => {
+  it('says why a pane takes no input, in sentence case, in the banner', () => {
     const { pane } = openTab('atlas-prod');
     mountPage();
     sessions.splitActive('columns');
@@ -817,14 +829,14 @@ describe('pane header and footer', () => {
       last_error: 'reset',
     });
     flushSync();
-    expect(footerOf(pane)).toContain('Reconnecting · attempt 2');
+    expect(bannerOf(pane)).toContain('Reconnecting · attempt 2');
 
     sessions.applyStatus(pane, { state: 'failed', category: 'auth', message: 'denied' });
     flushSync();
-    expect(footerOf(pane)).toContain('Failed · denied');
+    expect(bannerOf(pane)).toContain('Failed · denied');
   });
 
-  it('keeps the forward summary out of the pane footer: the toolbar chip is the one place', () => {
+  it('keeps the forward summary out of the pane chrome: the toolbar chip is the one place', () => {
     const forwards = [
       {
         kind: 'local' as const,
@@ -839,23 +851,21 @@ describe('pane header and footer', () => {
     const { pane } = openTab('atlas-prod');
     pane.host = host('atlas-prod', { forwards });
     mountPage();
-    expect(footerOf(pane)).toBe('Ready · UTF-8');
-    expect(document.querySelector(`[data-pane-id="${pane.id}"] footer`)?.textContent).not.toContain(
-      '5432',
-    );
+    expect(paneEl(pane).querySelector('footer')).toBeNull();
+    expect(paneEl(pane).textContent).not.toContain('5432');
   });
 
-  it('offers Reconnect in the footer of a session that is over, and only then', () => {
+  it('offers Reconnect in the banner of a session that is over, and only then', () => {
     const { pane } = openTab('atlas-prod');
     mountPage();
     const again = () =>
-      document.querySelector<HTMLButtonElement>(`[data-pane-id="${pane.id}"] footer button`);
+      document.querySelector<HTMLButtonElement>(`[data-pane-id="${pane.id}"] .banner button`);
     expect(again()).toBeNull();
 
     sessions.applyStatus(pane, { state: 'failed', category: 'network', message: 'down' });
     flushSync();
     expect(again()?.textContent?.trim()).toBe('Reconnect');
-    expect(footerOf(pane)).toContain('Failed · down');
+    expect(bannerOf(pane)).toContain('Failed · down');
   });
 
   it('has exactly one Reconnect in a pane that is over, and leaves its output uncovered', () => {
@@ -868,13 +878,13 @@ describe('pane header and footer', () => {
       (button) => button.textContent?.trim() === 'Reconnect',
     );
     expect(buttons).toHaveLength(1);
-    expect(buttons[0].closest('footer')).not.toBeNull();
+    expect(buttons[0].closest('.banner')).not.toBeNull();
     // Nothing is laid over the last output: no overlay, no dimming layer.
     expect(section.querySelector('.overlay')).toBeNull();
     expect(section.querySelector('[role="alert"]')).toBeNull();
-    // The footer says what happened and why, in the words of the state.
-    expect(footerOf(pane)).toContain('Disconnected · gave up after 5 attempts');
-    expect(section.querySelector('footer')?.classList.contains('closed')).toBe(true);
+    // The banner says what happened and why, in the words of the state.
+    expect(bannerOf(pane)).toContain('Disconnected · gave up after 5 attempts');
+    expect(section.querySelector('.banner')?.classList.contains('closed')).toBe(true);
     // A failed pane too.
     sessions.applyStatus(pane, { state: 'failed', category: 'network', message: 'timed out' });
     flushSync();
@@ -883,11 +893,11 @@ describe('pane header and footer', () => {
         (button) => button.textContent?.trim() === 'Reconnect',
       ),
     ).toHaveLength(1);
-    expect(section.querySelector('footer')?.classList.contains('failed')).toBe(true);
-    expect(footerOf(pane)).toContain('Failed · timed out');
+    expect(section.querySelector('.banner')?.classList.contains('failed')).toBe(true);
+    expect(bannerOf(pane)).toContain('Failed · timed out');
   });
 
-  it('keeps the output readable while a lost connection is retried: a chip, not a cover', () => {
+  it('keeps the output readable while a lost connection is retried: a banner, not a cover', () => {
     const { pane } = openTab('atlas-prod');
     mountPage();
     sessions.applyStatus(pane, {
@@ -899,7 +909,12 @@ describe('pane header and footer', () => {
     flushSync();
     const section = document.querySelector(`[data-pane-id="${pane.id}"]`) as HTMLElement;
     expect(section.querySelector('.overlay')).toBeNull();
-    expect(section.querySelector('.chip')?.textContent).toContain('Reconnecting (attempt 2) in 3s');
+    expect(section.querySelector('.banner')?.textContent).toContain('Reconnecting · attempt 2');
+    expect(section.querySelector('.banner')?.classList.contains('busy')).toBe(true);
+    // The banner is UI chrome above the terminal, not a layer over it.
+    expect(section.querySelector('.banner')?.nextElementSibling?.classList.contains('body')).toBe(
+      true,
+    );
   });
 
   it('shows a degraded session in its tab and in the sidebar with a colour and a word', () => {
@@ -931,7 +946,10 @@ describe('pane header and footer', () => {
     const created = sessions.splitActive('columns') as Pane;
     flushSync();
     expect(pathOf(created)).toBe('empty pane');
-    expect(footerOf(created)).toContain('No session');
+    expect(document.querySelector(`[data-pane-id="${created.id}"] .empty`)?.textContent).toContain(
+      'No session',
+    );
+    expect(bannerOf(created)).toBeNull();
     // An empty pane has nothing to expand.
     expect(headerOf(created).querySelector('[aria-label="Expand the pane"]')).toBeNull();
   });
@@ -1291,8 +1309,10 @@ describe('the files of a session in its pane', () => {
     // The terminal is still mounted (its session goes on), but takes no keys.
     expect(terminalLayer()?.inert).toBe(true);
     expect(getTerminal(pane.id)).toBeDefined();
-    // The pane header says what it shows, and the grid size is not shown for a terminal that is not.
-    expect(document.querySelector('.pane .path')?.textContent).toBe('web-1 · files');
+    // A single pane has no header: the files fill it, and the grid diagnostic
+    // (which belongs to the terminal view) is gone.
+    expect(document.querySelector('.pane header')).toBeNull();
+    expect(document.querySelector('.pane .diagnostic')).toBeNull();
 
     click(document.querySelector('[aria-label="Show the terminal"]') as HTMLElement);
     await settle();

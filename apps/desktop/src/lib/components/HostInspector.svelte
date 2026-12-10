@@ -331,14 +331,15 @@
 />
 
 <style>
+  /* The inspector is a side panel, not a card: it fills its 320 px column and
+     meets the window edge, separated from the list by one hairline. */
   .insp {
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    margin: 0 var(--termru-space-10) var(--termru-space-10) 0;
-    padding: var(--termru-space-20) var(--termru-space-20) var(--termru-space-16);
-    border-radius: var(--termru-radius-lg);
+    padding: var(--termru-space-16);
+    border-left: var(--termru-border-w) solid var(--termru-line);
     background: var(--termru-side);
     overflow: auto;
   }
@@ -460,7 +461,7 @@
     align-items: flex-start;
     gap: var(--termru-space-6);
     padding: var(--termru-space-12) var(--termru-space-12) var(--termru-space-12);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius);
     background: var(--termru-warn-soft);
   }
 
@@ -554,7 +555,7 @@
   .link {
     min-height: 0;
     padding: 0;
-    border-radius: 3px;
+    border-radius: var(--termru-radius-xs);
     background: none;
     color: var(--termru-accent-text);
     text-decoration: underline;
@@ -611,7 +612,7 @@
     flex: none;
     width: 18px;
     height: 18px;
-    border-radius: 5px;
+    border-radius: var(--termru-radius-sm);
     background: var(--termru-raised);
     color: var(--termru-text);
     font-size: 10.5px;
@@ -695,7 +696,7 @@
     max-width: 100%;
     height: 22px;
     padding: 0 8px;
-    border-radius: 6px;
+    border-radius: var(--termru-radius-xs);
     background: var(--termru-raised);
     color: var(--termru-text-2);
     font-size: 12px;

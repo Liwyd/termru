@@ -56,8 +56,10 @@
     lost?: Snippet;
   } = $props();
 
-  // These variables live with the xterm callback as long as the pane's
-  // registry entry does. Mobile keeps terminal components mounted across tabs.
+  // The palette of the terminal, for the chrome around xterm (padding, the
+  // connecting overlay): it follows the theme, not the UI surfaces.
+  const look = $derived(appearanceFromPrefs());
+
   let modifiers = $state({ ...noTerminalModifiers });
   function sendKey(key: TerminalKey): void {
     if (!handle) return;
@@ -210,7 +212,7 @@
   });
 </script>
 
-<div class="terminal-layout" class:mobile>
+<div class="terminal-layout" class:mobile style:--terminal-bg={look.theme.colors.background}>
   <div class="terminal-wrap">
     <div class="terminal" bind:this={container}></div>
 
@@ -280,7 +282,7 @@
     position: relative;
     height: 100%;
     min-height: 0;
-    background: var(--termru-terminal);
+    background: var(--terminal-bg);
   }
 
   /* The padding sits on this wrapper: the fit addon measures the terminal
@@ -288,7 +290,7 @@
   .terminal {
     height: 100%;
     padding: var(--termru-space-6) var(--pane-pad-x, 18px);
-    background: var(--termru-terminal);
+    background: var(--terminal-bg);
     overflow: hidden;
   }
 
@@ -301,7 +303,7 @@
     justify-content: center;
     gap: var(--termru-space-12);
     padding: var(--termru-space-16);
-    background: color-mix(in srgb, var(--termru-terminal) 88%, transparent);
+    background: color-mix(in srgb, var(--terminal-bg) 88%, transparent);
     color: var(--termru-text-2);
     font-size: var(--termru-text-body-size);
     line-height: var(--termru-text-body-lh);

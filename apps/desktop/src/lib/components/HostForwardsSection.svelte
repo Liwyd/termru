@@ -259,7 +259,7 @@
     flex-direction: column;
     gap: var(--termru-space-12);
     padding: var(--termru-space-16);
-    border-radius: var(--termru-radius-pane);
+    border-radius: var(--termru-radius);
     background: var(--termru-side);
     min-width: 0;
   }
