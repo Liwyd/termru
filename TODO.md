@@ -1,16 +1,11 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.6.4 published** (2026-12-10,
-[release](https://github.com/Liwyd/termru/releases/tag/v0.6.4),
-[run 48405891567](https://github.com/Liwyd/termru/actions/runs/48405891567)).
-It makes sync work with a self-hosted server on plain `http://`, accepts
-usernames as account identifiers and 4-character account passwords, and fixes
-the Play bundle check that stopped 0.6.3. `v0.6.3` was tagged but never
-published: its Android job rejected the bundle because cleartext traffic is now
-enabled; the tag stays in place, and 0.6.4 replaced it. `v0.6.0` was tagged but
-never published: its release build stopped on a Maven Central rate limit
-(HTTP 429); 0.6.1 replaced it. The Google Play upload is deferred; see below.
-
+State of the tree: **0.7.0 published** (2026-12-10,
+[release](https://github.com/Liwyd/termru/releases/tag/v0.7.0),
+[run 48438727474](https://github.com/Liwyd/termru/actions/runs/48438727474)).
+It ships the Nocturne & Iris desktop redesign and the eleven-palette terminal
+theme picker; Android keeps its shipped Obsidian look. 0.6.4 remains the last
+release of the sync/account set described in its checkpoint below.
 The Android app has still not run on a real device or emulator; browser and
 jsdom checks do not prove native installer, keyboard, inset or
 window-manager behavior. The Google Play upload is deferred (see below).
@@ -43,6 +38,9 @@ Current state of the code, kept ready for when Play is revisited:
   is now **No** for encryption in transit. The v0.6.2 bundle (versionCode
   6002) remains the copy kept outside the repository until a Play account
   exists.
+* The v0.7.0 release run rebuilt and verified the bundle again; it is the
+  `android-play-bundle` artifact of run 48438727474 (18,167,860 bytes), not
+  attached to the release and not uploaded.
 
 To resume later, in order:
 
@@ -55,9 +53,9 @@ To resume later, in order:
    `PLAY_RELEASE_STATUS=completed` makes tagged releases automatic.
 4. Rotate the service-account key before storing it as a secret.
 
-A manual **Android** run takes a `commit`/tag input, so the current v0.6.4
+A manual **Android** run takes a `commit`/tag input, so the current v0.7.0
 bundle can be rebuilt with
-`gh workflow run android.yml -f commit=v0.6.4 -f play_track=internal`
+`gh workflow run android.yml -f commit=v0.7.0 -f play_track=internal`
 without re-running or mutating the published release.
 
 Residual dependency alert: Dependabot reports `glib` 0.18.5
@@ -66,6 +64,68 @@ It is fixed only in glib 0.20.0, while Tauri 2.12.7 → wry 0.57 →
 webkit2gtk 2.0.2 → gtk 0.18 requires glib `^0.18`; there is no compatible
 upgrade in this stack. Track the Tauri/wry GTK 0.20 migration. The pageant
 alert (GHSA-662x-8wvj-2276) is fixed on main with pageant 0.2.5.
+
+---
+
+## Release checkpoint — 0.7.0
+
+### What it contains
+
+* Desktop: the **Nocturne & Iris** redesign — an iris accent, layered neutral
+  surfaces and a warm-paper light set, 28 px controls, 44 px rows, a 320 px
+  inspector, a 2/4/6/8 px radius ladder, flat primary fills and no shadow on
+  docked panes. Every page, inspector, dialog, menu and editor uses the same
+  tokens. Android keeps the Obsidian tokens, geometry and dialogs.
+* Desktop sessions: a single pane has no header or footer; the active tab
+  carries the title and the terminal is edge to edge. State and grid are a
+  floating diagnostic; a session that is not ready shows a 28 px banner with
+  the reason and Reconnect above the output. Split panes keep 28 px headers
+  and 1 px dividers.
+* Desktop: **Terminal theme** in Preferences, eleven palettes with Dracula as
+  the default (`terminal.theme`). Each palette passes one deterministic
+  legibility pass. Android keeps its shipped dark/light terminal palettes and
+  ignores the preference.
+* Changelog, ADR 0022, limitations, accessibility and performance notes, and
+  the README screenshot are updated; manifests and lockfiles are 0.7.0.
+
+### Verification after publication
+
+* Release run 48438727474 passed every job. `Upload to Google Play` is skipped,
+  as expected: `PLAY_PUBLISH` is false. The first CI run on the release commit
+  failed the Play bundle gate: routing the mount through `isAndroidShell()`
+  stopped Vite from dropping the desktop shell, so the updater commands were
+  in the Play bundle. `b9566c1` keeps the build-time conditional inline;
+  `scripts/check-play-bundle.sh` passes locally and in CI.
+* `v0.7.0` is published, not a draft or prerelease, and is marked Latest. Tag
+  object `2806c4b` points at `b9566c18e6f93f88b876e38771531a2cd7544f60`,
+  which was `main` at publication. It has 21 assets, including
+  `termru-cloud-manager.sh` with its checksum and `termru-cloud.env.example`.
+* Spot checks: `latest.json` is 0.7.0, lists all six platforms and points at
+  the v0.7.0 tag. The downloaded ARM64 APK matches `ANDROID-SHA256SUMS`
+  (`fe2bcce3491115b11376853cb1049343d3460b20c7897ee80386309713845622`), and
+  `SHA256SUMS` holds 20 entries.
+* `ghcr.io/liwyd/termru-cloud:0.7.0` and `:latest` both resolve to the same
+  index digest
+  (`sha256:ea22a3c0eb73a3b3bcaed859b8b72796a9b8c0bb21fd904dbc54d140d9797d50`);
+  the linux/amd64 manifest is
+  `sha256:863c105500b012bdfe6da505c65a17b6be3a77e6c9f561344e7e001871e98161`.
+* The Play AAB passed CI and is the `android-play-bundle` artifact of the run
+  (18,167,860 bytes), not attached to the release, as intended.
+
+### Still manual
+
+* Walk through the redesigned desktop in a real window: single-pane chrome,
+  split headers, the Reconnect banner, the floating diagnostic, every
+  inspector, dialog and menu, and all eleven terminal palettes in light and
+  dark. The build machine has no window manager; the checks are jsdom and
+  headless Chrome.
+* Install the APK and run the Android checklist in `docs/android.md` on a real
+  device or emulator; Android still has not run on a device.
+* Google Play Console remains deferred (see above). The current Data safety
+  answers say sync is not always encrypted.
+* Try plain `http://` sync from a device on a trusted network and confirm the
+  warning appears; the automated tests cover the client and server rules, not
+  the Android network stack.
 
 ---
 
