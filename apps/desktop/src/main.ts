@@ -16,10 +16,14 @@ import './app.css';
 // before the first paint, or a frame of desktop colours would flash on Android.
 document.documentElement.dataset.shell = isAndroidShell() ? 'android' : 'desktop';
 // Build the touch shell only for the Android Tauri target. Keep the desktop
-// shell and its platform-specific commands out of the Android bundle.
-const { default: App } = isAndroidShell()
-  ? await import('./lib/mobile/MobileApp.svelte')
-  : await import('./App.svelte');
+// shell and its platform-specific commands out of the Android bundle. The
+// condition stays inline: Vite folds the build-time constant and drops the
+// unreached shell, and the Play bundle check requires the desktop updater
+// commands to be absent.
+const { default: App } =
+  import.meta.env.TAURI_ENV_PLATFORM === 'android'
+    ? await import('./lib/mobile/MobileApp.svelte')
+    : await import('./App.svelte');
 
 const app = mount(App, {
   target: document.getElementById('app') as HTMLElement,
