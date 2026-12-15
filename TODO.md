@@ -1,14 +1,12 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.7.0 published** (2026-12-10,
-[release](https://github.com/Liwyd/termru/releases/tag/v0.7.0),
-[run 48438727474](https://github.com/Liwyd/termru/actions/runs/48438727474)).
-It ships the Nocturne & Iris desktop redesign and the eleven-palette terminal
-theme picker; Android keeps its shipped Obsidian look. 0.6.4 remains the last
-release of the sync/account set described in its checkpoint below.
-The Android app has still not run on a real device or emulator; browser and
-jsdom checks do not prove native installer, keyboard, inset or
-window-manager behavior. The Google Play upload is deferred (see below).
+State of the tree: **0.7.1 prepared** (2026-12-15). This patch adds user-triggered
+Myket app-page, review and update intents in Android Settings → About, and
+updates the P-521 ECDSA dependency chain for RUSTSEC-2026-0662.
+The Myket resubmission steps and device checks are in [docs/myket.md](docs/myket.md).
+Native behavior with Myket installed/absent still requires a device check;
+store approval and review availability are controlled by Myket.
+Google Play publishing remains deferred as described below.
 
 ---
 

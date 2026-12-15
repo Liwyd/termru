@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-15
+
+### Added
+
+* Android: **Settings → About → Myket** offers explicit actions to open
+  Termru’s store page, write a review, and check for updates using Myket’s
+  documented Android intents. If Myket is unavailable, the app shows an error.
+  These actions are absent from the Google Play edition.
+
+### Fixed
+
+* Security: upgrade the P-521 ECDSA dependency chain to patched releases for
+  RUSTSEC-2026-0662, restoring the advisory gate without adding an exception.
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

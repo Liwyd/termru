@@ -21,3 +21,8 @@
 #-renamesourcefileattribute SourceFile
 # Tauri loads the Android bridges and their commands through reflection.
 -keep class com.liwyd.termru.DocumentsPlugin { *; }
+
+# WebView calls these methods by their JavaScript names in release builds.
+-keepclassmembers class com.liwyd.termru.MainActivity$* {
+    @android.webkit.JavascriptInterface <methods>;
+}

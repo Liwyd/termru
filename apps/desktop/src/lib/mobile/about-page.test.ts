@@ -34,6 +34,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   delete window.TermruAssets;
+  delete window.TermruMarket;
   settingsUi.close();
   await overlaysSettled();
   if (app) await unmount(app);
@@ -94,6 +95,51 @@ describe('the update section', () => {
     expect(target.textContent).not.toContain('Check for updates');
     expect(target.querySelector('.update-panel')).toBeNull();
     expect(callsOf('update_check')).toHaveLength(0);
+  });
+});
+
+describe('Myket actions', () => {
+  it('offers explicit actions only on Android outside the Play build', async () => {
+    vi.stubEnv('TAURI_ENV_PLATFORM', 'android');
+    const open = vi.fn();
+    window.TermruMarket = { open };
+    await start();
+    expect(open).not.toHaveBeenCalled();
+    click(row('Open in Myket'));
+    click(row('Rate and review in Myket'));
+    click(row('Check for updates in Myket'));
+    expect(open.mock.calls).toEqual([['details'], ['comment'], ['check-update']]);
+  });
+
+  it.each([
+    ['android', 'play'],
+    ['linux', ''],
+  ])('hides Myket on %s with distribution %s', async (platform, distribution) => {
+    vi.stubEnv('TAURI_ENV_PLATFORM', platform);
+    vi.stubEnv('VITE_TERMRU_DISTRIBUTION', distribution);
+    await start();
+    expect(target.textContent).not.toContain('Myket');
+  });
+
+  it('explains missing bridges and native launch failures', async () => {
+    vi.stubEnv('TAURI_ENV_PLATFORM', 'android');
+    await start();
+    click(row('Open in Myket'));
+    await vi.waitFor(() =>
+      expect(target.querySelector('[role="alert"]')?.textContent).toContain('Could not open Myket'),
+    );
+    window.TermruMarket = {
+      open: () => {
+        throw new Error('Bridge failed');
+      },
+    };
+    click(row('Open in Myket'));
+    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')).not.toBeNull());
+    window.TermruMarket = { open: vi.fn() };
+    click(row('Rate and review in Myket'));
+    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')).toBeNull());
+    window.dispatchEvent(new Event('termru-market-unavailable'));
+    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')).not.toBeNull());
   });
 });
 

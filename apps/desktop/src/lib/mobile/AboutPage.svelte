@@ -3,9 +3,11 @@
   import BottomSheet from '../components/BottomSheet.svelte';
   import { api } from '../ipc';
   import { openUrl } from '../ipc-backend';
+  import { isAndroidShell } from '../platform';
   import { PRIVACY_POLICY_URL, SOURCE_URL } from './links';
   import { LICENSES, loadLicense, type License } from './licenses';
   import MobileIcon from './MobileIcon.svelte';
+  import { openMyket, type MyketAction } from './myket';
   import PageFrame from './PageFrame.svelte';
   import SettingsRow from './SettingsRow.svelte';
   import { settingsUi } from './settings-ui.svelte';
@@ -29,10 +31,13 @@
   let name = $state('');
   let infoFailed = $state(false);
   let licensesOpen = $state(false);
+  let marketError = $state(false);
   /** The license whose text is open in the sheet. */
   let shown = $state<License['file'] | null>(null);
 
   onMount(() => {
+    const unavailable = () => (marketError = true);
+    window.addEventListener('termru-market-unavailable', unavailable);
     void api
       .appInfo()
       .then((info) => {
@@ -40,12 +45,17 @@
         name = info.name;
       })
       .catch(() => (infoFailed = true));
+    return () => window.removeEventListener('termru-market-unavailable', unavailable);
   });
 
   const text = $derived(shown ? loadLicense(shown) : null);
 
   function openExternal(url: string): void {
     void openUrl(url).catch(() => {});
+  }
+
+  function launchMyket(action: MyketAction): void {
+    marketError = !openMyket(action);
   }
 
   function toggle(file: License['file']): void {
@@ -61,6 +71,35 @@
       {#if name}<SettingsRow compact title="Build" value={name} />{/if}
     </div>
   </section>
+
+  {#if isAndroidShell() && !play}
+    <section class="m-group" aria-labelledby="ab-myket">
+      <h2 class="m-lbl" id="ab-myket">Myket</h2>
+      <div class="m-card">
+        <SettingsRow
+          icon="ext"
+          title="Open in Myket"
+          external
+          onclick={() => launchMyket('details')}
+        />
+        <SettingsRow
+          icon="star"
+          title="Rate and review in Myket"
+          external
+          onclick={() => launchMyket('comment')}
+        />
+        <SettingsRow
+          icon="refresh"
+          title="Check for updates in Myket"
+          external
+          onclick={() => launchMyket('check-update')}
+        />
+      </div>
+      {#if marketError}
+        <p role="alert">Could not open Myket. Install or enable the Myket app and try again.</p>
+      {/if}
+    </section>
+  {/if}
 
   <section class="m-group" aria-labelledby="ab-updates">
     <h2 class="m-lbl" id="ab-updates">Updates</h2>

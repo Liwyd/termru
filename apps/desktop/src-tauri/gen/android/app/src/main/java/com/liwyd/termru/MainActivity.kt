@@ -1,5 +1,8 @@
 package com.liwyd.termru
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -59,7 +62,39 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(InsetsBridge(), "TermruInsets")
     // Settings > About shows the licenses that ship inside the APK.
     webView.addJavascriptInterface(LicensesBridge(), "TermruAssets")
+    if (BuildConfig.DISTRIBUTION != "play") {
+      webView.addJavascriptInterface(MarketBridge(), "TermruMarket")
+    }
     publishInsets()
+  }
+
+  // Only the three supported Myket actions can be requested from the page.
+  private inner class MarketBridge {
+    @JavascriptInterface
+    fun open(action: String) {
+      val path = when (action) {
+        "details" -> "details"
+        "comment" -> "comment"
+        "check-update" -> "check-update"
+        else -> return
+      }
+      runOnUiThread {
+        val uri = Uri.Builder().scheme("myket").authority(path)
+          .appendQueryParameter("id", packageName).build()
+        val intent = Intent(Intent.ACTION_VIEW, uri).setPackage("ir.mservices.market")
+        try {
+          startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+          publishMarketFailure()
+        } catch (e: SecurityException) {
+          publishMarketFailure()
+        }
+      }
+    }
+  }
+
+  private fun publishMarketFailure() {
+    webView?.evaluateJavascript("window.dispatchEvent(new Event('termru-market-unavailable'))", null)
   }
 
   private fun publishInsets() {
