@@ -1,12 +1,28 @@
 # Termru — status, open work and rules
 
-State of the tree: **0.7.1 prepared** (2026-12-15). This patch adds user-triggered
-Myket app-page, review and update intents in Android Settings → About, and
-updates the P-521 ECDSA dependency chain for RUSTSEC-2026-0662.
+State of the tree: **0.7.1 published** (2026-12-15,
+[release](https://github.com/Liwyd/termru/releases/tag/v0.7.1),
+[release run](https://github.com/Liwyd/termru/actions/runs/49596834083),
+[CI](https://github.com/Liwyd/termru/actions/runs/49596797958)).
+This patch adds user-triggered Myket app-page, review and update intents in
+Android Settings → About and patches the P-521 ECDSA dependency chain for
+RUSTSEC-2026-0662. Development used `gpt-6-luna` with parent review.
+
+* CI passed all seven jobs. Local frontend verification passed all 1,838 tests,
+  lint/typecheck and desktop/Android/Play builds.
+* The release passed tests, supply-chain checks, all desktop and Android builds,
+  Flatpak packaging, container publication and GitHub publication. One existing
+  SSH session E2E failed on the first attempt and passed on the failed-job rerun;
+  the same test passed in CI. Google Play upload remains intentionally deferred.
+* The public release is stable, with 21 assets. `latest.json` advertises 0.7.1
+  for all six signed platforms. The ARM64 APK is 17,738,444 bytes; its SHA-256
+  is `2557b17708adb9e7d3cd5aa1ff1cde1d1151595809277e7ddf0b61126d82b97a`,
+  matching the published `ANDROID-SHA256SUMS`. The downloaded APK contains the
+  Myket bridge and intent actions in its release DEX.
+
 The Myket resubmission steps and device checks are in [docs/myket.md](docs/myket.md).
 Native behavior with Myket installed/absent still requires a device check;
 store approval and review availability are controlled by Myket.
-Google Play publishing remains deferred as described below.
 
 ---
 
