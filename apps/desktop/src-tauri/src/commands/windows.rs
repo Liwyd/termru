@@ -303,7 +303,7 @@ fn content_coordinates(
     let dx = x - f64::from(origin.x);
     let dy = y - f64::from(origin.y);
     (scale.is_finite() && scale > 0.0 && contains(dx, dy, size.width, size.height))
-        .then(|| (dx / scale, dy / scale))
+        .then_some((dx / scale, dy / scale))
 }
 
 fn contains(x: f64, y: f64, width: u32, height: u32) -> bool {

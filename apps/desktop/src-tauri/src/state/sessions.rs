@@ -1288,7 +1288,7 @@ async fn run_cycle(
                     if let Ok(session) = opened {
                         manager.set_session(id, Some(session.clone()));
                         pump.session = Some(session);
-                        deferred.extend(held.drain(..));
+                        deferred.append(&mut held);
                     }
                     // On failure the final statuses are already queued in
                     // `ev_rx`; they are forwarded below.
