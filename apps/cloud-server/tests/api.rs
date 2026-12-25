@@ -1146,6 +1146,143 @@ async fn a_stale_base_revision_is_reported_as_a_conflict() {
     assert_eq!(server_record["payload"]["name"], "web-2");
 }
 
+fn encrypted_vault_fixture(marker: u8) -> serde_json::Value {
+    use base64::Engine;
+    let encode = |bytes: Vec<u8>| base64::engine::general_purpose::STANDARD_NO_PAD.encode(bytes);
+    json!({
+        "version": 1,
+        "salt": encode(vec![marker; 16]),
+        "nonce": encode(vec![marker.wrapping_add(1); 12]),
+        "ciphertext": encode(vec![marker.wrapping_add(2); 32]),
+    })
+}
+
+#[tokio::test]
+async fn password_vault_is_disabled_without_disclosing_or_storing_payloads() {
+    let server = server!();
+    let (access, _, _) = register(&server, "vault-disabled@example.com").await;
+    let read = send(&server.router, "GET", "/v1/vault", Some(&access), None).await;
+    assert_eq!(read.status, StatusCode::OK);
+    assert_eq!(
+        read.body,
+        json!({"enabled": false, "revision": null, "payload": null})
+    );
+
+    let write = send(
+        &server.router,
+        "PUT",
+        "/v1/vault",
+        Some(&access),
+        Some(json!({"base_revision": null, "payload": encrypted_vault_fixture(1)})),
+    )
+    .await;
+    assert_eq!(write.status, StatusCode::FORBIDDEN);
+    let read_again = send(&server.router, "GET", "/v1/vault", Some(&access), None).await;
+    assert_eq!(
+        read_again.body,
+        json!({"enabled": false, "revision": null, "payload": null})
+    );
+}
+
+#[tokio::test]
+async fn password_vault_is_account_scoped_and_uses_optimistic_revisions() {
+    let server = server_with!(|config| config.password_backup_enabled = true);
+    let (alice, _, _) = register(&server, "vault-alice@example.com").await;
+    let (bob, _, _) = register(&server, "vault-bob@example.com").await;
+    let payload = encrypted_vault_fixture(3);
+    let first = send(
+        &server.router,
+        "PUT",
+        "/v1/vault",
+        Some(&alice),
+        Some(json!({"base_revision": null, "payload": payload})),
+    )
+    .await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(first.body, json!({"revision": 1}));
+
+    let alice_read = send(&server.router, "GET", "/v1/vault", Some(&alice), None).await;
+    assert_eq!(
+        alice_read.body,
+        json!({"enabled": true, "revision": 1, "payload": encrypted_vault_fixture(3)})
+    );
+    let bob_read = send(&server.router, "GET", "/v1/vault", Some(&bob), None).await;
+    assert_eq!(
+        bob_read.body,
+        json!({"enabled": true, "revision": null, "payload": null})
+    );
+
+    let stale = send(
+        &server.router,
+        "PUT",
+        "/v1/vault",
+        Some(&alice),
+        Some(json!({"base_revision": null, "payload": encrypted_vault_fixture(4)})),
+    )
+    .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT);
+
+    let second = send(
+        &server.router,
+        "PUT",
+        "/v1/vault",
+        Some(&alice),
+        Some(json!({"base_revision": 1, "payload": encrypted_vault_fixture(4)})),
+    )
+    .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+    assert_eq!(second.body, json!({"revision": 2}));
+
+    let malformed = send(
+        &server.router,
+        "PUT",
+        "/v1/vault",
+        Some(&alice),
+        Some(json!({"base_revision": 2, "payload": {"version": 1}})),
+    )
+    .await;
+    assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn deleting_an_account_cascades_its_password_vault() {
+    let server = server_with!(|config| config.password_backup_enabled = true);
+    let (access, _, device) = register(&server, "vault-delete@example.com").await;
+    let user_id: Uuid = server
+        .pool
+        .get()
+        .await
+        .expect("database connection")
+        .query_one("SELECT user_id FROM devices WHERE id = $1", &[&device])
+        .await
+        .expect("registered device")
+        .get("user_id");
+    let stored = send(
+        &server.router,
+        "PUT",
+        "/v1/vault",
+        Some(&access),
+        Some(json!({"base_revision": null, "payload": encrypted_vault_fixture(9)})),
+    )
+    .await;
+    assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);
+    let deleted = delete_account(&server, &access, PASSWORD).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let count: i64 = server
+        .pool
+        .get()
+        .await
+        .expect("database connection")
+        .query_one(
+            "SELECT count(*) FROM password_vaults WHERE user_id = $1",
+            &[&user_id],
+        )
+        .await
+        .expect("vault count")
+        .get(0);
+    assert_eq!(count, 0);
+}
+
 #[tokio::test]
 async fn a_delete_produces_a_tombstone() {
     let server = server!();

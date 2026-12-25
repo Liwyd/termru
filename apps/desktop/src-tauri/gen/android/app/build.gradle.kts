@@ -15,17 +15,15 @@ val tauriProperties = Properties().apply {
 }
 val releaseKeystorePath = System.getenv("TERMRU_ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
 
-// Which edition this is: "github" (the default: the APK that Termru publishes
-// itself, which updates itself) or "play" (Google Play, which delivers the
-// updates; the same switch is the cargo feature `play` and the Vite variable
-// VITE_TERMRU_DISTRIBUTION). Only the self-updating edition gets the update
+// Which edition this is: "github" (the default, self-updating), or a store
+// edition ("play" or "myket") which receives updates from its store. Only the self-updating edition gets the update
 // permission, the installer query, the file provider and the Kotlin plugin
 // (src/selfupdate); the Play edition ships without any of them.
 val distribution = (System.getenv("TERMRU_DISTRIBUTION")?.takeIf { it.isNotBlank() } ?: "github")
 require(distribution.matches(Regex("[a-z0-9_-]+"))) {
     "TERMRU_DISTRIBUTION must be lowercase letters, digits, - or _ (got '$distribution')"
 }
-val selfUpdates = distribution != "play"
+val selfUpdates = distribution != "play" && distribution != "myket"
 
 android {
     compileSdk = 37

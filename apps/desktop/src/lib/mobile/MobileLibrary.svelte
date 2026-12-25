@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { uiCount } from '../i18n/ui-text';
   import SessionDialog from '../components/SessionDialog.svelte';
   import { deleteImpact, deleteSentence, parentOptions } from '../folders';
   import { api } from '../ipc';
@@ -20,8 +21,7 @@
 
   const hostCount = (groupId: string): number =>
     hosts.hosts.filter((host) => host.group_id === groupId).length;
-  const plural = (count: number, noun: string): string =>
-    `${count} ${noun}${count === 1 ? '' : 's'}`;
+  const plural = uiCount;
 
   function edit(next: Item, remove = false): void {
     item = next;

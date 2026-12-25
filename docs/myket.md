@@ -1,12 +1,14 @@
 # Myket integration
 
+The dedicated Myket APK is `Termru_<version>_arm64-v8a_myket.apk`. It keeps the package (`com.liwyd.termru`) and release signing identity used by the existing listing. It does not carry Termru's GitHub updater or Android package-installer permission; Myket distributes its updates. The standard GitHub APK remains self-updating, and the Google Play AAB remains separate.
+
 Android builds distributed outside Google Play show three actions under Settings > About > Myket. Each action opens the installed Myket app using an Android view intent. The app page, review screen and update screen are opened only when the user selects the corresponding action. Myket handles review eligibility and update availability.
 
 The intent uses the running app's package name. Release builds must retain the package name and signing identity of the existing Myket listing. After uploading a new signed APK, submit it for review in the Myket developer console. The listing and its review actions cannot be verified against the new release until Myket approves it.
 
 ## Submit a release
 
-1. Download the signed `Termru_<version>_arm64-v8a.apk` from the corresponding GitHub release. Verify the version and signing certificate against the existing Myket release before uploading it.
+1. Download the signed `Termru_<version>_arm64-v8a_myket.apk` from the corresponding GitHub release. Verify the version and signing certificate against the existing Myket release before uploading it.
 2. In the Myket developer console, open the existing Termru application, upload the APK as a new version and submit it for review. Complete any requested review notes or changes, then resubmit if necessary.
 3. Wait for approval and publication before testing the public listing and review screen with that release.
 

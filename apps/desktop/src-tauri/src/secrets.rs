@@ -172,6 +172,77 @@ impl SecretStore {
         Self::get(host_id, kind).is_some()
     }
 
+    /// Stores the derived cloud-vault key under an account/server-scoped
+    /// credential name. The account password itself is never retained.
+    pub fn set_vault_key(scope: &str, encoded_key: &str) -> Result<(), CommandError> {
+        Self::set(
+            &format!("vault:{scope}"),
+            SecretKind::Passphrase,
+            encoded_key,
+        )
+    }
+
+    /// Reads the derived cloud-vault key, if this installation has logged in
+    /// since vault encryption was enabled.
+    pub fn get_vault_key(scope: &str) -> Option<String> {
+        Self::get(&format!("vault:{scope}"), SecretKind::Passphrase)
+    }
+
+    pub fn delete_vault_key(scope: &str) -> Result<(), CommandError> {
+        Self::delete(&format!("vault:{scope}"), SecretKind::Passphrase)
+    }
+
+    /// Marks a password deletion so an offline device will not restore the
+    /// stale cloud copy on its next sync.
+    pub fn set_vault_deleted(scope: &str, host_id: &str) -> Result<(), CommandError> {
+        Self::set(
+            &format!("vault-tombstone:{scope}:{host_id}"),
+            SecretKind::Passphrase,
+            "deleted",
+        )
+    }
+
+    pub fn has_vault_deleted(scope: &str, host_id: &str) -> bool {
+        Self::get(
+            &format!("vault-tombstone:{scope}:{host_id}"),
+            SecretKind::Passphrase,
+        )
+        .is_some()
+    }
+
+    pub fn clear_vault_deleted(scope: &str, host_id: &str) -> Result<(), CommandError> {
+        Self::delete(
+            &format!("vault-tombstone:{scope}:{host_id}"),
+            SecretKind::Passphrase,
+        )
+    }
+
+    pub fn set_vault_baseline(
+        scope: &str,
+        host_id: &str,
+        fingerprint: &str,
+    ) -> Result<(), CommandError> {
+        Self::set(
+            &format!("vault-baseline:{scope}:{host_id}"),
+            SecretKind::Passphrase,
+            fingerprint,
+        )
+    }
+
+    pub fn get_vault_baseline(scope: &str, host_id: &str) -> Option<String> {
+        Self::get(
+            &format!("vault-baseline:{scope}:{host_id}"),
+            SecretKind::Passphrase,
+        )
+    }
+
+    pub fn clear_vault_baseline(scope: &str, host_id: &str) -> Result<(), CommandError> {
+        Self::delete(
+            &format!("vault-baseline:{scope}:{host_id}"),
+            SecretKind::Passphrase,
+        )
+    }
+
     /// Whether a credential store is reachable on this machine.
     ///
     /// A machine without one (a CI runner, a headless server) is a missing

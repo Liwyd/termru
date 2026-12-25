@@ -174,6 +174,7 @@ fn test_config(database_url: String) -> Config {
         request_timeout: std::time::Duration::from_secs(30),
         max_body_bytes: 1024 * 1024,
         trust_forwarded_for: false,
+        password_backup_enabled: false,
     }
 }
 

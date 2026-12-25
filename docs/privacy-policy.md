@@ -18,8 +18,9 @@ statement below in the source code.
   reporting**, and it contains no third-party SDK for any of them.
 * Your hosts, settings and secrets are stored **on your device**. Passwords,
   key passphrases and private keys are kept in the Android Keystore-backed
-  credential store, never in the app's database, never in a log and never
-  in sync.
+  credential store, never in the app's database or logs. If your sync server
+  enables encrypted password backup, saved SSH passwords can also be sent as
+  client-encrypted data. Key passphrases and private keys never sync.
 * The app connects only to servers **you choose**: your SSH servers and,
   if you turn it on, your own sync server. A build downloaded from GitHub also
   asks GitHub for new releases; the build from Google Play never does.
@@ -52,7 +53,8 @@ apps cannot read. Termru turns Android's app backup off (`allowBackup` is
   keys, and the sync sign-in token. They are stored in the Android
   Keystore-backed credential store, whose key cannot be exported from the
   device. Saving a password or passphrase is your choice; otherwise Termru asks
-  each time.
+  each time. Saved SSH passwords may also be included in the optional encrypted
+  sync backup when the server administrator has enabled it.
 * **Logs:** a daily rotating diagnostic log in the app's private storage. It
   records application events and errors (for example that a connection failed).
   It may contain host names and addresses of connections. It never contains
@@ -115,11 +117,15 @@ The server receives:
   events (such as sign-in, failed sign-in and account deletion) with the client
   address.
 
-The server **never receives** passwords, key passphrases, private keys, trusted
-host keys, terminal contents or files. Sync is not end-to-end encrypted: the
-synced library is stored on the server in readable form, so the operator of the
-server can read it. Choose a server you trust, and do not put secrets in host
-descriptions, environment variables or startup commands.
+When enabled by its administrator, the server receives a client-encrypted
+backup of saved SSH passwords. The sync account password is also sent to the
+server during sign-in or registration for authentication, so the server
+operator is part of the trust boundary; use HTTPS and choose a server you
+trust. Key passphrases, private keys, trusted host keys, terminal contents and
+files are never sent to the sync server. Sync is not end-to-end encrypted for
+the synced library: that library is stored on the server in readable form, so
+the operator can read it. Do not put secrets in host descriptions,
+environment variables or startup commands.
 
 The server operator is the party that holds this data and decides how long it
 is kept (the Termru cloud server keeps it until the account is deleted).

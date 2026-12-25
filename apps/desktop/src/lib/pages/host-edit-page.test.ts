@@ -258,7 +258,7 @@ describe('the page', () => {
     open(host());
     await vi.waitFor(() =>
       expect(target.querySelector('[aria-labelledby="sec-auth"] .stored')?.textContent).toContain(
-        'A password is stored on this device',
+        'A password is stored in this device’s credential store',
       ),
     );
     // There is no rail of credentials any more: the summary holds the preview only.
@@ -461,7 +461,9 @@ describe('the local credential rail', () => {
     answers.set('secret_has', true);
     open(host());
     await vi.waitFor(() =>
-      expect(target.textContent).toContain('A password is stored on this device'),
+      expect(target.textContent).toContain(
+        'A password is stored in this device’s credential store',
+      ),
     );
     // Asking the credential store is not an edit.
     expect(target.querySelector('.pill')).toBeNull();
@@ -479,12 +481,16 @@ describe('the local credential rail', () => {
   it('reports a credential store that refuses to forget', async () => {
     answers.set('secret_has', true);
     open(host());
-    await vi.waitFor(() => expect(target.textContent).toContain('A password is stored'));
+    await vi.waitFor(() =>
+      expect(target.textContent).toContain(
+        'A password is stored in this device’s credential store',
+      ),
+    );
     failures.set('secret_delete', 'the credential store is locked');
     click(findButton(target, 'Forget password'));
     await vi.waitFor(() => expect(notices.visible.at(-1)?.kind).toBe('error'));
     expect(noticeText(notices.visible.at(-1))).toContain('the credential store is locked');
-    expect(target.textContent).toContain('A password is stored');
+    expect(target.textContent).toContain('A password is stored in this device’s credential store');
   });
 
   it('says nothing is stored for a new host, and offers nothing to forget', () => {

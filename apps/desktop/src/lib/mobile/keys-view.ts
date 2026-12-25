@@ -1,4 +1,5 @@
 import type { Host } from '../types';
+import { uiCount, uiText } from '../i18n/ui-text';
 
 /**
  * What the Keys page says about an identity: the type badge (`ED25519`,
@@ -55,8 +56,8 @@ export function usedBy(identityId: string, hosts: readonly Host[]): Host[] {
 
 /** `Used by 2 hosts`, `Used by 1 host`, `Not used yet`. */
 export function usedText(count: number): string {
-  if (count === 0) return 'Not used yet';
-  return `Used by ${count} ${count === 1 ? 'host' : 'hosts'}`;
+  if (count === 0) return uiText('Not used yet');
+  return `${uiText('Used by')} ${uiCount(count, 'host')}`;
 }
 
 /** `Nov 14, 2026`: when an identity was made. */

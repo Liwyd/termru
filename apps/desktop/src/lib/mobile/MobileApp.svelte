@@ -48,6 +48,7 @@
   route.browserHistory = true;
 
   const settingsRoutes: RouteId[] = ['folders', 'sync', 'preferences'];
+  const persian = import.meta.env.VITE_TERMRU_DISTRIBUTION === 'myket';
   // The Google Play build is updated by Play: it never checks for, downloads or
   // installs an update itself, and has no update UI (Settings > About says so).
   // The updater is loaded behind a build-time condition, so the Play bundle
@@ -69,6 +70,22 @@
   const filesOpen = $derived(focused && pane !== null && sessionUi.filesPaneId === pane.id);
 
   onMount(() => {
+    const html = document.documentElement;
+    const oldDir = html.dir;
+    const oldLang = html.lang;
+    if (persian) {
+      html.dir = 'rtl';
+      html.lang = 'fa';
+    }
+    return () => {
+      if (persian) {
+        html.dir = oldDir;
+        html.lang = oldLang;
+      }
+    };
+  });
+
+  onMount(() => {
     void (async () => {
       await Promise.all([prefs.load(), hosts.load()]);
       await sessions.restoreLayout();
@@ -77,7 +94,10 @@
     })();
     void sync.load();
     // The background check that lights the dot on Settings.
-    if (import.meta.env.VITE_TERMRU_DISTRIBUTION !== 'play') {
+    if (
+      import.meta.env.VITE_TERMRU_DISTRIBUTION !== 'play' &&
+      import.meta.env.VITE_TERMRU_DISTRIBUTION !== 'myket'
+    ) {
       void import('../stores/updates.svelte').then((module) => {
         updates = module.updates;
         module.updates.start();

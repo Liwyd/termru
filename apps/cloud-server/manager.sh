@@ -1550,6 +1550,12 @@ cmd_install() {
 
   if [ "$had_env" -eq 0 ]; then
     write_fresh_env "$(openssl rand -hex 32)"
+    info "Saved SSH passwords can be backed up as encrypted data. Private keys and key passphrases are never included."
+    if confirm "Enable encrypted saved-password backup?" y; then
+      env_set TERMRU_PASSWORD_BACKUP_ENABLED true
+    else
+      env_set TERMRU_PASSWORD_BACKUP_ENABLED false
+    fi
   fi
   ensure_env_defaults
   apply_network_mode

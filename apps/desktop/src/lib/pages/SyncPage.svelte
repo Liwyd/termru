@@ -502,16 +502,23 @@
             <li>Hosts and folders</li>
             <li>Identities (names, comments, fingerprints)</li>
             <li>Preferences</li>
+            <li>Saved SSH passwords when the server has encrypted password backup enabled</li>
           </ul>
         </div>
         <div class="list">
           <h2 class="label">Stays on this device</h2>
           <ul>
-            <li>Passwords and key passphrases</li>
+            <li>Key passphrases</li>
             <li>Private keys and their paths</li>
             <li>Host key decisions</li>
           </ul>
         </div>
+        <p class="note wide">
+          When enabled by the server, saved SSH passwords are encrypted on this device before sync.
+          Your sync account password is also used to sign in to the server, so choose a server you
+          trust and use HTTPS. The manager enables backup by default on a fresh install; an
+          administrator can disable it. SSH key passphrases and private keys are never included.
+        </p>
         <p class="note wide">Local work and SSH sessions never wait for sync</p>
       </section>
     </div>

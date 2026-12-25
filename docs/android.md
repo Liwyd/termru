@@ -87,30 +87,35 @@ installation confirmation from **Settings → About**; a dot on the Settings ite
 of the navigation says an update is waiting. The OS may first ask permission
 to install updates from Termru.
 
-## Two editions: GitHub APK and Google Play
+## Three Android editions: GitHub, Google Play and Myket
 
-The same package (`com.liwyd.termru`), version and version code ship in two
-editions. They differ only in how they are updated:
+The same package (`com.liwyd.termru`), version and version code ship in three
+editions. Store builds use the same release key as the GitHub APK, and differ
+in update delivery:
 
-| | GitHub APK | Google Play bundle |
+| | GitHub APK | Google Play bundle | Myket APK |
 |---|---|---|
-| Updates | the app downloads, verifies and installs them | Google Play delivers them |
-| Permissions | `INTERNET`, `REQUEST_INSTALL_PACKAGES` | `INTERNET` |
-| Self-update code | Kotlin `UpdatePlugin`, update file provider, installer query | none |
-| Rust | update commands talk to GitHub | stand-in commands that refuse (`updates/play.rs`) |
-| Web bundle | update UI in **Settings → About** | no update commands; About says "Updates are delivered by Google Play" |
-| Format and ABIs | APK, `arm64-v8a` | AAB, `arm64-v8a` and `x86_64` |
+| Updates | the app downloads, verifies and installs them | Google Play delivers them | Myket delivers them |
+| Permissions | `INTERNET`, `REQUEST_INSTALL_PACKAGES` | `INTERNET` | `INTERNET` |
+| Self-update code | Kotlin `UpdatePlugin`, update file provider, installer query | none | none |
+| Rust | update commands talk to GitHub | store commands refuse | store commands refuse |
+| Web bundle | update UI in **Settings → About** | no update commands; About identifies Google Play | no update commands; About identifies Myket |
+| Format and ABIs | APK, `arm64-v8a` | AAB, `arm64-v8a` and `x86_64` | APK, `arm64-v8a` |
+
+The Android release workflow verifies and publishes both APKs. The Myket file
+uses the `_myket.apk` suffix and is intentionally excluded from the updater's
+`latest.json`; the store delivers its updates.
 
 One switch selects the edition in three places; set all three for a Play build:
 
-* `TERMRU_DISTRIBUTION=play` for Gradle: `app/build.gradle.kts` adds the
+- `TERMRU_DISTRIBUTION=play` for Gradle: `app/build.gradle.kts` adds the
   self-update source set (`app/src/selfupdate`: the install permission, the
   query, the provider and the Kotlin plugin) to the debug and release build
   types only when the value is not `play`, and exposes it as
   `BuildConfig.DISTRIBUTION`;
-* the cargo feature `play` of `termru-desktop` (`--features play`), which does
+- the cargo feature `play` of `termru-desktop` (`--features play`), which does
   nothing outside Android;
-* `VITE_TERMRU_DISTRIBUTION=play` for Vite, which Tauri's
+- `VITE_TERMRU_DISTRIBUTION=play` for Vite, which Tauri's
   `beforeBuildCommand` inherits.
 
 Build the Play bundle locally (it is unsigned; Gradle only signs when the
@@ -124,6 +129,18 @@ npm run tauri -- android build --ci --aab --target aarch64 x86_64 --features pla
 # src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab
 ../../scripts/check-play-bundle.sh   # the web bundle has no update command
 ```
+
+Build the Myket APK with the matching three distribution switches. It uses the
+release package and signing key, retains the Myket intents, and omits the
+self-update sources:
+
+```sh
+export TERMRU_DISTRIBUTION=myket VITE_TERMRU_DISTRIBUTION=myket
+npm run tauri -- android build --ci --apk --target aarch64 --features myket
+../../scripts/check-play-bundle.sh dist myket
+```
+
+The APK output is `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk` before signing. The release workflow signs it as `Termru_<version>_arm64-v8a_myket.apk` and checks its certificate, manifest permissions, package, version, ABI and bundled licenses.
 
 Native libraries stay uncompressed and 16 KB aligned (`useLegacyPackaging =
 false`, NDK 29), which Google Play requires. `targetSdk` is 37; Google Play
@@ -154,11 +171,11 @@ GitHub release. The `aab` job
 Uploading to Google Play is a separate, reusable workflow
 (`play-upload.yml`, with `r0adkll/upload-google-play`). It runs
 
-* from `release.yml` after the GitHub release is published, when the
+- from `release.yml` after the GitHub release is published, when the
   repository variable `PLAY_PUBLISH` is `true` and the version is not a
   prerelease (a prerelease would take the version code of the stable version
   after it, and Play accepts a code once);
-* from a manual run of **Android** that is given a `play_track`.
+- from a manual run of **Android** that is given a `play_track`.
 
 The "What's new" text (500 characters, `en-US`) comes from the entries of the
 version's `CHANGELOG.md` section that mention Android
@@ -166,14 +183,14 @@ version's `CHANGELOG.md` section that mention Android
 improvements and fixes. Write the Android entries of the changelog for the
 people who read them in Play.
 
-| Setting | Kind | Meaning |
-|---|---|---|
-| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | secrets | the release key of the APK (required); the bundle falls back to it |
-| `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD` | secrets, optional | a separate upload key for the bundle, all four or none |
-| `PLAY_SERVICE_ACCOUNT_JSON` | secret, optional | the JSON key of the service account that may release the app; without it the upload is skipped (a manual upload fails instead) |
-| `PLAY_PUBLISH` | variable | `true` uploads every stable release to Google Play |
-| `PLAY_TRACK` | variable | the track for releases (`internal` when empty) |
-| `PLAY_RELEASE_STATUS` | variable | `completed` (default), or `draft` until the app's first release is published in the Play Console |
+| Setting                                                                                                                         | Kind              | Meaning                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`                             | secrets           | the release key of the APK (required); the bundle falls back to it                                                             |
+| `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD` | secrets, optional | a separate upload key for the bundle, all four or none                                                                         |
+| `PLAY_SERVICE_ACCOUNT_JSON`                                                                                                     | secret, optional  | the JSON key of the service account that may release the app; without it the upload is skipped (a manual upload fails instead) |
+| `PLAY_PUBLISH`                                                                                                                  | variable          | `true` uploads every stable release to Google Play                                                                             |
+| `PLAY_TRACK`                                                                                                                    | variable          | the track for releases (`internal` when empty)                                                                                 |
+| `PLAY_RELEASE_STATUS`                                                                                                           | variable          | `completed` (default), or `draft` until the app's first release is published in the Play Console                               |
 
 [`packaging/android/play/play-console-setup.md`](../packaging/android/play/play-console-setup.md)
 walks through creating the app, Play App Signing with the existing key, the

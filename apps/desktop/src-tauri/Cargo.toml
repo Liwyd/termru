@@ -23,6 +23,9 @@ path = "src/main.rs"
 # play`). Play delivers its updates: the build neither registers the Kotlin
 # updater nor carries the GitHub update commands. It does nothing elsewhere.
 play = []
+# The Myket edition has the same store-delivered update policy, with Myket
+# market links retained in the Android bridge.
+myket = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -42,6 +45,12 @@ termru-store = { workspace = true }
 termru-ssh = { workspace = true }
 async-trait = "0.1"
 base64 = "0.22"
+aes-gcm = "0.11"
+argon2 = "0.6"
+getrandom = "0.3"
+sha2 = "0.10"
+hex = "0.4"
+hmac = "0.12"
 uuid = { workspace = true }
 # Opens a link from terminal output in the system browser. The capability
 # (capabilities/default.json) limits it to http, https and mailto.

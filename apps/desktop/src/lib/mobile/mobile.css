@@ -69,6 +69,18 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Persian UI is RTL; terminal text and machine addresses keep their natural order. */
+:root[dir='rtl'] .mobile-terminal,
+:root[dir='rtl'] .mobile-terminal-stack,
+:root[dir='rtl'] .xterm,
+:root[dir='rtl'] .mono,
+:root[dir='rtl'] input[type='url'],
+:root[dir='rtl'] input[type='number'] {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+
 .mobile-shell main,
 .mobile-terminal-stack {
   position: relative;

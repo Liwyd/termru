@@ -394,7 +394,7 @@ const COPY: Record<NoticeKey, Copy> = {
   'credential.stored': {
     kind: 'success',
     title: 'Saved to the credential store',
-    description: () => 'This device keeps it. It is never synced.',
+    description: () => 'Saved in this device’s credential store.',
   },
   'credential.store-failed': {
     kind: 'error',

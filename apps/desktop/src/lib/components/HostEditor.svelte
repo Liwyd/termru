@@ -571,7 +571,7 @@
             <EditorSection
               id="sec-auth"
               title="Sign-in"
-              blurb="Choose a password, a local identity or your SSH agent. Nothing secret is synced."
+              blurb="Choose a password, a local identity or your SSH agent. Saved SSH passwords may be backed up as encrypted data if the sync server enables it; key passphrases and private keys are never synced."
             >
               <div class="choices" role="radiogroup" aria-label="Authentication method">
                 {#each AUTH_CHOICES as choice (choice.value)}
@@ -622,8 +622,9 @@
                 <div class="stored" aria-live="polite">
                   {#if credential.password === true}
                     <p>
-                      A password is stored on this device. It is used when you connect and never
-                      appears in logs, toasts or sync payloads.
+                      A password is stored in this device’s credential store. If the sync server
+                      enables encrypted password backup, it may also be backed up as encrypted data.
+                      It never appears in logs or notices.
                     </p>
                     <button
                       type="button"

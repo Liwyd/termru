@@ -4,10 +4,16 @@
 # bundle must not contain the update commands at all (not even unused).
 #
 #   TAURI_ENV_PLATFORM=android VITE_TERMRU_DISTRIBUTION=play npm run build
-#   scripts/check-play-bundle.sh [dist-dir]
+#   scripts/check-play-bundle.sh [dist-dir] [play|myket]
 set -euo pipefail
 
 DIST="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/apps/desktop/dist}"
+STORE="${2:-play}"
+case "$STORE" in
+  play) notice='delivered by Google Play' ;;
+  myket) notice='به‌روزرسانی‌ها توسط مایکت ارائه می‌شوند' ;;
+  *) echo "check-play-bundle: unsupported store '$STORE'" >&2; exit 1 ;;
+esac
 [[ -d "$DIST" ]] || { echo "check-play-bundle: no build output at $DIST" >&2; exit 1; }
 
 commands=(update_check update_download update_cancel update_install update_open_release update_save_package)
@@ -22,8 +28,8 @@ for command in "${commands[@]}"; do
 done
 
 # The bundle must be the touch app (the desktop shell has its own updater).
-grep -rIlq -F -- 'delivered by Google Play' "$DIST" \
-  || { echo "check-play-bundle: the Play notice is missing: is this the Play build?" >&2; status=1; }
+grep -rIlq -F -- "$notice" "$DIST" \
+  || { echo "check-play-bundle: the $STORE notice is missing: is this the $STORE build?" >&2; status=1; }
 
 ((status == 0)) && echo "check-play-bundle: ok ($DIST)"
 exit "$status"

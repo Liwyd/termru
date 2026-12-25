@@ -363,6 +363,31 @@ describe('preserving the terminal while docking across layouts', () => {
     expect(callsOf('session_close')).toHaveLength(0);
   });
 
+  it('renames the remaining tab when the extracted pane supplied its title', () => {
+    const store = new SessionStore();
+    const { tab, first, second } = readyLocalBranch(store);
+    first.title = 'A';
+    second.title = 'B';
+    tab.title = 'B';
+
+    expect(store.extractPane({ tabId: tab.id, paneId: second.id })).toBe(true);
+
+    expect(store.tabs.map((entry) => entry.title)).toEqual(['A', 'B']);
+  });
+
+  it('keeps a custom tab title when extracting a pane with a matching name', () => {
+    const store = new SessionStore();
+    const { tab, first, second } = readyLocalBranch(store);
+    first.title = 'A';
+    second.title = 'B';
+    tab.title = 'B';
+
+    store.rename(tab, 'My workspace');
+    expect(store.extractPane({ tabId: tab.id, paneId: second.id })).toBe(true);
+
+    expect(store.tabs.map((entry) => entry.title)).toEqual(['My workspace', 'B']);
+  });
+
   it('uses an acknowledged window handoff for the ready pane of a mixed tab', async () => {
     vi.stubGlobal('__TAURI_INTERNALS__', { metadata: { currentWebview: { label: 'main' } } });
     try {

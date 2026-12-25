@@ -594,11 +594,7 @@ export class SessionStore {
       const moved = from.panes.filter((pane) => movedIds.has(pane.id));
       to.panes = [...to.panes, ...moved];
       if (remainder) {
-        from.root = remainder;
-        from.panes = from.panes.filter((pane) => !movedIds.has(pane.id));
-        if (from.activePaneId && movedIds.has(from.activePaneId)) {
-          from.activePaneId = collectPanes(remainder)[0];
-        }
+        this.#retainPanes(from, remainder, movedIds);
       } else {
         this.tabs = this.tabs.filter((tab) => tab.id !== from.id);
       }
@@ -653,6 +649,10 @@ export class SessionStore {
   }
 
   #retainPanes(tab: Tab, root: TreeNode, removed: ReadonlySet<string>): void {
+    const oldTitle = tab.title;
+    const removedTitles = tab.panes
+      .filter((pane) => removed.has(pane.id))
+      .map((pane) => pane.title);
     tab.root = root;
     tab.panes = tab.panes.filter((pane) => !removed.has(pane.id));
     if (tab.activePaneId && removed.has(tab.activePaneId)) {
@@ -660,6 +660,10 @@ export class SessionStore {
     }
     if ((tab.zoomedPaneId && removed.has(tab.zoomedPaneId)) || tab.panes.length < 2) {
       tab.zoomedPaneId = null;
+    }
+    if (removedTitles.includes(oldTitle)) {
+      const active = tab.panes.find((pane) => pane.id === tab.activePaneId);
+      tab.title = active?.title ?? tab.panes[0]?.title ?? oldTitle;
     }
   }
 
@@ -915,17 +919,11 @@ export class SessionStore {
     disposeTerminal(pane.id);
     disposeFiles(pane.id);
     const root = removeNode(tab.root, pane.id);
-    const panes = tab.panes.filter((entry) => entry.id !== pane.id);
-    if (!root || panes.length === 0) {
+    if (!root || tab.panes.length <= 1) {
       await this.#close(tab);
       return;
     }
-    const activePaneId =
-      tab.activePaneId === pane.id ? (collectPanes(root)[0] ?? null) : tab.activePaneId;
-    tab.root = root;
-    tab.panes = panes;
-    tab.activePaneId = activePaneId;
-    if (tab.zoomedPaneId === pane.id || panes.length < 2) tab.zoomedPaneId = null;
+    this.#retainPanes(tab, root, new Set([pane.id]));
     this.scheduleLayoutSave();
   }
 
@@ -1325,14 +1323,7 @@ export class SessionStore {
       this.#removeTab(stored.id);
       return;
     }
-    stored.root = root;
-    stored.panes = remaining;
-    if (stored.activePaneId && movedIds.has(stored.activePaneId)) {
-      stored.activePaneId = collectPanes(root)[0] ?? null;
-    }
-    if ((stored.zoomedPaneId && movedIds.has(stored.zoomedPaneId)) || remaining.length < 2) {
-      stored.zoomedPaneId = null;
-    }
+    this.#retainPanes(stored, root, movedIds);
     this.scheduleLayoutSave();
   }
 

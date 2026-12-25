@@ -6,7 +6,7 @@ import { overlaysSettled } from '../overlay-history';
 import { connectFlow } from '../stores/connect.svelte';
 import { resetFiles } from '../stores/files.svelte';
 import { hosts } from '../stores/hosts.svelte';
-import { defaultPrefs } from '../stores/prefs.svelte';
+import { defaultPrefs, prefs } from '../stores/prefs.svelte';
 import { route } from '../stores/route.svelte';
 import { sessions } from '../stores/sessions.svelte';
 import { pruneTerminals } from '../terminal/registry';
@@ -184,6 +184,12 @@ async function openFiles(entries: FileEntry[]): Promise<void> {
 }
 
 describe('the Android workspace', () => {
+  it('uses Persian and RTL only for the Myket edition', async () => {
+    vi.stubEnv('VITE_TERMRU_DISTRIBUTION', 'myket');
+    await start();
+    expect(document.documentElement.dir).toBe('rtl');
+    expect(document.documentElement.lang).toBe('fa');
+  });
   it('renders files in batches and filters the whole loaded folder', async () => {
     await start();
     const entries = Array.from({ length: 240 }, (_, index) => ({
@@ -232,6 +238,92 @@ describe('the Android workspace', () => {
     click(enter);
     await vi.waitFor(() => expect(callsOf('session_write')).toHaveLength(1));
     expect(callsOf('session_write')[0]?.args).toEqual({ id: 'session-1', data: [13] });
+  });
+
+  it('selects terminal text after a steady long press and copies it from the action', async () => {
+    await start();
+    await openReadySession();
+    const term = terminals[0]!;
+    const element = term.element!;
+    element.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 800, bottom: 480, width: 800, height: 480 }) as DOMRect;
+    const touch = { clientX: 120, clientY: 100 };
+    const startEvent = new Event('touchstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(startEvent, 'touches', { value: [touch] });
+    element.dispatchEvent(startEvent);
+    await new Promise((resolve) => setTimeout(resolve, 460));
+    const moveEvent = new Event('touchmove', { bubbles: true, cancelable: true });
+    Object.defineProperty(moveEvent, 'touches', { value: [{ clientX: 200, clientY: 140 }] });
+    element.dispatchEvent(moveEvent);
+    expect(term.selections.at(-1)?.length).toBeGreaterThan(1);
+    expect(moveEvent.defaultPrevented).toBe(true);
+    const endEvent = new Event('touchend', { bubbles: true, cancelable: true });
+    Object.defineProperty(endEvent, 'touches', { value: [] });
+    element.dispatchEvent(endEvent);
+    expect(endEvent.defaultPrevented).toBe(true);
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const context = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    element.dispatchEvent(context);
+    expect(context.defaultPrevented).toBe(true);
+    expect(findButton(target, 'Copy')).not.toBeNull();
+
+    const writes: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => writes.push(text) },
+    });
+    term.selection = 'selected output';
+    click(findButton(target, 'Copy'));
+    await vi.waitFor(() => expect(writes).toEqual(['selected output']));
+  });
+
+  it('keeps the long-press anchor fixed while edge scrolling the selection', async () => {
+    await start();
+    await openReadySession();
+    const term = terminals[0]!;
+    const element = term.element!;
+    element.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 800, bottom: 480, width: 800, height: 480 }) as DOMRect;
+    term.viewportY = 10;
+    const startEvent = new Event('touchstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(startEvent, 'touches', { value: [{ clientX: 120, clientY: 100 }] });
+    element.dispatchEvent(startEvent);
+    await new Promise((resolve) => setTimeout(resolve, 460));
+    const moveEvent = new Event('touchmove', { bubbles: true, cancelable: true });
+    Object.defineProperty(moveEvent, 'touches', { value: [{ clientX: 220, clientY: 476 }] });
+    element.dispatchEvent(moveEvent);
+    expect(term.scrolls.at(-1)).toBe(1);
+    expect(term.selections.at(-1)?.row).toBe(15);
+    const endEvent = new Event('touchend', { bubbles: true, cancelable: true });
+    Object.defineProperty(endEvent, 'touches', { value: [] });
+    element.dispatchEvent(endEvent);
+    expect(findButton(target, 'Copy')).not.toBeNull();
+  });
+
+  it('pinches terminal text both larger and smaller and persists one final size', async () => {
+    await start();
+    await openReadySession();
+    const element = terminals[0]!.element!;
+    const pair = (distance: number) => [
+      { clientX: 100, clientY: 100 },
+      { clientX: 100 + distance, clientY: 100 },
+    ];
+    const startEvent = new Event('touchstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(startEvent, 'touches', { value: pair(100) });
+    element.dispatchEvent(startEvent);
+    const zoomIn = new Event('touchmove', { bubbles: true, cancelable: true });
+    Object.defineProperty(zoomIn, 'touches', { value: pair(160) });
+    element.dispatchEvent(zoomIn);
+    expect(prefs.prefs.terminal.font_size).toBe(21);
+    const zoomOut = new Event('touchmove', { bubbles: true, cancelable: true });
+    Object.defineProperty(zoomOut, 'touches', { value: pair(70) });
+    element.dispatchEvent(zoomOut);
+    expect(prefs.prefs.terminal.font_size).toBe(9);
+    const endEvent = new Event('touchend', { bubbles: true, cancelable: true });
+    Object.defineProperty(endEvent, 'touches', { value: [] });
+    element.dispatchEvent(endEvent);
+    await vi.waitFor(() => expect(callsOf('prefs_set').length).toBeGreaterThan(0));
+    expect(prefs.prefs.terminal.font_size).toBe(9);
   });
 
   it('uses a picked document reference, asks before overwrite, and cancels an upload', async () => {

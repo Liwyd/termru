@@ -131,8 +131,10 @@ an invalid value aborts the process.
 * **Errors are actionable.** A message shown in the UI says what went wrong
   and what the user can do about it. Internal errors are logged with their
   cause and answered with a generic message.
-* **Secrets never reach a database, a log or a sync payload.** They live in
-  the OS credential store. A `Debug` implementation of a type that holds a
+* **Secrets never reach the local database or logs.** They live in the OS
+  credential store. When enabled by the sync server, saved SSH passwords may
+  also be sent in a separate client-encrypted backup; key passphrases and
+  private keys never sync. A `Debug` implementation of a type that holds a
   secret redacts it.
 * **Tests live next to the code** (`#[cfg(test)] mod tests`) or in
   `tests/` when they need a real server.

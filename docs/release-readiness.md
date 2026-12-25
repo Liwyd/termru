@@ -68,7 +68,7 @@ a failure.
 | SSH transport | Pure Rust (`russh`), no system OpenSSH | ADR 0002 |
 | Desktop stack | Tauri 2 + Svelte 5 | ADR 0001 |
 | Persistence | SQLite locally, PostgreSQL for the cloud | ADR 0003 |
-| Secrets | OS keyring only, never synced | ADR 0004 |
+| Secrets | OS keyring; optional client-encrypted saved-password backup | ADR 0004 |
 | Sync | Per-user revisions, explicit conflicts, no silent LWW | ADR 0005 |
 | Session ownership | One owner in Rust, across the windows | ADR 0006 |
 | Licence | Apache-2.0, permissive dependencies | ADR 0007 |

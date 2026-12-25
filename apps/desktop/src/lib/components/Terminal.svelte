@@ -28,6 +28,8 @@
   import { attachTerminal, detachTerminal, getTerminal } from '../terminal/registry';
   import type { TerminalHandle } from '../terminal/registry';
   import { claimResizeOwner, type ResizeOwner } from '../terminal/resize';
+  import { copyText } from '../terminal/links';
+  import { notify } from '../notify.svelte';
   import type { Pane } from '../stores/sessions.svelte';
 
   /**
@@ -83,6 +85,7 @@
   /** The terminal of the pane, once this component mounted. */
   let handle = $state.raw<TerminalHandle | null>(null);
   let resizer: ResizeOwner | null = null;
+  let selectionVisible = $state(false);
 
   /** True while this pane's tab is the one on screen. */
   const tabActive = $derived(
@@ -111,6 +114,177 @@
         onLink: (event, uri) => void activateLink(event, uri),
       });
     attachTerminal(instance, host);
+    const surface = instance.element;
+    const grid = surface.querySelector<HTMLElement>('.xterm-screen') ?? surface;
+    let pressTimer: ReturnType<typeof setTimeout> | undefined;
+    let selecting = false;
+    let startCell: { row: number; col: number; absoluteRow: number } | null = null;
+    let touchOrigin: { x: number; y: number } | null = null;
+    let lastTouchY = 0;
+    let pinchDistance = 0;
+    let pinchFontSize = 0;
+    let pendingFontSize: number | null = null;
+    let selectionSubscription: { dispose: () => void } | null = null;
+    let edgeDirection = 0;
+    let edgeTimer: ReturnType<typeof setTimeout> | undefined;
+    const cellAt = (x: number, y: number) => {
+      const rect = grid.getBoundingClientRect();
+      return {
+        row: Math.max(
+          0,
+          Math.min(
+            instance.term.rows - 1,
+            Math.floor((y - rect.top) / (rect.height / instance.term.rows)),
+          ),
+        ),
+        col: Math.max(
+          0,
+          Math.min(
+            instance.term.cols - 1,
+            Math.floor((x - rect.left) / (rect.width / instance.term.cols)),
+          ),
+        ),
+      };
+    };
+    const selectTo = (x: number, y: number) => {
+      if (!startCell) return;
+      const cell = cellAt(x, y);
+      const viewportY = instance.term.buffer.active.viewportY;
+      const a = startCell.absoluteRow * instance.term.cols + startCell.col;
+      const b = (viewportY + cell.row) * instance.term.cols + cell.col;
+      const first = Math.min(a, b);
+      instance.term.select(
+        first % instance.term.cols,
+        Math.floor(first / instance.term.cols),
+        Math.abs(b - a) + 1,
+      );
+      selectionVisible = instance.term.hasSelection();
+    };
+    const stopEdgeScroll = () => {
+      edgeDirection = 0;
+      if (edgeTimer !== undefined) clearTimeout(edgeTimer);
+      edgeTimer = undefined;
+    };
+    const edgeScroll = () => {
+      if (!edgeDirection || !selecting || !startCell) return;
+      instance.term.scrollLines(edgeDirection);
+      const touch = lastTouchY;
+      selectTo(lastTouchX, touch);
+      edgeTimer = setTimeout(() => {
+        edgeTimer = undefined;
+        edgeScroll();
+      }, 100);
+    };
+    let lastTouchX = 0;
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length === 2) {
+        event.preventDefault();
+        event.stopPropagation();
+        clearTimeout(pressTimer);
+        selecting = false;
+        stopEdgeScroll();
+        pinchDistance = Math.hypot(
+          event.touches[0].clientX - event.touches[1].clientX,
+          event.touches[0].clientY - event.touches[1].clientY,
+        );
+        pinchFontSize = prefs.prefs.terminal.font_size;
+        pendingFontSize = pinchFontSize;
+        return;
+      }
+      if (event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      touchOrigin = { x: touch.clientX, y: touch.clientY };
+      lastTouchY = touch.clientY;
+      lastTouchX = touch.clientX;
+      lastScrollY = touch.clientY;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => {
+        selecting = true;
+        const cell = cellAt(lastTouchX, lastTouchY);
+        startCell = { ...cell, absoluteRow: instance.term.buffer.active.viewportY + cell.row };
+        selectTo(lastTouchX, lastTouchY);
+      }, 450);
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.touches.length === 2 && pinchDistance > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        const distance = Math.hypot(
+          event.touches[0].clientX - event.touches[1].clientX,
+          event.touches[0].clientY - event.touches[1].clientY,
+        );
+        pendingFontSize = Math.max(
+          6,
+          Math.min(72, Math.round((pinchFontSize * distance) / pinchDistance)),
+        );
+        if (pendingFontSize !== prefs.prefs.terminal.font_size)
+          prefs.prefs = {
+            ...prefs.prefs,
+            terminal: { ...prefs.prefs.terminal, font_size: pendingFontSize },
+          };
+        return;
+      }
+      if (event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      lastTouchX = touch.clientX;
+      lastTouchY = touch.clientY;
+      if (
+        pressTimer &&
+        !selecting &&
+        touchOrigin &&
+        Math.hypot(touch.clientX - touchOrigin.x, touch.clientY - touchOrigin.y) > 12
+      ) {
+        clearTimeout(pressTimer);
+        pressTimer = undefined;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = grid.getBoundingClientRect();
+      const direction =
+        selecting && touch.clientY < rect.top + 24
+          ? -1
+          : selecting && touch.clientY > rect.bottom - 24
+            ? 1
+            : 0;
+      if (selecting) selectTo(touch.clientX, touch.clientY);
+      else if (Math.abs(lastScrollY - touch.clientY) >= 12) {
+        instance.term.scrollLines(Math.sign(lastScrollY - touch.clientY));
+        lastScrollY = touch.clientY;
+      }
+      if (direction && !edgeDirection) {
+        edgeDirection = direction;
+        edgeScroll();
+      } else if (!direction) stopEdgeScroll();
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      if (selecting) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      clearTimeout(pressTimer);
+      stopEdgeScroll();
+      if (selecting) selectionVisible = instance.term.hasSelection();
+      if (pendingFontSize !== null && pendingFontSize !== pinchFontSize)
+        void prefs.update({
+          ...prefs.prefs,
+          terminal: { ...prefs.prefs.terminal, font_size: pendingFontSize },
+        });
+      selecting = false;
+      startCell = null;
+      touchOrigin = null;
+      pinchDistance = 0;
+      pendingFontSize = null;
+    };
+    let lastScrollY = 0;
+    if (mobile) {
+      surface.addEventListener('touchstart', onTouchStart, { passive: false, capture: true });
+      surface.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+      surface.addEventListener('touchend', onTouchEnd, { passive: false, capture: true });
+      surface.addEventListener('touchcancel', onTouchEnd, { passive: false, capture: true });
+      selectionSubscription = instance.term.onSelectionChange(() => {
+        selectionVisible = instance.term.hasSelection();
+      });
+    }
     // The theme or the font may have changed while the terminal was away.
     applyAppearance(instance, appearanceFromPrefs());
     sessions.setPaneSize(paneId, instance.term.cols, instance.term.rows);
@@ -120,6 +294,7 @@
     // here. The browser's own menu has nothing for a terminal.
     const onContextMenu = (event: MouseEvent): void => {
       event.preventDefault();
+      if (mobile) return;
       const box = host.getBoundingClientRect();
       const fromKeyboard = event.clientX === 0 && event.clientY === 0;
       terminalUi.openMenu({
@@ -130,7 +305,7 @@
         animate: event.button === 2,
       });
     };
-    if (!mobile) host.addEventListener('contextmenu', onContextMenu);
+    host.addEventListener('contextmenu', onContextMenu);
 
     // The pane's one size owner. A fit that finds the terminal hidden
     // gives its GPU context back and computes no 0x0 grid.
@@ -164,6 +339,14 @@
     return () => {
       document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
       host.removeEventListener('contextmenu', onContextMenu);
+      clearTimeout(pressTimer);
+      stopEdgeScroll();
+      selectionSubscription?.dispose();
+      selectionSubscription = null;
+      surface.removeEventListener('touchstart', onTouchStart, true);
+      surface.removeEventListener('touchmove', onTouchMove, true);
+      surface.removeEventListener('touchend', onTouchEnd, true);
+      surface.removeEventListener('touchcancel', onTouchEnd, true);
       resizer?.stop();
       resizer = null;
       // Another pane view may have taken over the terminal during docking.
@@ -215,6 +398,18 @@
 <div class="terminal-layout" class:mobile style:--terminal-bg={look.theme.colors.background}>
   <div class="terminal-wrap">
     <div class="terminal" bind:this={container}></div>
+    {#if mobile && selectionVisible}
+      <button
+        class="selection-copy"
+        type="button"
+        onclick={async () => {
+          const text = handle?.term.getSelection() ?? '';
+          if (text && !(await copyText(text))) notify({ key: 'clipboard.copy-failed' });
+        }}
+      >
+        Copy
+      </button>
+    {/if}
 
     <!-- Connecting has nothing to show yet: the overlay covers the empty screen. A
        session that has output and lost its connection keeps that output readable:
@@ -292,6 +487,25 @@
     padding: var(--termru-space-6) var(--pane-pad-x, 18px);
     background: var(--terminal-bg);
     overflow: hidden;
+  }
+
+  .mobile .terminal {
+    touch-action: none;
+    -webkit-touch-callout: none;
+  }
+  .selection-copy {
+    position: absolute;
+    z-index: 3;
+    top: 8px;
+    right: 12px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 20px;
+    color: var(--termru-text);
+    background: var(--termru-raised-2);
+    box-shadow: var(--termru-shadow-float);
+    font: inherit;
   }
 
   .overlay {

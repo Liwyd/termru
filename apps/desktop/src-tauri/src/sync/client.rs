@@ -62,6 +62,23 @@ pub struct DeviceView {
     pub current: bool,
 }
 
+/// The account's end-to-end encrypted saved-password vault. Payload is opaque
+/// JSON ciphertext; the server cannot inspect its contents.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct VaultView {
+    pub enabled: bool,
+    pub revision: Option<i64>,
+    pub payload: Option<serde_json::Value>,
+}
+
+/// New revision assigned to an uploaded vault.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct VaultPutResponse {
+    pub revision: i64,
+}
+
 /// Everything that can go wrong while talking to the sync server.
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -176,6 +193,25 @@ pub trait SyncTransport: Send + Sync {
             "this transport cannot delete accounts".to_string(),
         ))
     }
+
+    /// Fetches the encrypted saved-password vault.
+    async fn get_vault(&self, _access_token: &str) -> Result<VaultView, SyncError> {
+        Err(SyncError::Server(
+            "this transport cannot fetch a password vault".into(),
+        ))
+    }
+
+    /// Replaces the encrypted vault if its revision still matches.
+    async fn put_vault(
+        &self,
+        _access_token: &str,
+        _base_revision: Option<i64>,
+        _payload: serde_json::Value,
+    ) -> Result<VaultPutResponse, SyncError> {
+        Err(SyncError::Server(
+            "this transport cannot update a password vault".into(),
+        ))
+    }
 }
 
 /// Checks that a server URL is usable.
@@ -267,6 +303,9 @@ impl HttpTransport {
         match status {
             reqwest::StatusCode::UNAUTHORIZED => Err(SyncError::Unauthorized(message)),
             reqwest::StatusCode::CONFLICT => Err(SyncError::Conflict(message)),
+            reqwest::StatusCode::NOT_FOUND => {
+                Err(SyncError::Server(format!("HTTP 404: {message}")))
+            }
             _ => Err(SyncError::Server(message)),
         }
     }
@@ -334,6 +373,12 @@ struct RenameBody<'a> {
 #[derive(Serialize)]
 struct DeleteAccountBody<'a> {
     password: &'a str,
+}
+
+#[derive(Serialize)]
+struct VaultPutBody {
+    base_revision: Option<i64>,
+    payload: serde_json::Value,
 }
 
 #[async_trait]
@@ -451,6 +496,34 @@ impl SyncTransport for HttpTransport {
             "/v1/account",
             Some(access_token),
             Some(&DeleteAccountBody { password }),
+        )
+        .await
+    }
+
+    async fn get_vault(&self, access_token: &str) -> Result<VaultView, SyncError> {
+        self.send(
+            reqwest::Method::GET,
+            "/v1/vault",
+            Some(access_token),
+            None::<&()>,
+        )
+        .await
+    }
+
+    async fn put_vault(
+        &self,
+        access_token: &str,
+        base_revision: Option<i64>,
+        payload: serde_json::Value,
+    ) -> Result<VaultPutResponse, SyncError> {
+        self.send(
+            reqwest::Method::PUT,
+            "/v1/vault",
+            Some(access_token),
+            Some(&VaultPutBody {
+                base_revision,
+                payload,
+            }),
         )
         .await
     }

@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-25
+
+### Added
+
+* Sync: self-hosted servers can enable a client-encrypted backup of saved SSH
+  passwords. The manager asks on fresh installation and defaults to enabled;
+  existing installations keep their current setting. Private keys and key
+  passphrases remain local.
+* Myket edition: Persian is the default interface language, with right-to-left
+  page layout and left-to-right terminal and machine text.
+* Android: touch selection, pinch-to-zoom and a visible Copy action make
+  terminal output easier to use on phones.
+
+### Changed
+
+* Sync and privacy copy now explains that saved SSH passwords may be backed up
+  as encrypted data when the server enables the feature. The sync account
+  password is still used for server authentication; use HTTPS and a trusted
+  server.
+
+### Fixed
+
+* Desktop: after extracting a pane from a split, the remaining tab adopts the
+  remaining active pane's name when the moved pane supplied the old tab title.
+* Dependencies: update `parse5` and `entities` to patched versions.
+
 ## [0.7.1] - 2026-12-15
 
 ### Added

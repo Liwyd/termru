@@ -20,6 +20,7 @@ pub mod routes;
 pub mod security;
 pub mod state;
 pub mod sync;
+pub mod vault;
 
 pub use config::{Config, ConfigError};
 pub use error::{ApiError, ApiResult};

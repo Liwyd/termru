@@ -50,8 +50,16 @@ def manifest_packages(directory: Path) -> dict[str, str]:
             raise ValueError("invalid or duplicate package URL in update manifest")
         packages[package] = signature
     files = {file.name for file in directory.iterdir() if file.suffix in PACKAGE_EXTENSIONS}
+    # The Myket APK is deliberately outside latest.json: its store edition has
+    # no in-app updater and therefore receives no updater signature.
+    myket_name = f"Termru_{version}_arm64-v8a_myket.apk"
+    myket_files = files & {myket_name}
+    if myket_files:
+        bounded_file(directory / myket_name, MAX_ARTIFACT)
+    updater_files = files - myket_files
     signatures = {file.name for file in directory.glob("*.sig")}
-    if not packages or files != set(packages) or signatures != {f"{name}.sig" for name in packages}:
+    if (not packages or updater_files != set(packages)
+            or signatures != {f"{name}.sig" for name in packages}):
         raise ValueError("the manifest, released packages, and detached signatures must agree")
     return packages
 

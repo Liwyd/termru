@@ -25,6 +25,7 @@ pub mod env_keys {
     pub const REQUEST_TIMEOUT_SECS: &str = "TERMRU_REQUEST_TIMEOUT_SECS";
     pub const MAX_BODY_BYTES: &str = "TERMRU_MAX_BODY_BYTES";
     pub const TRUST_FORWARDED_FOR: &str = "TERMRU_TRUST_FORWARDED_FOR";
+    pub const PASSWORD_BACKUP_ENABLED: &str = "TERMRU_PASSWORD_BACKUP_ENABLED";
 }
 
 /// A configuration problem. The process refuses to start when it occurs.
@@ -81,6 +82,8 @@ pub struct Config {
     /// enable this behind a reverse proxy you control, otherwise the header
     /// can be spoofed to bypass the rate limiter.
     pub trust_forwarded_for: bool,
+    /// Whether clients may store their end-to-end encrypted password vault.
+    pub password_backup_enabled: bool,
 }
 
 impl Config {
@@ -135,6 +138,13 @@ impl Config {
             })?,
             None => false,
         };
+        let password_backup_enabled = match optional(env_keys::PASSWORD_BACKUP_ENABLED) {
+            Some(raw) => parse_bool(&raw).ok_or(ConfigError::Invalid {
+                name: env_keys::PASSWORD_BACKUP_ENABLED,
+                reason: "expected 'true' or 'false'".to_string(),
+            })?,
+            None => false,
+        };
 
         if refresh_token_ttl <= access_token_ttl {
             return Err(ConfigError::Invalid {
@@ -159,6 +169,7 @@ impl Config {
             request_timeout,
             max_body_bytes: max_body_bytes as usize,
             trust_forwarded_for,
+            password_backup_enabled,
         })
     }
 }
@@ -183,6 +194,7 @@ impl Config {
             request_timeout: Duration::from_secs(30),
             max_body_bytes: 1024,
             trust_forwarded_for: false,
+            password_backup_enabled: false,
         }
     }
 }

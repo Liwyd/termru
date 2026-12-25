@@ -26,6 +26,9 @@ export class Terminal {
   resets = 0;
   writes: Uint8Array[] = [];
   selection = '';
+  selections: Array<{ column: number; row: number; length: number }> = [];
+  scrolls: number[] = [];
+  viewportY = 0;
   dataHandler: ((data: string) => void) | null = null;
   selectionHandler: (() => void) | null = null;
   keyHandler: ((event: KeyboardEvent) => boolean) | null = null;
@@ -44,7 +47,8 @@ export class Terminal {
     const lines = this.screen;
     return {
       active: {
-        baseY: 0,
+        baseY: this.viewportY,
+        viewportY: this.viewportY,
         cursorY: Math.max(0, lines.length - 1),
         length: lines.length,
         getLine: (y: number) => {
@@ -99,6 +103,15 @@ export class Terminal {
   }
   hasSelection() {
     return this.selection.length > 0;
+  }
+  select(column: number, row: number, length: number) {
+    this.selections.push({ column, row, length });
+    this.selection = 'selected output';
+    this.selectionHandler?.();
+  }
+  scrollLines(amount: number) {
+    this.scrolls.push(amount);
+    this.viewportY = Math.max(0, this.viewportY + amount);
   }
   selectAll() {
     this.selectAlls += 1;

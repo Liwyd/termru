@@ -130,7 +130,7 @@ the download is broken — do not run the file.
 |---|---|
 | The database (hosts, groups, tags, preferences) | `~/.local/share/com.liwyd.termru/termru.db` (Linux), `%APPDATA%\com.liwyd.termru\` (Windows) |
 | The log files | `~/.local/share/com.liwyd.termru/logs/` |
-| The secrets (passwords, passphrases, sync tokens) | the credential store of the desktop environment (GNOME Keyring, KWallet, the Windows Credential Manager) — never in the database |
+| The secrets (passwords, passphrases, sync tokens) | the credential store of the desktop environment (GNOME Keyring, KWallet, the Windows Credential Manager) — never in the database; saved SSH passwords may also be backed up as client-encrypted data if the sync server enables it |
 
 See [backup and restore](../docs/development.md#the-data-and-the-backup) for
 how to back the database up.

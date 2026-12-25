@@ -78,6 +78,7 @@ pub async fn secret_set(
     if value.is_empty() {
         return Err(CommandError::new("refusing to store an empty secret"));
     }
+    let is_password = kind == "password";
     let store = state.store.clone();
     blocking(move || match target(&store, host_id, &kind)? {
         Target::Password { host } => SecretStore::set(&host, SecretKind::Password, &value),
@@ -85,7 +86,18 @@ pub async fn secret_set(
             SecretStore::set_passphrase(&identity, &host, &value)
         }
     })
-    .await
+    .await?;
+    if is_password {
+        state
+            .sync
+            .clear_vault_deleted(&host_id.to_string())
+            .map_err(CommandError::from)?;
+        state
+            .sync
+            .clear_vault_baseline(&host_id.to_string())
+            .map_err(CommandError::from)?;
+    }
+    Ok(())
 }
 
 /// Removes a stored secret.
@@ -95,12 +107,20 @@ pub async fn secret_delete(
     host_id: HostId,
     kind: String,
 ) -> Result<(), CommandError> {
+    let is_password = kind == "password";
     let store = state.store.clone();
     blocking(move || match target(&store, host_id, &kind)? {
         Target::Password { host } => SecretStore::delete(&host, SecretKind::Password),
         Target::Passphrase { identity, host } => SecretStore::delete_passphrase(&identity, &host),
     })
-    .await
+    .await?;
+    if is_password {
+        state
+            .sync
+            .mark_vault_deleted(&host_id.to_string())
+            .map_err(CommandError::from)?;
+    }
+    Ok(())
 }
 
 /// Whether a secret is stored for a host.

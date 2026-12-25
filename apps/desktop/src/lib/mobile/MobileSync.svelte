@@ -13,6 +13,7 @@
   import { copyText } from '../terminal/links';
   import type { DeviceView } from '../types';
   import { accountNameError, serverUrlError, serverUrlWarning } from '../validation';
+  import { uiCount } from '../i18n/ui-text';
   import { SYNC_SERVER_GUIDE_URL } from './links';
   import MField from './MField.svelte';
   import MobileIcon from './MobileIcon.svelte';
@@ -138,8 +139,7 @@
     sync.status?.last_sync_at ? agoText(Date.parse(sync.status.last_sync_at), now) : 'never',
   );
 
-  const plural = (count: number, noun: string): string =>
-    `${count} ${noun}${count === 1 ? '' : 's'}`;
+  const plural = uiCount;
 
   // ---- devices --------------------------------------------------------------
 

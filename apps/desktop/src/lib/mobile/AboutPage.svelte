@@ -19,9 +19,10 @@
    */
   // Read where it is used so the bundler can drop the updater from the Play build.
   const play = import.meta.env.VITE_TERMRU_DISTRIBUTION === 'play';
+  const myket = import.meta.env.VITE_TERMRU_DISTRIBUTION === 'myket';
   // The update panel is a separate module that only a self-updating build loads.
   let UpdatePanel = $state.raw<Component | null>(null);
-  if (import.meta.env.VITE_TERMRU_DISTRIBUTION !== 'play') {
+  if (!play && !myket) {
     void import('../components/UpdatePanel.svelte').then(
       (module) => (UpdatePanel = module.default),
     );
@@ -103,14 +104,23 @@
 
   <section class="m-group" aria-labelledby="ab-updates">
     <h2 class="m-lbl" id="ab-updates">Updates</h2>
-    {#if play}
+    {#if play || myket}
       <div class="m-card">
-        <SettingsRow
-          icon="shield-check"
-          title="Updates are delivered by Google Play"
-          sub="Open Google Play to see whether a new version is available."
-          wrap
-        />
+        {#if myket}
+          <SettingsRow
+            icon="shield-check"
+            title="Updates are delivered by Myket"
+            sub="Open Myket to see whether a new version is available."
+            wrap
+          />
+        {:else}
+          <SettingsRow
+            icon="shield-check"
+            title="Updates are delivered by Google Play"
+            sub="Open Google Play to see whether a new version is available."
+            wrap
+          />
+        {/if}
       </div>
     {:else}
       <div class="m-card updates">

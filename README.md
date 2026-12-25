@@ -30,7 +30,7 @@ The desktop app is built with **Tauri 2**, **Rust** and **Svelte 5**; the same
 core runs on **Android**. Everything works offline. There is no Termru account,
 no analytics and no crash reporting.
 
-> **Project status: 0.7.1, pre-1.0.** Linux is the primary and tested target.
+> **Project status: 0.7.2, pre-1.0.** Linux is the primary and tested target.
 > Windows and Android packages are built by CI but still need hands-on platform
 > verification; macOS is not packaged yet. See
 > [Platform support](#platform-support) and [known limitations](docs/limitations.md).
@@ -92,8 +92,10 @@ no analytics and no crash reporting.
   delete files over the session's own SSH connection, with progress, cancel
   and replace confirmation.
 - **Optional self-hosted sync** — synchronize hosts and preferences across
-  devices through a server you run. Secrets are never synced, and conflicting
-  edits are shown explicitly instead of being merged silently.
+  devices through a server you run. When enabled by the server administrator,
+  saved SSH passwords are client-encrypted before sync; private keys and key
+  passphrases never sync. Conflicting edits are shown explicitly instead of
+  being merged silently.
 - **In-app updates** — signed update packages with download progress,
   cancellation and verification.
 
@@ -124,10 +126,10 @@ has and has not been verified.
 
 Download the package for your platform from the
 [latest release](https://github.com/Liwyd/termru/releases/latest), or use the
-commands below. Replace `0.7.1` with the version you want.
+commands below. Replace `0.7.2` with the version you want.
 
 ```bash
-VERSION=0.7.1
+VERSION=0.7.2
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 
 # Debian / Ubuntu

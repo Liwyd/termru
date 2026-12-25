@@ -3,6 +3,7 @@
 
 import base64
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,6 +43,11 @@ class ManifestTests(unittest.TestCase):
         self.assertIn("android-aarch64", result["platforms"])
         for value in result["platforms"].values():
             self.assertTrue(value["url"].startswith("https://github.com/Liwyd/termru/releases/download/v0.5.0/"))
+
+    def test_store_only_myket_apk_is_not_in_the_updater_manifest(self):
+        (self.directory / "Termru_0.5.0_arm64-v8a_myket.apk").write_bytes(b"Myket APK")
+        result = module.build("0.5.0", self.directory)
+        self.assertNotIn("myket", json.dumps(result).lower())
 
     def test_missing_android_package_blocks_publication(self):
         (self.directory / "Termru_0.5.0_arm64-v8a.apk").unlink()

@@ -85,6 +85,14 @@ class SignatureGateTests(unittest.TestCase):
                 verifier.verify(self.directory)
             native.assert_not_called()
 
+    def test_allows_store_only_myket_apk_without_update_signature(self):
+        myket = self.directory / "Termru_0.5.0_arm64-v8a_myket.apk"
+        myket.write_bytes(b"store edition")
+        with patch.object(verifier.subprocess, "run") as native, patch("builtins.print"):
+            verifier.verify(self.directory)
+        native.assert_called_once()
+        self.assertFalse(myket.with_suffix(".apk.sig").exists())
+
     def test_rejects_a_symlink_at_the_manifest_package_path(self):
         elsewhere = self.directory / "payload"
         self.package.rename(elsewhere)

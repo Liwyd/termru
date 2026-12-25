@@ -72,7 +72,7 @@ Use this method when you want to control every file yourself. Every command
 below runs in the same directory, next to `compose.yaml` and `.env`.
 
 ```bash
-VERSION=0.7.1
+VERSION=0.7.2
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 
 mkdir -p termru-cloud && cd termru-cloud
@@ -104,13 +104,23 @@ The migrations run automatically when the app container starts. The runner
 holds a PostgreSQL advisory lock, so several replicas can start at the same
 time without racing each other.
 
+The interactive manager asks once during a fresh installation whether to
+enable encrypted backup of saved SSH passwords. The default is yes. The
+passwords are encrypted by the client before upload; the account password is
+also used for server authentication, so choose a trusted server and use HTTPS.
+Key passphrases and private keys are never included. Existing installations
+are not prompted again during updates. For manual deployments, the supplied
+`.env.example` enables the feature; set
+`TERMRU_PASSWORD_BACKUP_ENABLED=false` to disable it. A missing variable on
+older installations remains disabled.
+
 ### Check which version is running
 
 ```bash
 docker compose images
 ```
 
-The app must show `ghcr.io/liwyd/termru-cloud:0.7.1`, matching `VERSION` and
+The app must show `ghcr.io/liwyd/termru-cloud:0.7.2`, matching `VERSION` and
 the client you intend to use. If it shows an old version, the
 `TERMRU_CLOUD_VERSION` line in `.env` was not updated (or the commands ran in a
 different directory).
@@ -236,7 +246,7 @@ schema.
 
 ```bash
 # Replace with the version you are upgrading to.
-VERSION=0.7.1
+VERSION=0.7.2
 BASE="https://github.com/Liwyd/termru/releases/download/v${VERSION}"
 
 cp -p compose.yaml "compose.yaml.$(date -u +%Y%m%dT%H%M%SZ).bak"
@@ -363,7 +373,7 @@ If the image is `0.1.0`, update the version and pull the current server. Back
 up first, then:
 
 ```bash
-VERSION=0.7.1
+VERSION=0.7.2
 sed -i "s|^TERMRU_CLOUD_VERSION=.*|TERMRU_CLOUD_VERSION=${VERSION}|" .env
 docker compose pull
 docker compose up -d --wait
@@ -386,7 +396,7 @@ locally from the tagged source; the build is native and needs about 2 GB of
 RAM:
 
 ```bash
-git clone --branch v0.7.1 --depth 1 https://github.com/Liwyd/termru.git
+git clone --branch v0.7.2 --depth 1 https://github.com/Liwyd/termru.git
 cd termru
 docker build -f apps/cloud-server/Dockerfile -t termru-cloud:local .
 ```

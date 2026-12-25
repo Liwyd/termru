@@ -29,6 +29,12 @@ pub async fn sync_sign_in(
         .sync
         .sign_in(&server_url, &email, &password, &device_name)
         .await?;
+    // Pull hosts before the encrypted vault so saved passwords are only
+    // restored after their targets are available for validation.
+    if let Err(error) = state.sync.run_cycle().await {
+        state.sync.record_failure(&error.to_string());
+        return Err(error.into());
+    }
     Ok(state.sync.status()?)
 }
 

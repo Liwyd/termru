@@ -1,6 +1,6 @@
 name: Android
 
-# Two builds of the same app (package com.liwyd.termru, same version and
+# Three builds of the same app (package com.liwyd.termru, same version and
 # version code), both signed here:
 #   apk - the ARM64 APK that is attached to the GitHub release; it updates
 #         itself from the release.
@@ -9,6 +9,7 @@ name: Android
 #         key). It is not attached to the release. A manual run with a
 #         `play_track` uploads it; the release workflow uploads it too, after
 #         the release is published (see play-upload.yml).
+#   myket - a signed APK for the Myket store; it has no self-updater.
 
 on:
   workflow_dispatch:
@@ -195,6 +196,60 @@ jobs:
           )"
           mkdir -p ../../dist-artifacts
           cp "$apk" "../../dist-artifacts/Termru_${version}_arm64-v8a.apk"
+
+      - name: Build and align the unsigned Myket APK
+        working-directory: apps/desktop
+        env:
+          TERMRU_DISTRIBUTION: myket
+          VITE_TERMRU_DISTRIBUTION: myket
+        run: |
+          set -euo pipefail
+          ../../scripts/retry-transient.sh \
+            npm run tauri -- android build --ci --apk --target aarch64 --features myket
+          ../../scripts/check-play-bundle.sh dist myket
+          unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          test -s "$unsigned"
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/zipalign" -f -P 16 4 \
+            "$unsigned" "$RUNNER_TEMP/termru-myket-aligned.apk"
+
+      - name: Sign the Myket APK with the release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TERMRU_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TERMRU_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TERMRU_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key_dir="$(mktemp -d "$RUNNER_TEMP/termru-myket-key.XXXXXX")"
+          trap 'rm -f "$key_dir/signing.p12"; rmdir "$key_dir"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key_dir/signing.p12"
+          unset KEYSTORE_BASE64
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" sign \
+            --ks "$key_dir/signing.p12" --ks-type PKCS12 \
+            --ks-pass env:TERMRU_ANDROID_KEYSTORE_PASSWORD \
+            --ks-key-alias "$TERMRU_ANDROID_KEY_ALIAS" \
+            --key-pass env:TERMRU_ANDROID_KEY_PASSWORD \
+            --v1-signing-enabled false --v2-signing-enabled true \
+            --out "$RUNNER_TEMP/termru-myket-signed.apk" "$RUNNER_TEMP/termru-myket-aligned.apk"
+
+      - name: Verify and collect the Myket APK
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/termru-myket-signed.apk"
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/myket-certificate.txt"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/myket-badging.txt"
+          "$tools/aapt" dump permissions "$apk" > "$RUNNER_TEMP/myket-permissions.txt"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/myket-manifest.txt"
+          python3 ../../scripts/verify-myket-apk.py \
+            "$apk" "$RUNNER_TEMP/myket-certificate.txt" \
+            "$RUNNER_TEMP/myket-badging.txt" "$RUNNER_TEMP/myket-permissions.txt" \
+            "$RUNNER_TEMP/myket-manifest.txt"
+          version="$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")"
+          cp "$apk" "../../dist-artifacts/Termru_${version}_arm64-v8a_myket.apk"
           (cd ../../dist-artifacts && sha256sum ./*.apk > ANDROID-SHA256SUMS)
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

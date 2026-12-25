@@ -103,7 +103,8 @@ The short version of the reasoning behind each ADR:
 * **[0003 Persistence split](0003-persistence-split.md)** — SQLite for the
   app (a single file, no service to run), PostgreSQL for the server (safe
   concurrent writes, a backup story that already exists).
-* **[0004 Secret policy](0004-secret-policy.md)** — no secret synchronization
+* **[0004 Secret policy](0004-secret-policy.md)** — optional encrypted saved
+  password sync; private keys and key passphrases stay local
   in v1. Inventing a recovery mechanism for encrypted secrets would have
   broken the end-to-end guarantee for a feature nobody asked for.
 * **[0005 Sync protocol](0005-sync-protocol.md)** — a per-user monotonic

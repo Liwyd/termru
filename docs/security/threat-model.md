@@ -92,9 +92,11 @@ scope for v1 and is the main residual risk in this area.
 * Passwords and passphrases are only ever in memory or in the OS credential
   store. `SecretValue` zeroizes on drop, and its `Debug` implementation is
   redacted.
-* Secrets are never written to the database, never included in the sync
-  payload and never logged. A test (`log_files_never_contain_secret_material`)
-  greps the log files for secret values.
+* Secrets are never written to the local database or normal sync payload and
+  never logged. A test (`log_files_never_contain_secret_material`) greps the
+  log files for secret values. When enabled by the self-hosted server, saved
+  SSH passwords have a separate encrypted backup; private keys and key
+  passphrases remain local.
 * A secret supplied for a connection is used for that connection and for its
   reconnects; the frontend drops its copy as soon as the credential store
   holds it.
@@ -228,12 +230,16 @@ server and on this computer (`sftp_*`).
   a listing returns at most 10 000 entries, at most three files of a batch move
   at once.
 
-### 3.9 Cloud sync (not implemented yet)
+### 3.9 Cloud sync and encrypted password backup
 
-When the sync server exists, its surface (authentication, per-user
-isolation, rate limiting, conflict handling) is described in ADR 0005 and
-must be reviewed again before it ships. No server-side secret storage is
-planned.
+Normal sync carries host and preference records, not credentials. The server
+can disable the optional saved-password backup at installation. When enabled,
+the client encrypts saved SSH passwords using key material derived from the
+sync account password before sending them. The server stores ciphertext, and
+also receives the account password at sign-in for authentication, so it stays
+inside the trust boundary; clients should use HTTPS and a trusted operator. A
+signed-in device restores only entries whose host ID, address, username and
+port still match. Private keys and key passphrases are never included.
 
 ## 4. Out of scope
 

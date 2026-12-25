@@ -1,20 +1,48 @@
 import type { SyncStatus } from '../types';
 import { fontLabel, grouped } from '../prefs-rules';
 import type { Preferences } from '../types';
+import { isPersianUi, uiCount, uiText } from '../i18n/ui-text';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** `just now`, `2 min ago`, `3 h ago`, `4 d ago`, then the date (`Nov 29`). */
 export function agoText(at: number | null, now = Date.now()): string {
-  if (at === null || Number.isNaN(at)) return 'never';
+  if (at === null || Number.isNaN(at)) return isPersianUi() ? 'هرگز' : 'never';
   const seconds = Math.max(0, Math.round((now - at) / 1000));
-  if (seconds < 60) return 'just now';
+  if (seconds < 60) return isPersianUi() ? 'همین حالا' : 'just now';
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60)
+    return isPersianUi()
+      ? `${new Intl.NumberFormat('fa-IR').format(minutes)} دقیقه پیش`
+      : `${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24)
+    return isPersianUi()
+      ? `${new Intl.NumberFormat('fa-IR').format(hours)} ساعت پیش`
+      : `${hours} h ago`;
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days} d ago`;
+  if (days < 7)
+    return isPersianUi()
+      ? `${new Intl.NumberFormat('fa-IR').format(days)} روز پیش`
+      : `${days} d ago`;
+  if (isPersianUi()) {
+    const months = [
+      'ژانویه',
+      'فوریه',
+      'مارس',
+      'آوریل',
+      'مه',
+      'ژوئن',
+      'ژوئیه',
+      'اوت',
+      'سپتامبر',
+      'اکتبر',
+      'نوامبر',
+      'دسامبر',
+    ];
+    const date = new Date(at);
+    return `${date.getDate()} ${months[date.getMonth()]}`;
+  }
   const date = new Date(at);
   const stamp = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
   return date.getFullYear() === new Date(now).getFullYear()
@@ -33,7 +61,7 @@ export interface SyncLine {
 }
 
 function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+  return uiCount(count, noun);
 }
 
 /** The one honest line about the sync: what is true, in words. */
@@ -42,24 +70,43 @@ export function syncLine(
   state: { busy: boolean; online: boolean; conflicts: number },
   now = Date.now(),
 ): SyncLine {
-  if (!status?.signed_in) return { tone: 'off', label: 'Sync is off', row: 'Not signed in' };
+  if (!status?.signed_in)
+    return { tone: 'off', label: uiText('Sync is off'), row: uiText('Not signed in') };
   const last = status.last_sync_at ? Date.parse(status.last_sync_at) : null;
-  if (state.busy) return { tone: 'working', label: 'Syncing…', row: 'Syncing…' };
+  if (state.busy) return { tone: 'working', label: uiText('Syncing…'), row: uiText('Syncing…') };
   if (!state.online) {
-    return { tone: 'offline', label: 'Offline', row: `Offline · last sync ${agoText(last, now)}` };
+    return {
+      tone: 'offline',
+      label: uiText('Offline'),
+      row: isPersianUi()
+        ? `بدون اتصال · آخرین همگام‌سازی ${agoText(last, now)}`
+        : `Offline · last sync ${agoText(last, now)}`,
+    };
   }
   if (status.last_error) {
-    return { tone: 'failed', label: 'Sync failed', row: 'Last sync failed' };
+    return { tone: 'failed', label: uiText('Sync failed'), row: uiText('Last sync failed') };
   }
   if (state.conflicts > 0) {
     const text = plural(state.conflicts, 'conflict');
-    return { tone: 'attention', label: `${text} to decide`, row: `${text} to decide` };
+    return {
+      tone: 'attention',
+      label: isPersianUi() ? `${text} برای تصمیم‌گیری` : `${text} to decide`,
+      row: isPersianUi() ? `${text} برای تصمیم‌گیری` : `${text} to decide`,
+    };
   }
   if (status.pending > 0) {
     const text = plural(status.pending, 'change');
-    return { tone: 'working', label: `${text} waiting`, row: `${text} waiting` };
+    return {
+      tone: 'working',
+      label: isPersianUi() ? `${text} در انتظار` : `${text} waiting`,
+      row: isPersianUi() ? `${text} در انتظار` : `${text} waiting`,
+    };
   }
-  return { tone: 'ok', label: 'All synced', row: `Synced ${agoText(last, now)}` };
+  return {
+    tone: 'ok',
+    label: uiText('All synced'),
+    row: isPersianUi() ? `همگام‌شده ${agoText(last, now)}` : `Synced ${agoText(last, now)}`,
+  };
 }
 
 /** The two letters of an account's avatar: from `mira.k@example.com` → `MI`. */
@@ -89,11 +136,11 @@ export function deviceKind(name: string): DeviceKind {
 
 /** "Active now" for a device seen in the last five minutes, else "Last seen 3 h ago". */
 export function lastSeenText(at: string | null, now = Date.now()): string {
-  if (!at) return 'Never seen';
+  if (!at) return uiText('Never seen');
   const ms = Date.parse(at);
-  if (Number.isNaN(ms)) return 'Never seen';
-  if (now - ms < 5 * 60_000) return 'Active now';
-  return `Last seen ${agoText(ms, now)}`;
+  if (Number.isNaN(ms)) return uiText('Never seen');
+  if (now - ms < 5 * 60_000) return uiText('Active now');
+  return isPersianUi() ? `آخرین بازدید ${agoText(ms, now)}` : `Last seen ${agoText(ms, now)}`;
 }
 
 /** The lines under the rows of the Settings list. */
@@ -101,15 +148,21 @@ export function settingsSummaries(
   prefs: Preferences,
   library: { folders: number; hosts: number },
 ): { library: string; appearance: string; terminal: string; keyboard: string; motion: string } {
-  const theme = { system: 'System', light: 'Light', dark: 'Dark' }[prefs.theme];
-  const motion = { system: 'Follows the system', on: 'Reduced motion', off: 'Full motion' }[
-    prefs.reduced_motion
-  ];
+  const theme = uiText({ system: 'System', light: 'Light', dark: 'Dark' }[prefs.theme]);
+  const motion = uiText(
+    { system: 'Follows the system', on: 'Reduced motion', off: 'Full motion' }[
+      prefs.reduced_motion
+    ],
+  );
   return {
-    library: `${plural(library.folders, 'folder')} · ${plural(library.hosts, 'host')}`,
+    library: isPersianUi()
+      ? `${plural(library.folders, 'folder')} · ${plural(library.hosts, 'host')}`
+      : `${plural(library.folders, 'folder')} · ${plural(library.hosts, 'host')}`,
     appearance: `Obsidian · ${theme}`,
-    terminal: `${fontLabel(prefs.terminal.font_family)} ${prefs.terminal.font_size} · ${grouped(prefs.terminal.scrollback)} lines`,
-    keyboard: `Extra keys · Paste confirmation ${prefs.terminal.confirm_multiline_paste ? 'on' : 'off'}`,
-    motion: prefs.focus_visibility ? `${motion} · Strong focus` : motion,
+    terminal: `${fontLabel(prefs.terminal.font_family)} ${prefs.terminal.font_size} · ${grouped(prefs.terminal.scrollback)} ${uiText('lines')}`,
+    keyboard: isPersianUi()
+      ? `کلیدهای اضافه · تأیید جای‌گذاری ${uiText(prefs.terminal.confirm_multiline_paste ? 'on' : 'off')}`
+      : `Extra keys · Paste confirmation ${prefs.terminal.confirm_multiline_paste ? 'on' : 'off'}`,
+    motion: prefs.focus_visibility ? `${motion} · ${uiText('Strong focus')}` : motion,
   };
 }

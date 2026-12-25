@@ -482,7 +482,9 @@ describe('what the page reads', () => {
     give(status());
     await mountPage();
     expect(text()).toContain('What syncs');
-    expect(text()).toContain('Passwords and key passphrases');
+    expect(text()).toContain(
+      'Saved SSH passwords when the server has encrypted password backup enabled',
+    );
     expect(text()).toContain('Stays on this device');
   });
 });

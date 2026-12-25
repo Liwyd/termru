@@ -1,6 +1,6 @@
-# 0004. Secret policy: OS keyring only; secrets are never synced
+# 0004. Secret policy: OS keyring and optional encrypted password sync
 
-* Status: Accepted
+* Status: Accepted (amended for optional encrypted saved-password sync)
 * Date: 2026-10-19
 
 ## Context
@@ -29,33 +29,41 @@ silently weakens the security model.
    Hosts store *references* (auth method, key file *path*, keyring
    entry name), not values. Backups therefore contain no secrets by
    construction.
-3. **Secrets are never part of the sync protocol.** The sync payload builder
+3. **Secrets are never part of the normal sync protocol.** The sync payload
+   builder
    has no access to keyring APIs; `RecordPayload` has no secret-bearing
    variant (enforced by type design and tested).
-4. **Storing a passphrase in the keyring is an explicit, per-secret user
+4. **Saved SSH passwords may be synced only when the self-hosted server
+   enables encrypted password backup.** The client derives the backup key
+   from the sync account password and encrypts the saved password entries
+   before upload. The server stores ciphertext. The sync account password is
+   also sent to the server for authentication, so server operators remain in
+   the trust boundary and clients should use HTTPS. After signing in on
+   another device, the client can restore entries that match that device's
+   host ID, address, username and port.
+5. **Key passphrases and private keys are never synced.** Private key paths
+   remain local, and a key passphrase remains in the local OS credential store.
+6. **Storing a passphrase in the keyring is an explicit, per-secret user
    choice**, defaulting to off ("ask every time").
-5. Secrets are zeroized on drop (`SecretValue`), redacted in `Debug`, and
+7. Secrets are zeroized on drop (`SecretValue`), redacted in `Debug`, and
    never logged; a logging audit test asserts no secret patterns reach log
    files.
 
 ## Consequences
 
-* **Documented limitation**: a user with two devices must re-enter
-  credentials on the second device. This is stated in README/security docs
-  as intended behavior, not a bug.
+* If the server disables password backup, saved SSH passwords must be entered
+  again on each device. Key passphrases always remain per-device.
 * Keyring availability becomes an environment dependency: headless Linux
   without a Secret Service must degrade gracefully (fall back to prompting
   per connection, with a clear explanation — never plaintext storage).
-* If a "sync my secrets" feature is ever required, it needs a new ADR with
-  a real threat model (client-side encryption + recovery), not an extension
-  of this one.
+* Password backup follows the sync account password lifecycle. A password
+  change or reset may make existing ciphertext unavailable; clients must
+  report that clearly and never silently overwrite an existing vault.
 
 ## Alternatives considered
 
-* **Encrypt secrets with a user master password and sync ciphertext**:
-  requires a recovery story we cannot honestly provide; a weak one (email
-  reset, security questions) defeats the encryption. Deferred until a real
-  requirement exists.
+* **Server-side plaintext secret storage**: rejected because the server
+  operator could read SSH credentials.
 * **Store secrets in SQLite plaintext with file permissions**: fails the
   backup/log/sync-leak analysis above; rejected outright.
 * **OS-level file encryption only**: no per-secret access control, and

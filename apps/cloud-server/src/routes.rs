@@ -86,6 +86,7 @@ pub fn router(state: AppState) -> Router {
             patch(rename_device).delete(revoke_device),
         )
         .route("/v1/sync/changes", get(pull_changes).post(push_changes));
+    let private = private.route("/v1/vault", get(get_vault).put(put_vault));
 
     Router::new()
         .merge(public)
@@ -761,6 +762,95 @@ async fn push_changes(
     }
 
     Ok(Json(response))
+}
+
+#[derive(Debug, Deserialize)]
+struct VaultPutBody {
+    base_revision: Option<i64>,
+    payload: serde_json::Value,
+}
+
+/// Returns the calling account's encrypted password vault, when enabled.
+async fn get_vault(
+    State(state): State<AppState>,
+    context: AuthContext,
+) -> ApiResult<Json<crate::vault::VaultResponse>> {
+    if !state.config.password_backup_enabled {
+        return Ok(Json(crate::vault::VaultResponse {
+            enabled: false,
+            revision: None,
+            payload: None,
+        }));
+    }
+    let client = state.pool.get().await?;
+    let row = client
+        .query_opt(
+            "SELECT revision, payload FROM password_vaults WHERE user_id = $1",
+            &[&context.user_id],
+        )
+        .await?;
+    Ok(Json(match row {
+        Some(row) => crate::vault::VaultResponse {
+            enabled: true,
+            revision: Some(row.get("revision")),
+            payload: Some(row.get("payload")),
+        },
+        None => crate::vault::VaultResponse {
+            enabled: true,
+            revision: None,
+            payload: None,
+        },
+    }))
+}
+
+/// Replaces the calling account's encrypted vault using optimistic revision control.
+async fn put_vault(
+    State(state): State<AppState>,
+    context: AuthContext,
+    JsonBody(request): JsonBody<VaultPutBody>,
+) -> ApiResult<Json<crate::vault::PutVaultResponse>> {
+    if !state.config.password_backup_enabled {
+        return Err(ApiError::Forbidden(
+            "encrypted password backup is disabled by this server operator".into(),
+        ));
+    }
+    if request.base_revision.is_some_and(|revision| revision < 0) {
+        return Err(ApiError::BadRequest(
+            "base_revision must not be negative".into(),
+        ));
+    }
+    crate::vault::validate_payload(&request.payload)?;
+    let mut client = state.pool.get().await?;
+    let tx = client.transaction().await?;
+    // Serialise all first-write and update races for this account.
+    tx.query_one(
+        "SELECT id FROM users WHERE id = $1 FOR UPDATE",
+        &[&context.user_id],
+    )
+    .await?;
+    let current = tx
+        .query_opt(
+            "SELECT revision FROM password_vaults WHERE user_id = $1",
+            &[&context.user_id],
+        )
+        .await?
+        .map(|row| row.get::<_, i64>("revision"));
+    if current != request.base_revision {
+        return Err(ApiError::Conflict(
+            "the encrypted password backup changed on another device".into(),
+        ));
+    }
+    let revision = current.unwrap_or(0) + 1;
+    tx.execute(
+        "INSERT INTO password_vaults (user_id, revision, payload, updated_at)
+         VALUES ($1, $2, $3, now())
+         ON CONFLICT (user_id) DO UPDATE
+           SET revision = EXCLUDED.revision, payload = EXCLUDED.payload, updated_at = now()",
+        &[&context.user_id, &revision, &request.payload],
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(crate::vault::PutVaultResponse { revision }))
 }
 
 // ---------------------------------------------------------------------------
