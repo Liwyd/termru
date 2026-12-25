@@ -419,16 +419,21 @@
         <SettingsRow
           icon="cloud-check"
           title="Syncs"
-          sub="Hosts and folders, identities (names, comments, fingerprints), preferences"
+          sub="Hosts and folders, identities (names, comments, fingerprints), preferences, and saved SSH passwords when encrypted backup is enabled"
           wrap
         />
         <SettingsRow
           icon="lock"
           title="Stays on this device"
-          sub="Passwords and passphrases, private keys, host key decisions"
+          sub="Key passphrases, private keys, host key decisions"
           wrap
         />
       </div>
+      <p class="m-note">
+        When password backup is enabled, saved SSH passwords are encrypted on this device before
+        sync. Your account password is also used to sign in to the server, so choose a trusted
+        server and use HTTPS. An administrator can disable password backup.
+      </p>
       <p class="m-note">Local work and SSH sessions never wait for sync.</p>
     </section>
   {/if}

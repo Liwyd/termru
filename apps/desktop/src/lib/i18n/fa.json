@@ -289,6 +289,8 @@
   "Not used yet": "هنوز استفاده نشده",
   "Passwords and key passphrases": "گذرواژه‌ها و گذرواژه کلید",
   "Saved SSH passwords when the server has encrypted password backup enabled": "گذرواژه‌های ذخیره‌شده SSH، اگر پشتیبان رمزگذاری‌شده در سرور فعال باشد",
+  "Hosts and folders, identities (names, comments, fingerprints), preferences, and saved SSH passwords when encrypted backup is enabled": "میزبان‌ها، پوشه‌ها، هویت‌ها (نام، دیدگاه و اثرانگشت)، ترجیحات و گذرواژه‌های ذخیره‌شده SSH در صورت فعال بودن پشتیبان رمزگذاری‌شده",
+  "When password backup is enabled, saved SSH passwords are encrypted on this device before sync. Your account password is also used to sign in to the server, so choose a trusted server and use HTTPS. An administrator can disable password backup.": "اگر پشتیبان گذرواژه فعال باشد، گذرواژه‌های ذخیره‌شده SSH پیش از همگام‌سازی در این دستگاه رمزگذاری می‌شوند. گذرواژه حساب شما برای ورود به سرور نیز به‌کار می‌رود؛ پس سرور مورداعتماد و HTTPS را انتخاب کنید. مدیر سرور می‌تواند پشتیبان گذرواژه را خاموش کند.",
   "Key passphrases": "گذرواژه‌های کلید",
   "Private keys and their paths": "کلیدهای خصوصی و مسیر آن‌ها",
   "Host key decisions": "تصمیم‌های کلید میزبان",

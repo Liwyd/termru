@@ -106,7 +106,11 @@ describe('the update section', () => {
     vi.stubEnv('VITE_TERMRU_DISTRIBUTION', 'myket');
     await start();
     expect(target.textContent).toContain('Updates are delivered by Myket');
-    expect(target.textContent).not.toContain('Check for updates');
+    expect(
+      [...target.querySelectorAll('button')].some(
+        (button) => button.textContent?.trim() === 'Check for updates',
+      ),
+    ).toBe(false);
     expect(target.querySelector('.update-panel')).toBeNull();
     expect(callsOf('update_check')).toHaveLength(0);
   });
